@@ -40,6 +40,7 @@ pub fn text_styles(t: &TextProps) -> (TextStyle, ParagraphStyle) {
         TextStyle {
             family: if t.font.is_empty() { filmcraft_text::fonts::DEFAULT_FAMILY.into() } else { t.font.clone() },
             style: if t.style.is_empty() { "Regular".into() } else { t.style.clone() },
+            weight: t.weight,
             size: t.size,
             tracking: t.tracking,
             kerning: t.kerning,
@@ -85,6 +86,8 @@ pub fn text_runs(t: &TextProps, base: &TextStyle) -> Vec<StyleRun> {
             style: TextStyle {
                 family: c.font.clone().filter(|f| !f.is_empty()).unwrap_or_else(|| base.family.clone()),
                 style: c.font_style.clone().filter(|f| !f.is_empty()).unwrap_or_else(|| base.style.clone()),
+                // a style of its own for these characters counts more than the weight of the whole
+                weight: c.weight.unwrap_or(if c.font_style.is_some() { 0.0 } else { base.weight }).clamp(0.0, 1000.0),
                 size: c.size.map_or(base.size, |s| s.max(0.1)),
                 tracking: c.tracking.unwrap_or(base.tracking),
                 baseline_shift: c.baseline_shift.unwrap_or(base.baseline_shift),

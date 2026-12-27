@@ -5,15 +5,23 @@
 //! Faces are addressed by [`FaceId`] (an index that never changes for the life of the process).
 //! [`resolve`] maps a family + style name (as stored in projects) to a face and the synthetic
 //! bold/italic needed when the family lacks that style. Unknown families fall back to Inter.
+//!
+//! The named styles of a **variable font** are faces of their own that share the file. [`resolve_at`]
+//! also takes a weight between them and the text size, and answers with a derived face for that
+//! place on the axes, so everything keyed by [`FaceId`] tells the weights apart.
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
-use skrifa::instance::{LocationRef, Size};
-use skrifa::{FontRef, MetadataProvider};
+use skrifa::instance::{Location, LocationRef, Size};
+use skrifa::{FontRef, MetadataProvider, Tag};
 
-use crate::sfnt::{FaceNames, read_faces, read_faces_bytes};
+use crate::sfnt::{Axis, FaceNames, read_faces, read_faces_bytes, read_variations};
+
+mod bundled;
+pub use bundled::{BUNDLED, BundledFont, MOODS};
 
 /// Bundled fonts (SIL OFL 1.1; see `assets/fonts/*.attribution` and ATTRIBUTION.md).
 pub static INTER_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
@@ -122,6 +130,21 @@ pub struct FaceInfo {
     pub data: FaceData,
     /// "bundled", "system", …
     pub origin: &'static str,
+    /// Where a face of a variable font stands on its axes.
+    pub variation: Option<Variation>,
+}
+
+/// A place on the axes of a variable font, one value per axis in the font's own units.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Variation {
+    pub axes: Arc<[Axis]>,
+    pub at: Vec<f32>,
+}
+
+impl Variation {
+    fn axis(&self, tag: &[u8; 4]) -> Option<(usize, &Axis)> {
+        self.axes.iter().enumerate().find(|(_, a)| a.tag == *tag)
+    }
 }
 
 /// Something that can list fonts (system folders, a web font picker, a project's font folder…).
@@ -237,21 +260,56 @@ impl FontSource for DirectorySource {
         for f in files {
             let Ok(mut file) = std::fs::File::open(&f) else { continue };
             for n in read_faces(&mut file) {
-                out.push(info_from(n, FaceData::File(f.clone()), "system"));
+                out.extend(infos_from(n, &mut file, &FaceData::File(f.clone()), "system"));
             }
         }
         out
     }
 }
 
-fn info_from(n: FaceNames, data: FaceData, origin: &'static str) -> FaceInfo {
-    FaceInfo { family: n.family, style: n.style, weight: n.weight, italic: n.italic, index: n.index, data, origin }
+/// The faces of one face of a font file: itself, or every named style of a variable font.
+fn infos_from(n: FaceNames, file: &mut (impl std::io::Read + std::io::Seek), data: &FaceData, origin: &'static str) -> Vec<FaceInfo> {
+    let info = |style: String, weight: u16, italic: bool, variation: Option<Variation>| FaceInfo {
+        family: n.family.clone(),
+        style,
+        weight,
+        italic,
+        index: n.index,
+        data: data.clone(),
+        origin,
+        variation,
+    };
+    let Some(v) = read_variations(file, n.index) else { return vec![info(n.style.clone(), n.weight, n.italic, None)] };
+    let axes: Arc<[Axis]> = v.axes.into();
+    let weight = |at: &[f32]| axes.iter().position(|a| &a.tag == b"wght").map_or(n.weight, |i| at[i].round().clamp(1.0, 1000.0) as u16);
+    let mut out: Vec<FaceInfo> = Vec::new();
+    let own = axes.iter().map(|a| a.default).collect();
+    let named = v.instances.iter().any(|(style, _)| style.eq_ignore_ascii_case(&n.style));
+    for (style, at) in (!named).then(|| (n.style.clone(), own)).into_iter().chain(v.instances) {
+        if out.iter().any(|f| f.style.eq_ignore_ascii_case(&style)) {
+            continue;
+        }
+        let italic = n.italic || style_wants(&style).1;
+        out.push(info(style, weight(&at), italic, Some(Variation { axes: axes.clone(), at })));
+    }
+    out
+}
+
+fn infos_in(bytes: &[u8], data: &FaceData, origin: &'static str) -> Vec<FaceInfo> {
+    read_faces_bytes(bytes).into_iter().flat_map(|n| infos_from(n, &mut std::io::Cursor::new(bytes), data, origin)).collect()
 }
 
 /// A loaded (or loadable) face.
 pub struct Face {
     pub id: FaceId,
     pub info: FaceInfo,
+    /// Shared by all faces of a variable font.
+    file: Arc<FontFile>,
+    place: OnceLock<(Location, harfrust::ShaperInstance)>,
+}
+
+#[derive(Default)]
+struct FontFile {
     bytes: OnceLock<Option<FaceBytes>>,
     shaper: OnceLock<harfrust::ShaperData>,
 }
@@ -287,8 +345,12 @@ pub struct VMetrics {
 }
 
 impl Face {
+    fn new(id: FaceId, info: FaceInfo, file: Arc<FontFile>) -> Face {
+        Face { id, info, file, place: OnceLock::new() }
+    }
     fn bytes(&self) -> Option<&[u8]> {
-        self.bytes
+        self.file
+            .bytes
             .get_or_init(|| match &self.info.data {
                 FaceData::Static(b) => Some(FaceBytes::Static(b)),
                 FaceData::Shared(b) => Some(FaceBytes::Shared(b.clone())),
@@ -307,7 +369,28 @@ impl Face {
     }
     pub(crate) fn shaper_data(&self) -> Option<&harfrust::ShaperData> {
         let f = self.font()?;
-        Some(self.shaper.get_or_init(|| harfrust::ShaperData::new(&f)))
+        Some(self.file.shaper.get_or_init(|| harfrust::ShaperData::new(&f)))
+    }
+    fn place(&self) -> Option<&(Location, harfrust::ShaperInstance)> {
+        let v = self.info.variation.as_ref()?;
+        let font = self.font()?;
+        Some(self.place.get_or_init(|| {
+            let at = font.axes().location(v.axes.iter().zip(&v.at).map(|(a, x)| (Tag::new(&a.tag), *x)));
+            let shaping = harfrust::ShaperInstance::from_coords(&font, at.coords().iter().copied());
+            (at, shaping)
+        }))
+    }
+    /// Where the face stands on the axes of its font, for metrics and outlines.
+    pub(crate) fn location(&self) -> LocationRef<'_> {
+        self.place().map_or(LocationRef::default(), |p| LocationRef::from(&p.0))
+    }
+    pub(crate) fn shaper_instance(&self) -> Option<&harfrust::ShaperInstance> {
+        self.place().map(|p| &p.1)
+    }
+    /// The lightest and heaviest weight of a variable font; None if its weight is fixed.
+    pub fn weight_range(&self) -> Option<(u16, u16)> {
+        let (_, a) = self.info.variation.as_ref()?.axis(b"wght")?;
+        Some((a.min.max(1.0) as u16, a.max.min(1000.0) as u16))
     }
     pub fn units_per_em(&self) -> f32 {
         self.font().map(|f| f.metrics(Size::unscaled(), LocationRef::default()).units_per_em as f32).filter(|u| *u > 0.0).unwrap_or(1000.0)
@@ -323,7 +406,7 @@ impl Face {
     /// file is not loaded yet is read into a temporary buffer that is dropped afterwards, so
     /// probing many system faces does not keep every font file in memory.
     pub fn covers_text(&self, text: &str) -> bool {
-        if let (FaceData::File(p), None) = (&self.info.data, self.bytes.get()) {
+        if let (FaceData::File(p), None) = (&self.info.data, self.file.bytes.get()) {
             let Ok(data) = std::fs::read(p) else { return false };
             let Ok(font) = FontRef::from_index(&data, self.info.index) else { return false };
             let charmap = font.charmap();
@@ -340,7 +423,7 @@ impl Face {
         let units = match font.vorg() {
             Ok(table) => f32::from(table.vertical_origin_y(glyph)),
             Err(_) => {
-                let bounds = font.glyph_metrics(Size::unscaled(), LocationRef::default()).bounds(glyph)?;
+                let bounds = font.glyph_metrics(Size::unscaled(), self.location()).bounds(glyph)?;
                 bounds.y_max + f32::from(font.vmtx().ok()?.side_bearing(glyph)?)
             }
         };
@@ -362,7 +445,7 @@ impl Face {
                 ..Default::default()
             };
         };
-        let m = f.metrics(Size::new(px), LocationRef::default());
+        let m = f.metrics(Size::new(px), self.location());
         let x_height = m.x_height.unwrap_or(m.ascent * 0.5);
         // OS/2 strikeout: offset of the stroke's top above the baseline. Fonts that leave it zero
         // (or put it below the baseline) get a stroke centred on half the x-height.
@@ -392,10 +475,19 @@ impl Face {
 
 struct Db {
     faces: Vec<Arc<Face>>,
+    /// Faces at other places on the axes than the named ones; their ids start at [`DERIVED`].
+    derived: Vec<Arc<Face>>,
+    derived_at: HashMap<(FaceId, Vec<i32>), FaceId>,
     /// Served by [`face`] if no face is registered (the bundled faces always are).
     fallback: Arc<Face>,
     scanned: bool,
 }
+
+const DERIVED: FaceId = 1 << 30;
+/// Most derived faces kept: every one is a few hundred bytes, but ids are never reused.
+const MAX_DERIVED: usize = 4096;
+/// Animated weights go in steps of this: too small to see, and few enough to cache.
+const WEIGHT_STEP: f32 = 10.0;
 
 fn db() -> &'static RwLock<Db> {
     static DB: OnceLock<RwLock<Db>> = OnceLock::new();
@@ -408,20 +500,24 @@ fn db() -> &'static RwLock<Db> {
             index: 0,
             data: FaceData::Static(INTER_REGULAR),
             origin: "bundled",
+            variation: None,
         };
-        let fallback = Arc::new(Face { id: 0, info, bytes: OnceLock::new(), shaper: OnceLock::new() });
-        let mut db = Db { faces: Vec::new(), fallback, scanned: false };
-        for b in [INTER_REGULAR, INTER_MEDIUM, INTER_SEMIBOLD, INTER_BOLD, INTER_ITALIC, JETBRAINS_MONO_REGULAR, NOTO_SERIF_REGULAR] {
-            for n in read_faces_bytes(b) {
-                push(&mut db, info_from(n, FaceData::Static(b), "bundled"));
-            }
+        let fallback = Arc::new(Face::new(0, info, Default::default()));
+        let mut db = Db { faces: Vec::new(), derived: Vec::new(), derived_at: HashMap::new(), fallback, scanned: false };
+        for b in [INTER_REGULAR, INTER_MEDIUM, INTER_SEMIBOLD, INTER_BOLD, INTER_ITALIC, JETBRAINS_MONO_REGULAR, NOTO_SERIF_REGULAR]
+            .into_iter()
+            .chain(BUNDLED.iter().flat_map(|f| f.files.iter().copied()))
+        {
+            infos_in(b, &FaceData::Static(b), "bundled").into_iter().for_each(|f| {
+                push(&mut db, f);
+            });
         }
         // after the bundled faces, before anything a FontSource finds (a system copy of the same
         // family + style is then skipped as a duplicate)
         for f in CRAFT_FONTS {
-            for n in read_faces_bytes(f.bytes) {
-                push(&mut db, info_from(n, FaceData::Static(f.bytes), CRAFT_ORIGIN));
-            }
+            infos_in(f.bytes, &FaceData::Static(f.bytes), CRAFT_ORIGIN).into_iter().for_each(|f| {
+                push(&mut db, f);
+            });
         }
         RwLock::new(db)
     })
@@ -429,8 +525,20 @@ fn db() -> &'static RwLock<Db> {
 
 fn push(db: &mut Db, info: FaceInfo) -> FaceId {
     let id = db.faces.len();
-    db.faces.push(Arc::new(Face { id, info, bytes: OnceLock::new(), shaper: OnceLock::new() }));
+    // the styles of a variable font come one after the other
+    let same = db.faces.last().filter(|f| info.variation.is_some() && f.info.index == info.index && same_data(&f.info.data, &info.data));
+    let file = same.map_or_else(Default::default, |f| f.file.clone());
+    db.faces.push(Arc::new(Face::new(id, info, file)));
     id
+}
+
+fn same_data(a: &FaceData, b: &FaceData) -> bool {
+    match (a, b) {
+        (FaceData::Static(a), FaceData::Static(b)) => std::ptr::eq(*a, *b),
+        (FaceData::Shared(a), FaceData::Shared(b)) => Arc::ptr_eq(a, b),
+        (FaceData::File(a), FaceData::File(b)) => a == b,
+        _ => false,
+    }
 }
 
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -550,9 +658,9 @@ pub fn add_source(src: &dyn FontSource) -> usize {
 /// Register a font from memory (e.g. a font file the user picked on the web). Returns its faces.
 pub fn add_font_data(data: Vec<u8>) -> Vec<FaceId> {
     let data = Arc::new(data);
-    let names = read_faces_bytes(&data);
+    let infos = infos_in(&data, &FaceData::Shared(data.clone()), "user");
     let mut d = db().write().unwrap_or_else(PoisonError::into_inner);
-    let ids: Vec<FaceId> = names.into_iter().map(|n| push(&mut d, info_from(n, FaceData::Shared(data.clone()), "user"))).collect();
+    let ids: Vec<FaceId> = infos.into_iter().map(|f| push(&mut d, f)).collect();
     if !ids.is_empty() {
         GENERATION.fetch_add(1, std::sync::atomic::Ordering::Release);
     }
@@ -583,6 +691,11 @@ pub fn system_scanned() -> bool {
 // created, so `faces` is never empty; the fallback only covers a corrupt bundle.
 pub fn face(id: FaceId) -> Arc<Face> {
     let d = db().read().unwrap_or_else(PoisonError::into_inner);
+    if id >= DERIVED
+        && let Some(f) = d.derived.get(id - DERIVED)
+    {
+        return f.clone();
+    }
     d.faces.get(id).or_else(|| d.faces.first()).unwrap_or(&d.fallback).clone()
 }
 
@@ -697,6 +810,93 @@ fn resolve_in(family: &str, style: &str) -> Option<(Resolved, bool)> {
     Some((Resolved { face: best.id, synth_bold: w >= 600 && best.info.weight <= 500, synth_italic: it && !best.info.italic, missing: false }, exact))
 }
 
+/// [`resolve`] for text of `size` pixels in `weight` (1 to 1000; 0 = as the style says). A variable
+/// font is set to that weight and to the optical size for `size`; in other families the nearest
+/// weight there is stands in.
+pub fn resolve_at(family: &str, style: &str, weight: f32, size: f32) -> Resolved {
+    type Key = (String, String, bool);
+    static C: OnceLock<RwLock<(u64, HashMap<Key, Resolved>)>> = OnceLock::new();
+    let cache = C.get_or_init(Default::default);
+    let key = (family.to_owned(), style.to_owned(), weight > 0.0);
+    let now = generation();
+    let known = {
+        let c = cache.read().unwrap_or_else(PoisonError::into_inner);
+        c.1.get(&key).filter(|_| c.0 == now).copied()
+    };
+    let mut r = known.unwrap_or_else(|| {
+        let mut r = resolve(family, style);
+        // a variable font of the family can take any weight, whichever file has the style
+        if weight > 0.0 && face(r.face).weight_range().is_none() {
+            let own = face(r.face);
+            let wanted = own.info.italic || r.synth_italic;
+            let mut same = all_faces().into_iter().filter(|f| f.weight_range().is_some() && f.info.family == own.info.family);
+            if let Some(f) = same.find(|f| f.info.italic == wanted) {
+                r = Resolved { face: f.id, synth_italic: false, ..r };
+            }
+        }
+        let mut c = cache.write().unwrap_or_else(PoisonError::into_inner);
+        let made = generation();
+        if c.0 != made || c.1.len() >= 1024 {
+            *c = (made, HashMap::new());
+        }
+        c.1.insert(key, r);
+        r
+    });
+    let f = face(r.face);
+    if weight > 0.0 {
+        r.synth_bold = false;
+        if f.weight_range().is_none() {
+            let gap = |g: &Face| (f32::from(g.info.weight) - weight).abs();
+            let same = all_faces().into_iter().filter(|g| g.info.italic == f.info.italic && g.info.family == f.info.family);
+            r.face = same.min_by(|a, b| gap(a).total_cmp(&gap(b))).map_or(r.face, |g| g.id);
+            return r;
+        }
+    }
+    r.face = derive(&f, weight, size);
+    r
+}
+
+/// The face of `f`'s font at `weight` (0 = as `f` has it) for text of `size` pixels.
+fn derive(f: &Arc<Face>, weight: f32, size: f32) -> FaceId {
+    let Some(v) = &f.info.variation else { return f.id };
+    let mut at = v.at.clone();
+    if weight > 0.0
+        && let Some((i, a)) = v.axis(b"wght")
+    {
+        at[i] = ((weight / WEIGHT_STEP).round() * WEIGHT_STEP).clamp(a.min, a.max);
+    }
+    if size > 0.0
+        && let Some((i, a)) = v.axis(b"opsz")
+    {
+        // eight steps per doubling
+        at[i] = ((size.log2() * 8.0).round() / 8.0).exp2().clamp(a.min, a.max);
+    }
+    if at == v.at {
+        return f.id;
+    }
+    let key = (f.id, at.iter().map(|x| (x * 64.0) as i32).collect::<Vec<_>>());
+    if let Some(&id) = db().read().unwrap_or_else(PoisonError::into_inner).derived_at.get(&key) {
+        return id;
+    }
+    let mut d = db().write().unwrap_or_else(PoisonError::into_inner);
+    if let Some(&id) = d.derived_at.get(&key) {
+        return id;
+    }
+    if d.derived.len() >= MAX_DERIVED {
+        let far = |k: &[i32]| k.iter().zip(&key.1).map(|(a, b)| i64::from((a - b).abs())).sum::<i64>();
+        return d.derived_at.iter().filter(|(k, _)| k.0 == f.id).min_by_key(|(k, id)| (far(&k.1), **id)).map_or(f.id, |(_, id)| *id);
+    }
+    let id = DERIVED + d.derived.len();
+    let mut info = f.info.clone();
+    if weight > 0.0 {
+        info.weight = weight.round() as u16;
+    }
+    info.variation = Some(Variation { axes: v.axes.clone(), at });
+    d.derived.push(Arc::new(Face::new(id, info, f.file.clone())));
+    d.derived_at.insert(key, id);
+    id
+}
+
 /// Whether a family name reads as a serif face (Noto Serif, Shippori Mincho, …), to pick a Mincho
 /// fallback for serif text and a Gothic one otherwise.
 fn is_serif(family: &str) -> bool {
@@ -713,7 +913,8 @@ pub fn fallback_for(c: char, prefer: FaceId) -> FaceId {
     }
     let faces = all_faces();
     // prefer a face of the same italic-ness that is bundled (cheap), then anything loaded already
-    for f in faces.iter().filter(|f| f.info.origin == "bundled") {
+    let title = |f: &Face| BUNDLED.iter().any(|b| !b.files.is_empty() && b.family == f.info.family);
+    for f in faces.iter().filter(|f| f.info.origin == "bundled" && !title(f)) {
         if f.has_char(c) {
             return f.id;
         }
@@ -727,7 +928,16 @@ pub fn fallback_for(c: char, prefer: FaceId) -> FaceId {
             return f.id;
         }
     }
-    for f in faces.iter().filter(|f| f.info.origin != "bundled" && f.bytes.get().is_some()) {
+    // then the bundled title fonts: Hindi in the family made for it, in the weight of the text
+    let hindi_first = BUNDLED.iter().filter(|b| b.family == "Hind").chain(BUNDLED);
+    for b in hindi_first.filter(|b| !b.files.is_empty()) {
+        let family = || faces.iter().filter(|f| f.info.origin == "bundled" && f.info.family == b.family);
+        if family().next().is_some_and(|f| f.has_char(c)) {
+            let near = |f: &&Arc<Face>| (f.info.italic != p.info.italic, f.info.weight.abs_diff(p.info.weight));
+            return family().min_by_key(near).map_or(prefer, |f| f.id);
+        }
+    }
+    for f in faces.iter().filter(|f| f.info.origin != "bundled" && f.file.bytes.get().is_some()) {
         if f.has_char(c) {
             return f.id;
         }
@@ -789,6 +999,67 @@ mod tests {
         let mut scanned = false;
         let _ = resolve_with("Noto Serif", "Black Italic", false, || scanned = true);
         assert!(scanned);
+    }
+
+    /// Every bundled family is found by its name, says it is under the Open Font License, and shows
+    /// its own sample.
+    #[test]
+    fn bundled_fonts_resolve_cover_their_sample_and_are_ofl() {
+        let mut bytes = 0;
+        for b in BUNDLED {
+            assert!(MOODS.contains(&b.mood), "{}", b.mood);
+            for style in ["Regular", "Bold"] {
+                let r = resolve(b.family, style);
+                assert!(!r.missing, "{}", b.family);
+                assert_eq!(face(r.face).info.family, b.family);
+            }
+            let f = face(resolve_in(b.family, "Regular").unwrap().0.face);
+            assert!(f.covers_text(b.sample), "{} lacks a letter of {:?}", b.family, b.sample);
+            for file in b.files {
+                bytes += file.len();
+                let font = FontRef::from_index(file, 0).unwrap();
+                let licence: String = [skrifa::string::StringId::LICENSE_DESCRIPTION, skrifa::string::StringId::LICENSE_URL]
+                    .into_iter()
+                    .flat_map(|id| font.localized_strings(id))
+                    .map(|s| s.to_string())
+                    .collect();
+                // Yatra One names no licence; the OFL.txt it is published with is in assets/fonts/licenses
+                assert!(licence.contains("Open Font License") || licence.contains("/OFL") || b.family == "Yatra One", "{}: {licence}", b.family);
+            }
+        }
+        assert!(bytes < 14_500_000, "{bytes}");
+    }
+
+    #[test]
+    fn variable_fonts_offer_their_styles_and_any_weight_between() {
+        let styles = families().into_iter().find(|(f, _)| f == "Montserrat").unwrap().1;
+        assert_eq!(styles, ["Thin", "ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"]);
+        let ink = |family: &str, style: &str, weight: f32| {
+            let st = crate::TextStyle { family: family.into(), style: style.into(), weight, size: 80.0, ..Default::default() };
+            let l = crate::layout("Hamburg", &st, &Default::default());
+            crate::render::rasterize(&l, &crate::raster::IDENTITY).0.a.iter().sum::<f32>()
+        };
+        let row = [100.0, 300.0, 450.0, 460.0, 700.0, 900.0].map(|w| ink("Montserrat", "Regular", w));
+        assert!(row.windows(2).all(|w| w[1] > w[0]), "heavier has more ink: {row:?}");
+        assert_eq!(ink("Montserrat", "Bold", 0.0), row[4], "the named style is the same weight");
+        assert_eq!(ink("Montserrat", "Black", 700.0), row[4], "a weight counts more than the style");
+        assert_eq!(ink("Poppins", "Regular", 690.0), ink("Poppins", "Bold", 0.0), "the nearest there is");
+        let italic = face(resolve_at("Playfair Display", "Italic", 640.0, 80.0).face);
+        assert!(italic.info.italic && italic.info.weight == 640);
+        // an animated weight makes a bounded number of faces
+        let made = || db().read().unwrap().derived.len();
+        for w in 0..20_000 {
+            resolve_at("Outfit", "Regular", 100.0 + w as f32 * 0.04, 80.0);
+        }
+        assert!(made() < 1000, "{}", made());
+    }
+
+    #[test]
+    fn hindi_in_a_latin_font_is_set_in_a_bundled_one_of_that_weight() {
+        let f = face(fallback_for('क', resolve("Inter", "Bold").face));
+        if craft_japanese().next().is_none() {
+            assert_eq!((f.info.family.as_str(), f.info.style.as_str()), ("Hind", "Bold"));
+        }
     }
 
     #[test]
@@ -896,13 +1167,14 @@ mod tests {
             index: 0,
             data: FaceData::File(path.clone()),
             origin: "system",
+            variation: None,
         };
-        let f = Face { id: 0, info, bytes: OnceLock::new(), shaper: OnceLock::new() };
+        let f = Face::new(0, info, Default::default());
         assert!(f.covers_text("A\u{416}"));
         assert!(!f.covers_text("A\u{5d0}"));
-        assert!(f.bytes.get().is_none(), "probing coverage must not cache the file");
+        assert!(f.file.bytes.get().is_none(), "probing coverage must not cache the file");
         assert!(f.data().is_some());
-        assert!(f.bytes.get().is_some());
+        assert!(f.file.bytes.get().is_some());
         let _ = std::fs::remove_file(&path);
     }
 
@@ -959,6 +1231,7 @@ mod tests {
                     index: 0,
                     data: FaceData::Static(INTER_REGULAR),
                     origin: "test",
+                    variation: None,
                 }]
             }
         }
