@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-label="Cutkala: smooth 4K editing with LUTs, made for Reels and Stories">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1c2030"/><stop offset="1" stop-color="#0c0e14"/></linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb03a"/><stop offset=".55" stop-color="#ff5f5a"/><stop offset="1" stop-color="#d43bd0"/></linearGradient>
+    <linearGradient id="clip" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffb03a"/><stop offset="1" stop-color="#ff5f5a"/></linearGradient>
+  </defs>
+  <rect width="1280" height="400" rx="28" fill="url(#bg)"/>
+  <g transform="translate(76 52) scale(.2)">
+    <path d="M687.4 336.6A248 248 0 1 0 687.4 687.4" fill="none" stroke="url(#ink)" stroke-width="104"/>
+    <path d="M262 300L412 388" stroke="#1a1e2c" stroke-width="36"/>
+    <path d="M470 412v200a22 22 0 0 0 33 19l173-100a22 22 0 0 0 0-38L503 393a22 22 0 0 0-33 19z" fill="#fff"/>
+  </g>
+  <g font-family="-apple-system, 'SF Pro Display', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" fill="#fff">
+    <text x="268" y="158" font-size="92" font-weight="700" letter-spacing="-2">Cutkala</text>
+    <text x="272" y="208" font-size="29" fill="#b9c0d4">Smooth 4K editing with LUTs, made for Reels and Stories</text>
+  </g>
+  <g transform="translate(76 268)">
+    <rect width="1128" height="30" rx="7" fill="#fff" fill-opacity=".05"/>
+    <rect y="38" width="1128" height="30" rx="7" fill="#fff" fill-opacity=".05"/>
+    <rect y="76" width="1128" height="18" rx="6" fill="#fff" fill-opacity=".05"/>
+    <rect x="286" width="236" height="30" rx="7" fill="#d43bd0" fill-opacity=".85"/>
+    <rect x="708" width="168" height="30" rx="7" fill="#7d6bff" fill-opacity=".9"/>
+    <rect y="38" width="318" height="30" rx="7" fill="url(#clip)"/>
+    <rect x="324" y="38" width="276" height="30" rx="7" fill="url(#clip)" fill-opacity=".82"/>
+    <rect x="606" y="38" width="398" height="30" rx="7" fill="url(#clip)" fill-opacity=".92"/>
+    <rect y="76" width="1004" height="18" rx="6" fill="#2fc6a5" fill-opacity=".75"/>
+    <path d="M604 -14v122" stroke="#fff" stroke-width="3"/><path d="M594 -22h20v10l-10 10l-10 -10z" fill="#fff"/>
+  </g>
+</svg>
