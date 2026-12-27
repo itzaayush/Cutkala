@@ -10,36 +10,16 @@
 //! Windows (from System32 only). On Windows NVDEC needs no Store codec (Media Foundation's HEVC
 //! decoder comes with the HEVC Video Extensions; without them HEVC was decoded in software). Two
 //! NVDEC structures hold C `unsigned long` fields, 64-bit on Linux and 32-bit on Windows: `ffi`
-//! declares them as `c_ulong`, and `abi_tests` checks both layouts. The Vulkan hand-off of decoded
-//! pictures ([`vulkan`]) is Linux's; on Windows every picture is read back.
+//! declares them as `c_ulong`, and `abi_tests` checks both layouts. Decoded pictures go straight to
+//! the monitor's Vulkan device when it can share memory with CUDA ([`vulkan`]).
 //!
 //! The FFI is in [`ffi`] (declarations) and [`cuvid`] (calls); the rest of this module is safe code.
 
 #[allow(unsafe_code)]
 pub mod cuvid;
 pub mod ffi;
-#[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
 pub mod vulkan;
-
-/// Windows: decoded pictures are not handed to the renderer's device (the Linux path shares them
-/// with Vulkan through file descriptors); every picture is read back to system memory.
-#[cfg(target_os = "windows")]
-mod vulkan {
-    use filmcraft_frame::VideoFrame;
-
-    use crate::biplanar::Geometry;
-
-    /// No hand-off state on Windows (a private field, so callers build it with `default()` as on
-    /// Linux).
-    #[derive(Default)]
-    pub(super) struct Transfer(());
-
-    /// Never a resident picture on Windows: the caller reads the picture back.
-    pub(super) fn receive(_: &mut Transfer, _: u64, _: u32, _: (u32, u32), _: Geometry) -> Option<VideoFrame> {
-        None
-    }
-}
 
 #[cfg(test)]
 mod abi_tests;

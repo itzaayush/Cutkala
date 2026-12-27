@@ -384,7 +384,7 @@ fn main() -> eframe::Result {
         if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
             apply_graphics(setup, mode);
         }
-        #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
         if mode == Mode::Default {
             graphics::enable_nvdec_vulkan(&mut options);
         }
@@ -745,12 +745,12 @@ fn app_creator(
         if let Some(rs) = cc.wgpu_render_state.clone()
             && std::env::var_os("FILMCRAFT_CPU_COMPOSITE").is_none()
         {
-            #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
             let resident_nv12 = filmcraft_platform::nvdec::vulkan::install(&rs.device, &rs.queue);
             #[cfg(target_os = "macos")]
             let resident_nv12 = filmcraft_platform::metal_surface::install(&rs.device);
             app.set_wgpu(rs);
-            #[cfg(any(target_os = "macos", all(target_os = "linux", target_pointer_width = "64")))]
+            #[cfg(any(target_os = "macos", all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
             if let Some(enabled) = resident_nv12 {
                 app.set_resident_nv12(enabled);
             }

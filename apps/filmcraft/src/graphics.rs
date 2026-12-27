@@ -48,13 +48,17 @@ fn failure_message_for(error: &str, failed: &[(Mode, String)], log: Option<&Path
     msg
 }
 
-/// Use an interop-capable Vulkan device when the Linux NVDEC preview is enabled.
-/// Preserve the normal graphics setup if the selected adapter cannot share frames.
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+/// Use a Vulkan device that NVDEC can hand its pictures to, so they are not copied through system
+/// memory: by default on Windows (`FILMCRAFT_NVDEC_VULKAN=0` turns it off), with
+/// `FILMCRAFT_NVDEC_VULKAN=1` on Linux. The normal graphics setup stays when the adapter cannot share
+/// memory, or when an environment variable asks for another adapter.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub fn enable_nvdec_vulkan(options: &mut eframe::NativeOptions) {
     use eframe::egui_wgpu::{WgpuSetup, wgpu};
 
-    if std::env::var_os("FILMCRAFT_NVDEC_VULKAN").as_deref() != Some(std::ffi::OsStr::new("1")) || std::env::var_os("FILMCRAFT_CPU_COMPOSITE").is_some() {
+    let wanted = std::env::var("FILMCRAFT_NVDEC_VULKAN").map_or(cfg!(target_os = "windows"), |v| v == "1");
+    let other_adapter = ["WGPU_POWER_PREF", "WGPU_BACKEND", "WGPU_ADAPTER_NAME"].into_iter().any(|name| std::env::var_os(name).is_some());
+    if !wanted || other_adapter || std::env::var_os("FILMCRAFT_CPU_COMPOSITE").is_some() {
         return;
     }
     let setup = &options.wgpu_options.wgpu_setup;

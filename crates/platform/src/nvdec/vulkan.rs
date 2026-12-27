@@ -1,10 +1,11 @@
-//! Linux NVDEC pictures handed to the Program Monitor's Vulkan device.
+//! NVDEC pictures handed to the Program Monitor's Vulkan device, without a copy through system
+//! memory. Vulkan memory is shared with CUDA through file descriptors on Linux and NT handles on
+//! Windows ([`share`]).
 
 use ash::{khr, vk};
 use filmcraft_frame::{Nv12Surface, PixelData, VideoFrame};
 use std::{
     ffi::c_void,
-    os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd},
     sync::{
         Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -18,10 +19,92 @@ use crate::biplanar::{Biplanar, Geometry, to_frame};
 
 type Result<T> = std::result::Result<T, String>;
 
-const OPAQUE_FD: i32 = 1;
-const CUDA_TIMELINE_FD: i32 = 9;
+/// The handles that carry memory and semaphores from Vulkan to CUDA.
+#[cfg(target_os = "linux")]
+mod share {
+    use ash::{khr, vk};
+    use std::ffi::CStr;
+    use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd};
 
-// CUDA Driver API 13, Linux LP64. The FD shares a union with two pointers.
+    pub type Handle = std::os::fd::OwnedFd;
+    /// `CU_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD`, `CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_SEMAPHORE_FD`.
+    pub const CUDA_MEMORY: i32 = 1;
+    pub const CUDA_TIMELINE: i32 = 9;
+    pub const CUDA_LIBRARY: &str = "libcuda.so.1";
+    pub const MEMORY: vk::ExternalMemoryHandleTypeFlags = vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD;
+    pub const SEMAPHORE: vk::ExternalSemaphoreHandleTypeFlags = vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD;
+    pub const EXTENSIONS: [&CStr; 2] = [khr::external_memory_fd::NAME, khr::external_semaphore_fd::NAME];
+
+    /// The descriptor as CUDA's handle union holds it.
+    pub fn raw(handle: &Handle) -> u64 {
+        u64::from(handle.as_raw_fd() as u32)
+    }
+
+    /// CUDA closes a descriptor it has imported.
+    pub fn imported(handle: Handle) {
+        let _ = handle.into_raw_fd();
+    }
+
+    /// # Safety
+    /// `memory` is a live exportable allocation of `device`.
+    pub unsafe fn memory(instance: &ash::Instance, device: &ash::Device, memory: vk::DeviceMemory) -> Result<Handle, vk::Result> {
+        let info = vk::MemoryGetFdInfoKHR::default().memory(memory).handle_type(MEMORY);
+        // SAFETY: the caller's promise; the call returns a new descriptor we own.
+        unsafe { khr::external_memory_fd::Device::new(instance, device).get_memory_fd(&info).map(|fd| Handle::from_raw_fd(fd)) }
+    }
+
+    /// # Safety
+    /// `semaphore` is a live exportable semaphore of `device`.
+    pub unsafe fn semaphore(instance: &ash::Instance, device: &ash::Device, semaphore: vk::Semaphore) -> Result<Handle, vk::Result> {
+        let info = vk::SemaphoreGetFdInfoKHR::default().semaphore(semaphore).handle_type(SEMAPHORE);
+        // SAFETY: the caller's promise; the call returns a new descriptor we own.
+        unsafe { khr::external_semaphore_fd::Device::new(instance, device).get_semaphore_fd(&info).map(|fd| Handle::from_raw_fd(fd)) }
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod share {
+    use ash::{khr, vk};
+    use std::ffi::{CStr, c_void};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle};
+
+    pub type Handle = std::os::windows::io::OwnedHandle;
+    /// `CU_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32`, `CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_SEMAPHORE_WIN32`.
+    pub const CUDA_MEMORY: i32 = 2;
+    pub const CUDA_TIMELINE: i32 = 10;
+    pub const CUDA_LIBRARY: &str = "nvcuda.dll";
+    pub const MEMORY: vk::ExternalMemoryHandleTypeFlags = vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32;
+    pub const SEMAPHORE: vk::ExternalSemaphoreHandleTypeFlags = vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_WIN32;
+    pub const EXTENSIONS: [&CStr; 2] = [khr::external_memory_win32::NAME, khr::external_semaphore_win32::NAME];
+
+    /// The handle as CUDA's handle union holds it (its name pointer stays null).
+    pub fn raw(handle: &Handle) -> u64 {
+        handle.as_raw_handle() as usize as u64
+    }
+
+    /// CUDA opens its own reference to an NT handle: ours is closed here.
+    pub fn imported(handle: Handle) {
+        drop(handle);
+    }
+
+    /// # Safety
+    /// `memory` is a live exportable allocation of `device`.
+    pub unsafe fn memory(instance: &ash::Instance, device: &ash::Device, memory: vk::DeviceMemory) -> Result<Handle, vk::Result> {
+        let info = vk::MemoryGetWin32HandleInfoKHR::default().memory(memory).handle_type(MEMORY);
+        // SAFETY: the caller's promise; the call returns a new NT handle we own.
+        unsafe { khr::external_memory_win32::Device::new(instance, device).get_memory_win32_handle(&info).map(|h| Handle::from_raw_handle(h as *mut c_void)) }
+    }
+
+    /// # Safety
+    /// `semaphore` is a live exportable semaphore of `device`.
+    pub unsafe fn semaphore(instance: &ash::Instance, device: &ash::Device, semaphore: vk::Semaphore) -> Result<Handle, vk::Result> {
+        let info = vk::SemaphoreGetWin32HandleInfoKHR::default().semaphore(semaphore).handle_type(SEMAPHORE);
+        // SAFETY: the caller's promise; the call returns a new NT handle we own.
+        unsafe { khr::external_semaphore_win32::Device::new(instance, device).get_semaphore_win32_handle(&info).map(|h| Handle::from_raw_handle(h as *mut c_void)) }
+    }
+}
+
+// CUDA Driver API 13. A descriptor, or an NT handle with a name pointer, shares a 16-byte union.
 #[repr(C)]
 struct CudaMemoryDesc {
     kind: i32,
@@ -31,15 +114,12 @@ struct CudaMemoryDesc {
     reserved: [u32; 16],
 }
 
-#[repr(C, align(8))]
-struct CudaHandle {
-    fd: i32,
-    padding: [i32; 3],
-}
+#[repr(C)]
+struct CudaHandle([u64; 2]);
 
 impl CudaHandle {
-    fn new(fd: &OwnedFd) -> Self {
-        Self { fd: fd.as_raw_fd(), padding: [0; 3] }
+    fn new(handle: &share::Handle) -> Self {
+        Self([share::raw(handle), 0])
     }
 }
 
@@ -107,7 +187,7 @@ impl Cuda {
         // SAFETY: the NVDEC operation pushed a context on this thread. All symbols
         // use the public CUDA Driver API signatures and the library is retained.
         unsafe {
-            let library = libloading::Library::new("libcuda.so.1").map_err(message)?;
+            let library = crate::nvenc::device::cuda::load_driver_library(share::CUDA_LIBRARY).map_err(message)?;
             let current = library.get::<CurrentDevice>(b"cuCtxGetDevice\0").map_err(message)?;
             let uuid_symbol = library.get::<GetUuid>(b"cuDeviceGetUuid_v2\0").map_err(message)?;
             let mut ordinal = 0;
@@ -133,26 +213,26 @@ impl Cuda {
         }
     }
 
-    fn import(self: &Arc<Self>, memory_fd: OwnedFd, semaphore_fd: OwnedFd, allocation_size: u64, size: usize) -> Result<CudaImport> {
+    fn import(self: &Arc<Self>, shared_memory: share::Handle, shared_semaphore: share::Handle, allocation_size: u64, size: usize) -> Result<CudaImport> {
         let mut imported = CudaImport {
             cuda: self.clone(),
-            context: crate::nvenc::device::Device::new()?,
+            context: crate::nvenc::device::cuda::Device::new()?,
             memory: std::ptr::null_mut(),
             semaphore: std::ptr::null_mut(),
             stream: std::ptr::null_mut(),
             address: 0,
         };
-        let memory = CudaMemoryDesc { kind: OPAQUE_FD, handle: CudaHandle::new(&memory_fd), size: allocation_size, flags: 1, reserved: [0; 16] };
+        let memory = CudaMemoryDesc { kind: share::CUDA_MEMORY, handle: CudaHandle::new(&shared_memory), size: allocation_size, flags: 1, reserved: [0; 16] };
         let buffer = CudaBufferDesc { offset: 0, size: size as u64, flags: 0, reserved: [0; 16] };
-        let semaphore = CudaSemaphoreDesc { kind: CUDA_TIMELINE_FD, handle: CudaHandle::new(&semaphore_fd), flags: 0, reserved: [0; 16] };
-        // SAFETY: CUDA owns each FD only after its successful import. The mapped
+        let semaphore = CudaSemaphoreDesc { kind: share::CUDA_TIMELINE, handle: CudaHandle::new(&shared_semaphore), flags: 0, reserved: [0; 16] };
+        // SAFETY: each handle is live until its successful import (`share::imported`). The mapped
         // range fits the dedicated Vulkan allocation; it stays alive through use.
         unsafe {
             status((self.import_memory)(&mut imported.memory, &memory), "cuImportExternalMemory")?;
-            let _ = memory_fd.into_raw_fd();
+            share::imported(shared_memory);
             status((self.map_memory)(&mut imported.address, imported.memory, &buffer), "cuExternalMemoryGetMappedBuffer")?;
             status((self.import_semaphore)(&mut imported.semaphore, &semaphore), "cuImportExternalSemaphore")?;
-            let _ = semaphore_fd.into_raw_fd();
+            share::imported(shared_semaphore);
             // A blocking stream (flags 0): NVDEC finishes the mapped picture on the
             // legacy default stream, which a non-blocking stream would not wait for.
             status((self.create_stream)(&mut imported.stream, 0), "cuStreamCreate")?;
@@ -163,7 +243,7 @@ impl Cuda {
 
 struct CudaImport {
     cuda: Arc<Cuda>,
-    context: crate::nvenc::device::Device,
+    context: crate::nvenc::device::cuda::Device,
     stream: *mut c_void,
     memory: *mut c_void,
     semaphore: *mut c_void,
@@ -234,7 +314,7 @@ pub fn open_device(adapter: &wgpu::Adapter, desc: &wgpu::DeviceDescriptor<'_>) -
             return Ok(None);
         }
         let extensions = vk.enumerate_device_extension_properties(physical).map_err(message)?;
-        let extra = [khr::external_memory_fd::NAME, khr::external_semaphore_fd::NAME];
+        let extra = share::EXTENSIONS;
         if extra.iter().any(|name| !extensions.iter().any(|ext| ext.extension_name_as_c_str().ok() == Some(*name))) {
             return Ok(None);
         }
@@ -284,8 +364,8 @@ impl SharedBuffer {
                 allocation_size: 0,
                 family: hal.queue_family_index(),
             };
-            let memory_kind = vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD;
-            let semaphore_kind = vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD;
+            let memory_kind = share::MEMORY;
+            let semaphore_kind = share::SEMAPHORE;
             let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(memory_kind);
             let buffer = vk::BufferCreateInfo::default().size(bytes as u64).usage(vk::BufferUsageFlags::TRANSFER_SRC).push_next(&mut external);
             shared.buffer = raw.create_buffer(&buffer, None).map_err(message)?;
@@ -315,22 +395,15 @@ impl SharedBuffer {
         }
     }
 
-    fn export(&self, device: &wgpu::Device) -> Result<(OwnedFd, OwnedFd)> {
+    fn export(&self, device: &wgpu::Device) -> Result<(share::Handle, share::Handle)> {
         // SAFETY: self owns the allocation and timeline semaphore created by this wgpu device.
         unsafe {
             let hal = device.as_hal::<Vulkan>().ok_or("NVDEC destination is not Vulkan")?;
             let vk = hal.shared_instance().raw_instance();
             let raw = hal.raw_device();
-            let memory_kind = vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD;
-            let semaphore_kind = vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD;
-            let memory_fd = khr::external_memory_fd::Device::new(vk, raw)
-                .get_memory_fd(&vk::MemoryGetFdInfoKHR::default().memory(self.memory).handle_type(memory_kind))
-                .map_err(message)?;
-            let memory_fd = OwnedFd::from_raw_fd(memory_fd);
-            let semaphore_fd = khr::external_semaphore_fd::Device::new(vk, raw)
-                .get_semaphore_fd(&vk::SemaphoreGetFdInfoKHR::default().semaphore(self.semaphore).handle_type(semaphore_kind))
-                .map_err(message)?;
-            Ok((memory_fd, OwnedFd::from_raw_fd(semaphore_fd)))
+            let memory = share::memory(vk, raw, self.memory).map_err(message)?;
+            let semaphore = share::semaphore(vk, raw, self.semaphore).map_err(message)?;
+            Ok((memory, semaphore))
         }
     }
 }
@@ -348,7 +421,7 @@ impl Drop for SharedBuffer {
 }
 
 fn open_cuda() -> Result<Cuda> {
-    let device = crate::nvenc::device::Device::new()?;
+    let device = crate::nvenc::device::cuda::Device::new()?;
     let _current = device.push_current()?;
     Cuda::current()
 }
@@ -456,7 +529,7 @@ fn shares_timeline(hal: &wgpu::hal::vulkan::Device) -> bool {
     }
     let mut timeline = vk::PhysicalDeviceTimelineSemaphoreFeatures::default();
     let mut kind = vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
-    let info = vk::PhysicalDeviceExternalSemaphoreInfo::default().handle_type(vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD).push_next(&mut kind);
+    let info = vk::PhysicalDeviceExternalSemaphoreInfo::default().handle_type(share::SEMAPHORE).push_next(&mut kind);
     let mut external = vk::ExternalSemaphoreProperties::default();
     // SAFETY: both queries only fill the given structures for the live device's physical adapter.
     unsafe {
@@ -466,15 +539,14 @@ fn shares_timeline(hal: &wgpu::hal::vulkan::Device) -> bool {
     timeline.timeline_semaphore == vk::TRUE && external.external_semaphore_features.contains(vk::ExternalSemaphoreFeatureFlags::EXPORTABLE)
 }
 
-/// Enable resident NV12 only for the initialized desktop device and its own queue.
+/// Enable resident pictures only for the initialized desktop device and its own queue.
 /// Devices without the external-handle extensions or an exportable timeline
 /// semaphore keep using the normal decoder output.
 pub fn install(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Arc<AtomicBool>> {
     // SAFETY: this only queries extensions and features of the live Vulkan device and
     // compares it with the device that owns the queue.
     let enabled = unsafe { device.as_hal::<Vulkan>().zip(queue.as_hal::<Vulkan>()) }.is_some_and(|(hal, queue)| {
-        hal.enabled_device_extensions().contains(&khr::external_memory_fd::NAME)
-            && hal.enabled_device_extensions().contains(&khr::external_semaphore_fd::NAME)
+        share::EXTENSIONS.iter().all(|name| hal.enabled_device_extensions().contains(name))
             && queue.raw_device().handle() == hal.raw_device().handle()
             && shares_timeline(&hal)
     });
@@ -490,7 +562,7 @@ pub(super) fn receive(transfer: &mut Transfer, source: u64, pitch: u32, coded: (
     let (x, y, width, height) = geometry.crop;
     let bridge = BRIDGE.get()?;
     if !bridge.enabled.load(Ordering::Relaxed)
-        || geometry.bits != 8
+        || !(geometry.bits == 8 || geometry.bits == 10 && bridge.device.features().contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM))
         || x != 0
         || y != 0
         || !width.is_multiple_of(2)
@@ -531,8 +603,12 @@ impl Bridge {
             _ => Scratch::new(&self.device, &self.cuda, bytes)?,
         };
         let (_, _, width, height) = geometry.crop;
-        let y = self.plane(width, height, wgpu::TextureFormat::R8Unorm);
-        let uv = self.plane(width / 2, height / 2, wgpu::TextureFormat::Rg8Unorm);
+        let (luma, interleaved) = match geometry.bits {
+            8 => (wgpu::TextureFormat::R8Unorm, wgpu::TextureFormat::Rg8Unorm),
+            _ => (wgpu::TextureFormat::R16Unorm, wgpu::TextureFormat::Rg16Unorm),
+        };
+        let y = self.plane(width, height, luma);
+        let uv = self.plane(width / 2, height / 2, interleaved);
         scratch.import.write(source, bytes, scratch.released)?;
 
         let acquire = scratch.ownership(&self.device, true)?;
@@ -571,7 +647,7 @@ impl Bridge {
         scratch.released += 2;
         transfer.0 = Some(scratch);
         let textures =
-            filmcraft_gpu::Nv12Textures { device: self.device.clone(), y: y.create_view(&Default::default()), uv: uv.create_view(&Default::default()), bits: 8 };
+            filmcraft_gpu::Nv12Textures { device: self.device.clone(), y: y.create_view(&Default::default()), uv: uv.create_view(&Default::default()), bits: geometry.bits };
         Ok(Resident { textures, y, uv, queue: self.queue.clone(), geometry, cpu: OnceLock::new() })
     }
 
@@ -596,7 +672,7 @@ struct Resident {
     uv: wgpu::Texture,
     queue: wgpu::Queue,
     geometry: Geometry,
-    cpu: OnceLock<Result<[Arc<Vec<u8>>; 3]>>,
+    cpu: OnceLock<Result<PixelData>>,
 }
 
 impl Nv12Surface for Resident {
@@ -605,15 +681,27 @@ impl Nv12Surface for Resident {
     }
 
     fn download(&self) -> Result<[Arc<Vec<u8>>; 3]> {
+        match self.planes()? {
+            PixelData::Yuv8 { planes, .. } => Ok(planes),
+            _ => Err("the NVDEC picture has more than 8 bits per sample".into()),
+        }
+    }
+
+    fn bits(&self) -> u32 {
+        self.geometry.bits
+    }
+
+    fn planes(&self) -> Result<PixelData> {
         self.cpu.get_or_init(|| self.readback()).clone()
     }
 }
 
 impl Resident {
-    fn readback(&self) -> Result<[Arc<Vec<u8>>; 3]> {
+    fn readback(&self) -> Result<PixelData> {
         let device = &self.textures.device;
         let alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let pitch = self.y.width().div_ceil(alignment) * alignment;
+        let sample_bytes = if self.geometry.bits > 8 { 2 } else { 1 };
+        let pitch = (self.y.width() * sample_bytes).div_ceil(alignment) * alignment;
         let luma = pitch as u64 * self.y.height() as u64;
         let size = luma + pitch as u64 * self.uv.height() as u64;
         let staging = device.create_buffer(&wgpu::BufferDescriptor {
@@ -644,7 +732,6 @@ impl Resident {
         let data = slice.get_mapped_range().map_err(message)?;
         let (luma, chroma) = data.split_at(luma as usize);
         let cpu = to_frame(&Biplanar { luma, chroma, stride: pitch as usize, chroma_stride: pitch as usize, rows: self.y.height() as usize }, &self.geometry)?;
-        let PixelData::Yuv8 { planes, .. } = cpu.data else { return Err("NVDEC readback returned an unexpected pixel format".into()) };
-        Ok(planes)
+        Ok(cpu.data)
     }
 }

@@ -32,6 +32,10 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
+// The unit tests share the integration tests' fixtures, which name this crate from outside.
+#[cfg(test)]
+extern crate self as filmcraft_platform;
+
 // Used by the Windows (and, for `biplanar`, Linux) decoders; compiled everywhere so their tests run
 // on every system.
 #[cfg(target_os = "windows")]

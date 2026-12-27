@@ -75,7 +75,7 @@ windows = { version = "0.62", features = [
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 libloading = "0.8"
 
-[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
+[target.'cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))'.dependencies]
 ash = "0.38"
 filmcraft-gpu = { workspace = true }
 pollster = "1"
