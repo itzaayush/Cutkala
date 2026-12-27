@@ -63,6 +63,7 @@ macro_rules! id_type {
 mod item;
 mod label;
 mod sequence;
+pub mod sphere;
 mod settings;
 mod source;
 mod track;

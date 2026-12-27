@@ -40,6 +40,10 @@ pub struct Interpretation {
     /// how the raw pictures are developed. None = as the file says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raw: Option<filmcraft_media::raw::RawSettings>,
+    /// 360° footage, and how its frames cover the sphere: set at import from what the file says, and
+    /// by hand for stitched 2:1 video that doesn't say. None = flat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sphere: Option<filmcraft_sphere::Layout>,
 }
 
 /// Modify ▸ Audio Channels: the clip channel format and, per audio clip, the source channels it

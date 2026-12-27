@@ -125,6 +125,27 @@ fn lighting_effects() -> EffectDef {
     video("lighting_effects", "Lighting Effects", ADJUST, ps)
 }
 
+/// The view of a 360° clip (`crate::sphere`). Clips of 360° footage come with it.
+fn reframe_360() -> EffectDef {
+    let v = filmcraft_sphere::View::default();
+    video(
+        crate::sphere::REFRAME,
+        "360 View",
+        IMMERSIVE,
+        vec![
+            grp(fs("pan", "Pan", v.pan, (-36_000.0, 36_000.0), (-180.0, 180.0), "°", 1), "View"),
+            grp(fs("tilt", "Tilt", v.tilt, (-90.0, 90.0), (-90.0, 90.0), "°", 1), "View"),
+            grp(fs("roll", "Roll", v.roll, (-36_000.0, 36_000.0), (-180.0, 180.0), "°", 1), "View"),
+            grp(fs("fov", "Field of View", v.fov, (filmcraft_sphere::view::MIN_FOV, 340.0), (30.0, 340.0), "°", 1), "View"),
+            grp(fs("curve", "Lens Curve", v.curve * 100.0, (0.0, 100.0), (0.0, 100.0), "%", 0), "View"),
+            grp(ch("steady", "Steady", &["Off", "Smooth", "Horizon Level", "Locked"], 0), "Steady"),
+            grp(f("steadiness", "Smoothness", 50.0, 0.0, 100.0, "%"), "Steady"),
+            grp(f("seam_softness", "Seam Softness", 50.0, 0.0, 100.0, "%"), "Seam"),
+            grp(f("seam_distance", "Near and Far", 0.0, -100.0, 100.0, ""), "Seam"),
+        ],
+    )
+}
+
 fn immersive() -> Vec<EffectDef> {
     let vr = |id, name, mut ps: Vec<ParamDef>| {
         ps.insert(0, layout());
@@ -1058,7 +1079,7 @@ pub(super) fn defs() -> Vec<EffectDef> {
             ],
         ),
     ];
-    v.extend(immersive());
+    v.extend(std::iter::once(reframe_360()).chain(immersive()));
     v
 }
 
@@ -1323,7 +1344,7 @@ mod tests {
             if f == "Obsolete" {
                 continue;
             }
-            let listed = d.id == fill.id || CATALOGUE.iter().any(|(cf, names)| *cf == f && names.contains(&d.name));
+            let listed = d.id == fill.id || d.id == crate::sphere::REFRAME || CATALOGUE.iter().any(|(cf, names)| *cf == f && names.contains(&d.name));
             assert!(listed, "{} in {f} is not in Premiere's list", d.name);
         }
         for name in LEGACY_NAMES {

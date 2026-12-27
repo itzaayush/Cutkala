@@ -4401,6 +4401,7 @@ dependencies = [
  "filmcraft-color",
  "filmcraft-dng",
  "filmcraft-frame",
+ "filmcraft-sphere",
  "filmcraft-testkit",
  "filmcraft-time",
  "image",
@@ -4454,6 +4455,7 @@ dependencies = [
  "filmcraft-color",
  "filmcraft-geom",
  "filmcraft-media",
+ "filmcraft-sphere",
  "filmcraft-time",
  "proptest",
  "serde",
@@ -4490,6 +4492,13 @@ dependencies = [
  "filmcraft-color",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "filmcraft-sphere"
+version = "0.21.1"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

@@ -314,6 +314,11 @@ pub trait MediaSource: Send + Sync {
     fn reel(&self) -> Option<String> {
         None
     }
+    /// A 360° source: how its frames cover the sphere, its lenses and the camera's attitude. None
+    /// for every flat source. Wrappers (proxies among them) pass on what they wrap.
+    fn sphere(&self) -> Option<Arc<filmcraft_sphere::Sphere>> {
+        None
+    }
 }
 
 /// Longest reel name kept, in characters (a damaged file can name one of any size).

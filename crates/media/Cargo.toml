@@ -10,6 +10,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+filmcraft-sphere = { workspace = true }
 craft-cms = { workspace = true }
 craft-doc = { workspace = true }
 craft-image-codecs = { workspace = true, features = ["cms"] }
