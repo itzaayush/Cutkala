@@ -19,19 +19,18 @@ env:
   MACOSX_DEPLOYMENT_TARGET: "11.0"
 
 jobs:
-  # GitHub can have no free Apple Silicon machine for hours. Its Intel Macs are easier to get, and
-  # build the Apple Silicon app all the same.
-  mac:
-    name: Build the Apple Silicon app and test on a Mac
+  # On an Intel Mac, because GitHub can have no free Apple Silicon machine for hours. It builds the
+  # Apple Silicon app all the same.
+  app:
+    name: Build the Apple Silicon app
     runs-on: macos-15-intel
-    timeout-minutes: 240
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
-      - name: Install Rust and ffmpeg (ffmpeg is used by tests only)
+      - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal --target aarch64-apple-darwin
           rustup default stable
-          brew install --quiet ffmpeg
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
@@ -42,14 +41,10 @@ jobs:
           name: Cutkala-macOS-Apple-Silicon
           path: dist/Cutkala.dmg
           if-no-files-found: error
-      - name: Test decoding, graphics, frames and colour
-        if: ${{ !cancelled() }}
-        run: cargo test --profile perf --locked --no-fail-fast -p filmcraft-platform -p filmcraft-gpu -p filmcraft-frame -p filmcraft-color
 
-  apple-silicon:
-    name: Test on Apple Silicon, when a machine is free
+  test:
+    name: Test on Apple Silicon
     runs-on: macos-latest
-    continue-on-error: true
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
@@ -62,4 +57,4 @@ jobs:
         with:
           cache-on-failure: true
       - name: Test decoding, graphics, frames and colour
-        run: cargo test --profile perf --locked --no-fail-fast -p filmcraft-platform -p filmcraft-gpu -p filmcraft-frame -p filmcraft-color
+        run: bash tools/ci-test.sh -p filmcraft-platform -p filmcraft-gpu -p filmcraft-frame -p filmcraft-color
