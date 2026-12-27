@@ -1,0 +1,8 @@
+asset:        Sacramento-Regular.ttf
+title:        Sacramento Regular (title typeface)
+author:       Copyright (c) 2012, Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Names 'Sacramento'
+source:       https://github.com/google/fonts/tree/main/ofl/sacramento
+license:      OFL-1.1
+license-file: assets/fonts/licenses/Sacramento-OFL.txt
+added:        2026-12-27 by Copilot (agent) for Ayush Sharma
+notes:        Unmodified font file, embedded via include_bytes! in the text engine (crates/text/src/fonts/bundled.rs) for titles.
