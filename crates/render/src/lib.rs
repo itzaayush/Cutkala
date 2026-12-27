@@ -33,6 +33,7 @@ pub mod plan;
 pub mod preview;
 pub mod remix;
 pub mod scene;
+pub mod sphere;
 mod stretch;
 pub mod track;
 pub mod transitions;
@@ -615,8 +616,10 @@ pub(crate) fn item_layer_ex(
     // `mt`: where effects and Motion/Opacity are evaluated (differs from the shown frame's media
     // time inside a frame hold without Hold Filters).
     let mt = item.effect_time_at(t);
-    let src_size = source_size(project, item.item)?;
-    let motion = motion_matrix(seq, item, src_size, source_par(project, item.item), mt);
+    // a view of 360° footage is a picture the size of the frame
+    let view = filmcraft_project::sphere::reframe_of(item).is_some();
+    let src_size = if view { (seq.settings.width, seq.settings.height) } else { source_size(project, item.item)? };
+    let motion = motion_matrix(seq, item, src_size, if view { None } else { source_par(project, item.item) }, mt);
     let motion = if opts.effects { reframe_cover(seq, item, src_size, motion) } else { motion };
     // How many output pixels one source pixel covers → request a reduced frame when possible.
     let lin = ((motion.a * motion.a + motion.b * motion.b).sqrt()).max((motion.c * motion.c + motion.d * motion.d).sqrt());
@@ -632,6 +635,7 @@ pub(crate) fn item_layer_ex(
     }
     // plain media: nothing but the frame itself reaches the output
     let plain_media = matches!(pi.kind, ItemKind::Media(_) | ItemKind::Subclip { .. })
+        && !view
         && !(opts.effects && item.has_standard_effects())
         && !item.effect("opacity").is_some_and(|e| e.enabled && !e.masks.is_empty());
     let mut fetched = None;
@@ -779,6 +783,28 @@ pub(crate) fn base_layer(
     let src_size = source_size(project, item.item)?;
     let pi = project.item(item.item)?;
     Some(match &pi.kind {
+        ItemKind::Media(_) | ItemKind::Subclip { .. } if filmcraft_project::sphere::reframe_of(item).is_some() => {
+            let size = (seq.settings.width as f32 * want, seq.settings.height as f32 * want);
+            let (w, h) = ((size.0.round() as usize).max(1), (size.1.round() as usize).max(1));
+            let src = sources.source(item.item)?;
+            let time = video_source_time(item, t, src.info().frame_rate());
+            let view = |time| {
+                let frame = src.video_frame_unturned(FrameRequest::full(time)).ok().map(|(f, turns)| if turns == 0 { f } else { Arc::new(f.rotated(turns)) })?;
+                let Some(pass) = sphere::Pass::of(project, item, &src, &frame, mt) else {
+                    // nothing to look around in: the offline slate
+                    let img = colorman::decode(project, item.item, &frame, 1, &seq.settings.color);
+                    let m = Affine::scale(w as f64 / img.w.max(1) as f64, h as f64 / img.h.max(1) as f64);
+                    return Some(img.transformed(w, h, &m));
+                };
+                Some(sphere::draw(&frame, &pass, w, h, colorman::input(project, item.item, &frame, &seq.settings.color).as_deref()))
+            };
+            let img = view(time)?;
+            match media_interpolation(item, t, &src, seq.settings.frame_rate).and_then(|(next, k)| Some((view(next)?, k))) {
+                Some((b, k)) if item.time_interpolation == filmcraft_project::TimeInterpolation::OpticalFlow => flow::interpolate(&img, &b, k),
+                Some((b, k)) => img.lerp(&b, k),
+                None => img,
+            }
+        }
         ItemKind::Media(_) | ItemKind::Subclip { .. } => {
             let (src, frame, n) = media_frame(item, t, sources, want, src_size)?;
             media_image(project, seq, item, t, MediaFrame { src: &src, frame: &frame, n }, want)

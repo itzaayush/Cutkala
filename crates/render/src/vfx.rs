@@ -123,7 +123,7 @@ impl FxEnv for ItemEnv<'_> {
         let t2 = self.t + Tick::from_seconds_f64(dt);
         let base = crate::base_layer(self.project, self.seq, self.item, t2, self.opts, self.sources, self.want)?;
         let mut img = resize(base, self.layer_size.0, self.layer_size.1);
-        let src = crate::source_size(self.project, self.item.item).unwrap_or((1, 1));
+        let src = self.source_size();
         let cx = FxCtx {
             t: self.item.effect_time_at(t2),
             px_scale: (img.w as f32 / src.0.max(1) as f32).min(crate::MAX_EFFECT_PX_SCALE),
@@ -199,7 +199,7 @@ impl FxEnv for ItemEnv<'_> {
         (self.seq.settings.width, self.seq.settings.height)
     }
     fn source_size(&self) -> (u32, u32) {
-        crate::source_size(self.project, self.item.item).unwrap_or((self.seq.settings.width, self.seq.settings.height))
+        self.project.clip_size(self.item, (self.seq.settings.width, self.seq.settings.height))
     }
     fn clip_key(&self) -> u64 {
         clip_key(self.item)

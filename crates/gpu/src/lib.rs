@@ -43,6 +43,7 @@ pub mod export_renderer;
 pub mod fx;
 pub mod lut;
 pub mod mask;
+mod sphere;
 mod transition;
 pub use export_renderer::{ExportPicture, ExportRenderer};
 pub use lut::GpuLut;
@@ -96,6 +97,8 @@ pub struct GpuCompositor {
     /// The effect stage (None on devices without compute shaders or storage textures: layers
     /// with effects are then rendered on the CPU here).
     fx: Option<fx::FxStage>,
+    /// 360° views; there is one whenever there is an effect stage.
+    sphere: Option<sphere::SphereStage>,
     transition: transition::TransitionStage,
     transition_inputs: [Option<(wgpu::Texture, wgpu::TextureView, (u32, u32))>; 2],
     /// A transition with a non-Normal blend is drawn here before blending over the canvas.
@@ -156,6 +159,12 @@ pub struct CompositeTiming {
     pub submit: std::time::Duration,
     /// Transitions composited on the CPU.
     pub cpu_transition: std::time::Duration,
+}
+
+/// The frame whose planes a layer's draw reads: the back lens's picture for a 360° view whose lenses have
+/// one each.
+fn shown_frame(l: &PlanLayer) -> &VideoFrame {
+    l.fx.as_ref().and_then(|fx| fx.view()).and(l.frame.halves()).map_or(&l.frame, |h| &h[0])
 }
 
 fn tex_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -595,6 +604,7 @@ impl GpuCompositor {
         // shader compiler can reject them. Those errors would panic, so they are captured: without
         // the stage, effects render on the CPU.
         let fx = fx::FxStage::supported(device).then(|| capture_fx_errors(device, || fx::FxStage::new(device, fx_source, &shader, &layer_bgl))).flatten();
+        let sphere = fx.as_ref().and_then(|_| capture_fx_errors(device, || sphere::SphereStage::new(device, &layer_bgl)));
         Self {
             device: device.clone(),
             queue: queue.clone(),
@@ -619,6 +629,7 @@ impl GpuCompositor {
             display: [0.0; DISPLAY_FLOATS],
             dummy,
             fx,
+            sphere,
             transition: transition::TransitionStage::new(device),
             transition_inputs: [None, None],
             transition_result: None,
@@ -855,6 +866,26 @@ impl GpuCompositor {
                 self.uploads.remove(&k);
             }
         }
+    }
+
+    /// Upload the second of the two pictures a 360° view is drawn from, when they are apart.
+    fn upload_front(&mut self, l: &PlanLayer) -> Option<(usize, u32, u32)> {
+        let [_, front] = l.fx.as_ref()?.view().and(l.frame.halves())?;
+        Some(self.upload(front, None))
+    }
+
+    /// What draws the 360° view `pass` of `frame` (one lens's picture when `front` is the other's) onto a
+    /// working image of `size`.
+    fn view_draw(
+        &mut self,
+        pass: &filmcraft_render::sphere::Pass,
+        frame: &VideoFrame,
+        front: Option<&(usize, u32, u32)>,
+        size: (u32, u32),
+    ) -> Option<(wgpu::RenderPipeline, wgpu::BindGroup)> {
+        let front = front.and_then(|k| self.uploads.get(k)).map(|u| &u.views);
+        let side = f64::from(if pass.layout == filmcraft_sphere::Layout::Equirect { frame.width } else { frame.height });
+        Some(self.sphere.as_mut()?.draw(&self.device, pass, size, side, front, (self.delivery, &self.dummy)))
     }
 
     /// The source description of an uploaded frame.
@@ -1099,7 +1130,7 @@ impl GpuCompositor {
             .iter()
             .map(|l| {
                 let lfx = l.fx.as_ref()?;
-                if self.fx.is_some() && lfx.size.0.max(lfx.size.1) <= max_side {
+                if self.fx.is_some() && lfx.size.0.max(lfx.size.1) <= max_side && (lfx.view().is_none() || self.sphere.is_some()) {
                     return None;
                 }
                 // decoded through the layer's input transform, as `execute_cpu` does; the image is
@@ -1113,6 +1144,8 @@ impl GpuCompositor {
         let t_upload = mark(self.measure);
         self.last_timing.cpu_fx += since(t_fx, t_upload);
         let bytes0 = self.uploaded_bytes;
+        // the front lens's picture of the 360° views whose lenses have one each
+        let fronts: Vec<Option<(usize, u32, u32)>> = layers.iter().map(|l| self.upload_front(l)).collect();
         let keys: Vec<(usize, u32, u32)> = layers
             .iter()
             .enumerate()
@@ -1120,7 +1153,7 @@ impl GpuCompositor {
                 let p = prep.and_then(|p| if matches!(plan, FramePlan::Image(_)) { p.image.as_ref() } else { p.layers.get(i).and_then(Option::as_ref) });
                 // (texels converted beforehand belong to the plan's own frame)
                 let p = if cpu_fx.get(i).is_some_and(Option::is_some) { None } else { p };
-                self.upload(&l.frame, p)
+                self.upload(shown_frame(l), p)
             })
             .collect();
         let t_record = mark(self.measure);
@@ -1136,9 +1169,9 @@ impl GpuCompositor {
         if let Some(f) = self.fx.as_mut() {
             f.begin_frame();
         }
-        for (l, k) in layers.iter().zip(&keys) {
+        for ((l, k), front) in layers.iter().zip(&keys).zip(&fronts) {
             // (every frame was just uploaded; a missing upload draws transparent texels)
-            let src = self.src_info(&l.frame, *k).unwrap_or(SrcInfo {
+            let src = self.src_info(shown_frame(l), *k).unwrap_or(SrcInfo {
                 kind: 1,
                 code_scale: 1.0,
                 code_levels: 1.0,
@@ -1167,10 +1200,11 @@ impl GpuCompositor {
                             wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&views[3]) },
                         ],
                     });
-                    match self.fx.as_mut() {
-                        Some(f) => f.job(&self.device, &self.queue, lfx, sbg, &self.dummy),
-                        None => None,
+                    let mut job = self.fx.as_mut().and_then(|f| f.job(&self.device, &self.queue, lfx, sbg, &self.dummy));
+                    if let (Some(job), Some(pass)) = (&mut job, lfx.view()) {
+                        job.view = self.view_draw(pass, shown_frame(l), front.as_ref(), lfx.size);
                     }
+                    job
                 }
                 None => None,
             };
@@ -1518,6 +1552,8 @@ impl GpuCompositor {
     /// applied, read back as linear premultiplied RGBA f32 (what `LayerFx` ops produce on the
     /// CPU from the same frame). None when the working image does not fit in a texture.
     pub fn effect_image(&mut self, frame: &VideoFrame, fx: &filmcraft_render::plan::LayerFx) -> Option<(u32, u32, Vec<f32>)> {
+        let front = fx.view().and(frame.halves()).map(|h| self.upload(&h[1], None));
+        let frame = fx.view().and(frame.halves()).map_or(frame, |h| &*h[0]);
         let key = self.upload(frame, None);
         let src = self.src_info(frame, key)?;
         let views = self.uploads.get(&key)?.views.clone();
@@ -1535,12 +1571,17 @@ impl GpuCompositor {
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&views[3]) },
             ],
         });
+        let view = match fx.view() {
+            Some(pass) => Some(self.view_draw(pass, frame, front.as_ref(), (w, h))?),
+            None => None,
+        };
         let stage = self.fx.as_mut()?;
         stage.begin_frame();
-        let Some(job) = stage.job(&self.device, &self.queue, fx, sbg, &self.dummy) else {
+        let Some(mut job) = stage.job(&self.device, &self.queue, fx, sbg, &self.dummy) else {
             stage.end_frame();
             return None;
         };
+        job.view = view;
         let row = (w * 16).div_ceil(256) * 256;
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("fx-readback"),
@@ -1928,7 +1969,7 @@ const DISPLAY_FLOATS: usize = 20;
 /// The effect stage from `build`, or `None` with the reason logged if wgpu reported an error while
 /// building it. A scope only takes errors of its own kind, and wgpu reports a shader the backend's
 /// compiler rejects as an internal error (though its text says "Validation Error").
-fn capture_fx_errors(device: &wgpu::Device, build: impl FnOnce() -> fx::FxStage) -> Option<fx::FxStage> {
+fn capture_fx_errors<T>(device: &wgpu::Device, build: impl FnOnce() -> T) -> Option<T> {
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let stage = build();
@@ -1998,5 +2039,7 @@ fn quad_bounds(l: &PlanLayer, w: u32, h: u32) -> Option<(u32, u32, u32, u32)> {
 mod blend_tests;
 #[cfg(test)]
 mod fx_tests;
+#[cfg(test)]
+mod sphere_tests;
 #[cfg(test)]
 mod tests;

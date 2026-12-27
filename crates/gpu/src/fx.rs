@@ -97,6 +97,8 @@ struct Dispatch {
 /// The recorded work of one layer's effects (bind groups made; recorded into the frame's encoder
 /// right before the layer is drawn, so layers can share pooled textures).
 pub(crate) struct FxJob {
+    /// What draws the source in place of [`FxStage::source`], for a 360° view.
+    pub(crate) view: Option<(wgpu::RenderPipeline, wgpu::BindGroup)>,
     source_bg: wgpu::BindGroup,
     source_target: wgpu::TextureView,
     dispatches: Vec<Dispatch>,
@@ -233,6 +235,8 @@ fn boxes(radii: &[u32], vertical: bool, repeat: bool, out: &mut Vec<Step>) {
 fn steps(op: &FxOp, w: u32, h: u32) -> Vec<Step> {
     let mut out = Vec::new();
     match op {
+        // drawn as the source (`sphere.wgsl`)
+        FxOp::Reframe(_) => {}
         FxOp::BrightnessContrast { br, co } => out.push(step(OP_BRIGHTNESS_CONTRAST, [0; 4], &[*br, *co])),
         FxOp::ProcAmp { br, co, hue, sat } => out.push(step(OP_PROC_AMP, [0; 4], &[*br, *co, *hue, *sat])),
         FxOp::Tint { black, white, amount } => {
@@ -686,6 +690,7 @@ impl FxStage {
             }
         }
         Some(FxJob {
+            view: None,
             source_bg,
             source_target: views.first()?.clone(),
             dispatches,
@@ -710,9 +715,15 @@ impl FxStage {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.source);
             pass.set_bind_group(0, &job.source_bg, &[]);
-            pass.draw(0..6, 0..1);
+            if let Some((pipeline, group)) = &job.view {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(1, group, &[]);
+                pass.draw(0..3, 0..1);
+            } else {
+                pass.set_pipeline(&self.source);
+                pass.draw(0..6, 0..1);
+            }
         }
         if job.dispatches.is_empty() {
             return;

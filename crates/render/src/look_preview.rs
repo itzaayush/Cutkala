@@ -59,7 +59,7 @@ impl LookBase {
     pub fn of(project: &Project, seq_id: ItemId, clip: ClipId, t: Tick, side: usize, sources: &dyn SourceProvider) -> Option<LookBase> {
         let seq = project.sequence(seq_id)?;
         let (_, item) = seq.find_item(clip)?;
-        let size = source_size(project, item.item)?;
+        let size = source_size(project, item.item).map(|_| project.clip_size(item, (seq.settings.width, seq.settings.height)))?;
         let want = (side as f32 / size.0.max(size.1).max(1) as f32).clamp(1.0 / 64.0, 1.0);
         let opts = RenderOptions { scale: want, working_output: true, ..Default::default() };
         let mut image = if matches!(project.item(item.item)?.kind, ItemKind::AdjustmentLayer { .. }) {
