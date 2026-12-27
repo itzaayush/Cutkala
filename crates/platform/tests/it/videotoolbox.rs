@@ -61,6 +61,10 @@ fn bit_exact_with_the_software_decoders() {
         let b = decode_all(sw.as_mut(), &s.samples);
         assert!(a.len() >= 60, "{name}: {} pictures", a.len());
         assert_same(name, &a, &b);
+        if no_video_chip(hw.as_ref()) {
+            eprintln!("SKIPPED {name}: GitHub's virtual Mac offers this decoder without the chip for it");
+            continue;
+        }
         assert!(hw.name().starts_with("VideoToolbox"), "{name}: stayed in hardware ({})", hw.name());
 
         // reset + reseek to each later sync sample, decode a stretch, flush mid-stream

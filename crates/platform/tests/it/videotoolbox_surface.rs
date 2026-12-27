@@ -3,7 +3,7 @@
 //! generator), a Metal device or a hardware decoder.
 #![cfg(target_os = "macos")]
 
-use crate::common::{FIXTURES, assert_same, decode_all, named, read_stream};
+use crate::common::{FIXTURES, assert_same, decode_all, named, no_video_chip, read_stream};
 use filmcraft_codecs::DecodedFrame;
 use filmcraft_frame::PixelData;
 
@@ -34,6 +34,10 @@ fn a_picture_kept_on_the_gpu_reads_back_as_the_copied_picture() {
             continue;
         };
         let copied = decode_all(hardware.as_mut(), &stream.samples);
+        if no_video_chip(hardware.as_ref()) {
+            eprintln!("SKIPPED {name}: GitHub's virtual Mac offers this decoder without the chip for it");
+            continue;
+        }
         hardware.reset();
         let kept = filmcraft_frame::with_resident_nv12(true, || decode_all(hardware.as_mut(), &stream.samples));
         assert!(kept.iter().all(|picture| matches!(picture.frame.data, PixelData::Nv12(_))), "{name}: every picture stays on the GPU");

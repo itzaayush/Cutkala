@@ -247,3 +247,10 @@ pub fn xorshift(seed: &mut u64) -> u64 {
     *seed ^= *seed << 17;
     *seed
 }
+
+/// Whether `decoder` went on in software because this is GitHub's virtual Mac, which has no video
+/// chip. On a real Mac a fall-back is a failure.
+#[allow(dead_code)]
+pub fn no_video_chip(decoder: &dyn filmcraft_codecs::VideoDecoder) -> bool {
+    std::env::var_os("GITHUB_ACTIONS").is_some() && !decoder.name().starts_with("VideoToolbox")
+}
