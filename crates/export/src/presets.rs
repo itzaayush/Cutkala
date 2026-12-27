@@ -6,7 +6,8 @@ use filmcraft_time::FrameRate;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{
-    AudioCodec, AudioSettings, BitrateMode, ExportEffects, H264Profile, LoudnessNormalization, MxfVideoCodec, Scaling, UncompressedPixelFormat,
+    AudioCodec, AudioSettings, BitrateMode, ExportEffects, GpuRendering, H264Profile, HardwareEncoding, LoudnessNormalization, MxfVideoCodec, Scaling,
+    UncompressedPixelFormat,
 };
 use crate::{ExportSettings, Format};
 
@@ -280,6 +281,12 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
     if crate::available(Format::Av1) {
         presets.push(p("AV1 1080p Full HD", web, "AV1 1920×1080, VBR 1 pass, 14 Mbps target, AAC 320 kbps", av1(Some((1920, 1080)), 14_000, 18_000)));
         presets.push(p("AV1 2160p 4K Ultra HD", web, "AV1 3840×2160, VBR 1 pass, 35 Mbps target, AAC 320 kbps", av1(Some((3840, 2160)), 35_000, 45_000)));
+    }
+    // An export started from a preset is as fast as the computer allows: its video encoder and its
+    // graphics chip do the work when they can, our own encoder and renderer otherwise.
+    for preset in &mut presets {
+        preset.settings.hardware_encoding = HardwareEncoding::Auto;
+        preset.settings.gpu_rendering = GpuRendering::Auto;
     }
     presets
 }

@@ -1568,6 +1568,21 @@ fn gpu_rendering_is_off_by_default() {
     assert_eq!(auto.gpu_rendering, crate::GpuRendering::Auto);
 }
 
+/// Exports started from a preset use the computer's video encoder and graphics chip. Settings saved
+/// without the two switches, or with them off, stay as they were.
+#[test]
+fn presets_export_on_the_computers_encoder_and_gpu() {
+    use crate::{GpuRendering, HardwareEncoding};
+    let switches = |s: &ExportSettings| (s.hardware_encoding, s.gpu_rendering);
+    for preset in builtin_presets() {
+        assert_eq!(switches(&preset.settings), (HardwareEncoding::Auto, GpuRendering::Auto), "{}", preset.name);
+    }
+    for saved in [serde_json::json!({"format": "h264"}), serde_json::json!({"format": "h264", "hardwareEncoding": "off", "gpuRendering": "off"})] {
+        let settings: ExportSettings = serde_json::from_value(saved).unwrap();
+        assert_eq!(switches(&settings), (HardwareEncoding::Off, GpuRendering::Off));
+    }
+}
+
 /// Brief large peaks over a quiet bed exercise loudness lost during limiter release.
 struct CrestSource(filmcraft_media::SharedSource, Arc<std::sync::atomic::AtomicUsize>);
 impl MediaSource for CrestSource {
