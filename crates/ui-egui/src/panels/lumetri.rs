@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::FilmcraftApp;
 
-fn selected(app: &FilmcraftApp) -> Option<(ClipId, filmcraft_project::TrackItem)> {
+pub(super) fn selected(app: &FilmcraftApp) -> Option<(ClipId, filmcraft_project::TrackItem)> {
     let seq = app.session.active_sequence()?;
     app.session.state.selection.iter().find_map(|c| {
         let (tid, it) = seq.find_item(*c)?;
@@ -134,6 +134,9 @@ fn panel_body(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                 .unwrap_or(&[]);
             choice(ui, app, (clip, idx), "look", tl!("Look"), look, &opts.iter().map(|s| crate::i18n::t(s).to_string()).collect::<Vec<_>>());
             lut_select(ui, app, &e, "look_lut", tl!("Look LUT"), (false, clip));
+            if Button::new(tl!("See LUTs on This Clip")).automation_key("lumetri.gallery").show(ui).clicked() {
+                app.show_panel(crate::dock::PanelKind::Luts);
+            }
             param_slider(ui, app, (&e, mt), "look_intensity", tl!("Intensity"), None, (clip, idx));
             subheading(ui, tl!("Adjustments"));
             for (id, label) in
@@ -412,14 +415,14 @@ fn subheading(ui: &mut egui::Ui, name: &str) {
 }
 
 #[derive(Clone, Copy)]
-enum Ramp {
+pub(super) enum Ramp {
     Temp,
     Tint,
     Hue,
 }
 
 /// A parameter's soft slider range and its full typed range.
-fn param_slider(
+pub(super) fn param_slider(
     ui: &mut egui::Ui,
     app: &mut FilmcraftApp,
     effect: (&EffectInstance, Tick),

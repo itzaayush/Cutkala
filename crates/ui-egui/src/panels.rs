@@ -32,6 +32,7 @@ pub mod interchange_export;
 pub mod keyboard;
 pub(crate) mod labels;
 pub mod lumetri;
+pub mod luts;
 pub mod masks;
 pub mod media_browser;
 pub mod media_dialogs;
@@ -195,6 +196,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: PanelKind, rect: egui:
         PanelKind::EffectControls => effect_controls::show(app, ui, rect),
         PanelKind::AudioMeters => meters::show(app, ui),
         PanelKind::LumetriColor => lumetri::show(app, ui, rect),
+        PanelKind::Luts => luts::show(app, ui, rect),
         PanelKind::Properties if graphics::graphic_selected(app) => graphics::properties(app, ui, rect),
         PanelKind::Properties if text::caption_selected(app) => text::caption_properties(app, ui, rect),
         PanelKind::Properties => effect_controls::properties_panel(app, ui, rect),

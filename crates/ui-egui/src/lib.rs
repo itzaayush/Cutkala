@@ -313,6 +313,8 @@ pub struct FilmcraftApp {
     pub frames: Arc<FrameServer>,
     /// Video Scopes signals and images, computed off the UI pass.
     pub scope_worker: scope_worker::ScopeWorker,
+    /// The LUTs panel: the library as shown and its pictures.
+    pub lut_gallery: panels::luts::LutGallery,
     pub playback: Playback,
     pub source_playback: source_playback::SourcePlayback,
     pub audio: Option<Box<dyn AudioOut>>,

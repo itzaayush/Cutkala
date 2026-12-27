@@ -97,6 +97,7 @@ impl FilmcraftApp {
             auto: Default::default(),
             frames,
             scope_worker: scope_worker::ScopeWorker::new(),
+            lut_gallery: Default::default(),
             playback: Playback { speed: 1.0, ..Default::default() },
             source_playback: Default::default(),
             audio: None,
