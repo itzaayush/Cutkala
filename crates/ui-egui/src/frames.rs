@@ -185,6 +185,8 @@ struct Shared {
     #[cfg(not(target_arch = "wasm32"))]
     thumbnail_busy: AtomicBool,
     thumbnail_resume: Mutex<Option<Instant>>,
+    /// The cancel flag of the background job last started ([`FrameServer::yield_thumbnails`]).
+    thumbnail_cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 /// Cumulative frame-job statistics (`perf.stats`): cheap enough to keep on all the time.
@@ -814,6 +816,16 @@ impl FrameServer {
         thumbnail_wait(&self.shared)
     }
 
+    /// Give the decoders to a frame someone is waiting for: thumbnails pause until none was asked
+    /// for a moment, and the one being made stops. It can hold its clip's decoder for a whole GOP
+    /// of 4K, over a second in which playback of that clip dropped every frame. Its tile asks again.
+    fn yield_thumbnails(&self) {
+        self.defer_thumbnails();
+        if let Some(cancel) = &*self.shared.thumbnail_cancel.lock().unwrap_or_else(PoisonError::into_inner) {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// Settings ▸ Memory ▸ frame cache budget (bytes); evicts down to it right away.
     pub fn set_cache_budget(&self, bytes: usize) {
         let mut c = self.shared.done.lock().unwrap_or_else(PoisonError::into_inner);
@@ -853,6 +865,7 @@ impl FrameServer {
             #[cfg(not(target_arch = "wasm32"))]
             thumbnail_busy: AtomicBool::new(false),
             thumbnail_resume: Mutex::new(None),
+            thumbnail_cancel: Mutex::new(None),
         });
         let repaint: Arc<Mutex<Option<egui::Context>>> = Arc::new(Mutex::new(None));
         // exactly `workers` threads: a server of none keeps its queue (a backlog, for tests), where
@@ -1110,6 +1123,9 @@ impl FrameServer {
             return;
         }
         self.shared.stats.lock().unwrap_or_else(PoisonError::into_inner).request_misses += 1;
+        if !background_work(prio, key.target) {
+            self.yield_thumbnails();
+        }
         q.push_back(Job {
             key,
             queued: Instant::now(),
@@ -1135,6 +1151,8 @@ impl FrameServer {
     /// not be ready in time are not started and the workers get evenly spaced frames they can
     /// finish ([`playback_plan`]). While `preroll` (clock not started yet) every frame is wanted.
     pub fn schedule_playback(&self, key: FrameKey, rate: filmcraft_time::FrameRate, scale: f32, project: &Arc<Project>, speed: f64, preroll: bool) {
+        // also when every frame it needs is ready or queued: a thumbnail started now would be in the way soon
+        self.yield_thumbnails();
         let dir = if speed < 0.0 { -1 } else { 1 };
         let step = speed.abs().max(1.0) as i64;
         let fps = rate.as_f64() * speed.abs().max(1.0) / step as f64;
@@ -1574,6 +1592,9 @@ fn claim_job(sh: &Shared, job: &Job) {
         job.cancel.store(true, Ordering::Relaxed);
     }
     in_flight.push((job.key, job.cancel.clone(), job.prefetch, job.view));
+    if is_background(job) {
+        *sh.thumbnail_cancel.lock().unwrap_or_else(PoisonError::into_inner) = Some(job.cancel.clone());
+    }
 }
 
 /// Run one job and cache its result. Returns false when the job's media was still loading (an
@@ -1906,6 +1927,35 @@ mod tests {
         assert_eq!(next(true), Some(key(2)));
         assert_eq!(next(false), Some(key(1)));
         assert!(fs.pump_delay().is_none());
+    }
+
+    /// A thumbnail deep in a long GOP held the decoder of a playing 4K clip for more than a second.
+    #[test]
+    fn a_frame_someone_waits_for_stops_the_thumbnail_being_made() {
+        use super::{FrameServer, claim_job, take_ready_job};
+        use filmcraft_time::{FrameRate, Tick};
+        let s = filmcraft_engine::Session::default();
+        let fs = FrameServer::new(s.media.clone(), s.services.clone(), s.previews.clone(), 0);
+        let monitor = FrameKey { target: Target::Sequence(ItemId(2)), frame: 1, size: 1000, revision: 0, draft: false };
+        let making_a_tile = |frame| {
+            fs.shared.queue.lock().unwrap().clear();
+            *fs.shared.thumbnail_resume.lock().unwrap() = None;
+            fs.request(FrameKey { target: Target::Item(ItemId(1)), frame, size: 100, revision: 0, draft: false }, Tick::ZERO, 0.1, &s.project, 50);
+            let mut queue = fs.shared.queue.lock().unwrap();
+            let job = take_ready_job(&mut queue, None, false).expect("the tile's job");
+            claim_job(&fs.shared, &job);
+            job
+        };
+        let stopped = |job: &super::Job| job.cancel.load(std::sync::atomic::Ordering::Relaxed) && fs.thumbnail_wait().is_some();
+
+        let tile = making_a_tile(1);
+        assert!(!stopped(&tile), "nobody waits for anything else");
+        fs.request(monitor, Tick::ZERO, 1.0, &s.project, 0);
+        assert!(stopped(&tile), "a frame on screen comes first");
+
+        let tile = making_a_tile(2);
+        fs.schedule_playback(monitor, FrameRate::FPS_24, 1.0, &s.project, 1.0, false);
+        assert!(stopped(&tile), "playback comes first");
     }
 
     #[test]
