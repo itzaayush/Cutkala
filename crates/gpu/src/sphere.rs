@@ -5,38 +5,11 @@
 use std::sync::Arc;
 
 use filmcraft_render::sphere::Pass;
-use filmcraft_sphere::{Layout, Rig, Stitch, stitch::COLUMNS};
+use filmcraft_sphere::sample::{GPU_ENTRIES, LENS_WGSL, gpu_params};
+use filmcraft_sphere::{Layout, Rig, Stitch};
 use wgpu::util::DeviceExt;
 
 use crate::fx::FX_FORMAT;
-
-const SOURCE: &str = concat!(include_str!("composite.wgsl"), include_str!("lens.wgsl"), include_str!("sphere.wgsl"));
-/// Entries of `lens.wgsl`'s `sphere`.
-const ENTRIES: usize = 12 + 2 * COLUMNS;
-
-/// A rig and its stitch as `lens.wgsl` reads them: six entries for each lens (the rows of body to lens
-/// axes, each with the middle's x, y or the usable angle; focal lengths and k0, k1; k2 to k4; falloff),
-/// then two for each column (shift, seam, the back's red and green gain; its blue, the front's three).
-fn pack(rig: &Rig, stitch: &Stitch) -> Vec<[f32; 4]> {
-    let mut out = Vec::with_capacity(ENTRIES);
-    for (i, lens) in rig.lenses.iter().enumerate() {
-        let rows = (stitch.align[i] * lens.from_body).rows();
-        let k = lens.k.map(|k| k as f32);
-        let ends = [lens.center[0], lens.center[1], lens.max_theta];
-        out.extend(rows.iter().zip(ends).map(|(row, end)| [row.x as f32, row.y as f32, row.z as f32, end as f32]));
-        out.push([lens.focal[0] as f32, lens.focal[1] as f32, k[0], k[1]]);
-        out.push([k[2], k[3], k[4], 0.0]);
-        let [a, b, c] = stitch.falloff[i];
-        out.push([a, b, c, 0.0]);
-    }
-    for c in stitch.columns.iter().take(COLUMNS) {
-        let [back, front] = c.gain;
-        out.push([c.shift, c.seam, back[0], back[1]]);
-        out.push([back[2], front[0], front[1], front[2]]);
-    }
-    out.resize(ENTRIES, [0.0, 0.0, 1.0, 1.0]);
-    out
-}
 
 pub(crate) struct SphereStage {
     pipeline: wgpu::RenderPipeline,
@@ -47,7 +20,9 @@ pub(crate) struct SphereStage {
 
 impl SphereStage {
     pub(crate) fn new(device: &wgpu::Device, layer_bgl: &wgpu::BindGroupLayout) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sphere"), source: wgpu::ShaderSource::Wgsl(SOURCE.into()) });
+        let lenses = format!("@group(1) @binding(1) var<uniform> sphere: array<vec4<f32>, {GPU_ENTRIES}>;\n");
+        let source = [include_str!("composite.wgsl"), &lenses, LENS_WGSL, include_str!("sphere.wgsl")].concat();
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sphere"), source: wgpu::ShaderSource::Wgsl(source.into()) });
         let uniform = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -87,7 +62,7 @@ impl SphereStage {
         let entry = match at {
             Some(i) => self.lenses.remove(i),
             None => {
-                let contents = pack(&pass.rig, &pass.stitch);
+                let contents = gpu_params(&pass.rig, &pass.stitch);
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("lenses"),
                     contents: bytemuck::cast_slice(&contents),

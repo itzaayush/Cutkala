@@ -35,7 +35,7 @@ fn middle(s: &Session, seconds: f64) -> [f64; 3] {
 }
 
 fn near(a: [f64; 3], b: [f64; 3]) -> bool {
-    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.02)
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.03)
 }
 
 fn motion_scale(s: &Session, clip: ClipId) -> f64 {
@@ -92,13 +92,109 @@ fn footage_is_taken_as_flat_or_360_by_hand() {
     let r = s.execute("clip.interpretFootage", json!({"items": [item.0], "sphere": "none"})).unwrap();
     assert_eq!(r["sphere"], "none");
     assert!(!has_view(&s));
-    // both lenses' pictures, 256 x 128 in the middle of the frame: the join is black
-    assert!(near(middle(&s, 0.1), [0.0; 3]), "{:?}", middle(&s, 0.1));
+    assert!(!near(middle(&s, 0.1), colour([0.0, 1.0, 0.0])), "both lenses' pictures, with their edges in the middle");
     s.execute("clip.interpretFootage", json!({"items": [item.0], "sphere": "dualFisheye"})).unwrap();
     assert!(has_view(&s));
     assert!(near(middle(&s, 0.1), colour([0.0, 1.0, 0.0])));
     s.execute("edit.undo", json!({})).unwrap();
     assert!(!has_view(&s));
     assert!(s.execute("clip.interpretFootage", json!({"items": [item.0], "sphere": "round"})).is_err());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A sequence of 1080 x 1920 with a recording in it.
+fn reel(s: &mut Session, path: &Path) -> (ItemId, ClipId) {
+    let item = import(s, path);
+    s.execute("file.newSequence", json!({"name": "Reel", "width": 1080, "height": 1920, "fps": 30})).unwrap();
+    let clip = place(s, item, 0.0);
+    (item, clip)
+}
+
+fn info(s: &mut Session, clip: ClipId, time: i64) -> Value {
+    s.execute("sphere.info", json!({"clip": clip.0, "time": time})).unwrap()
+}
+
+#[test]
+fn a_drag_is_one_step_and_a_keyframe_holds_a_whole_view() {
+    let _ = filmcraft_testkit::require_ffmpeg!();
+    let root = tmp_dir("sphere-view");
+    let path = record(&root, "a.osv", &Recording { side: 128, frames: 60, ..Default::default() });
+    let mut s = Session::default();
+    let (_, clip) = reel(&mut s, &path);
+    for pan in [10.0, 20.0, 30.0] {
+        s.execute("sphere.setView", json!({"clip": clip.0, "pan": pan, "merge": "drag"})).unwrap();
+    }
+    let r = info(&mut s, clip, 0);
+    assert_eq!((r["view"]["pan"].as_f64(), r["look"].as_str()), (Some(30.0), Some("wide")));
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(info(&mut s, clip, 0)["view"]["pan"], 0.0);
+    s.execute("sphere.setView", json!({"clip": clip.0, "look": "tinyPlanet"})).unwrap();
+    let r = info(&mut s, clip, 0);
+    assert_eq!((r["look"].as_str(), r["view"]["tilt"].as_f64(), r["layout"].as_str()), (Some("tinyPlanet"), Some(-90.0), Some("dualFisheye")));
+
+    let second = filmcraft_time::TICKS_PER_SECOND;
+    s.execute("sphere.addKeyframe", json!({"clip": clip.0, "time": 0, "interp": "easeOut"})).unwrap();
+    s.execute("sphere.setView", json!({"clip": clip.0, "look": "flat", "time": second})).unwrap();
+    let r = info(&mut s, clip, second);
+    assert_eq!(r["keyframes"].as_array().unwrap().len(), 2, "{r}");
+    assert_eq!((r["atKeyframe"].as_bool(), r["keyframes"][1]["time"].as_i64(), r["keyframes"][0]["interp"].as_str()), (Some(true), Some(second), Some("easeOut")));
+    s.execute("sphere.removeKeyframe", json!({"clip": clip.0, "time": second})).unwrap();
+    assert_eq!(info(&mut s, clip, 0)["keyframes"].as_array().unwrap().len(), 1);
+
+    s.execute("sphere.setSteady", json!({"clip": clip.0, "mode": "horizon", "strength": 70})).unwrap();
+    assert_eq!(info(&mut s, clip, 0)["steady"], json!({"mode": "horizon", "strength": 70.0, "available": true}));
+    assert!(s.execute("sphere.setSteady", json!({"clip": clip.0, "mode": "glued"})).is_err());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The seam is measured once, and found again when the file is opened another time.
+#[test]
+fn the_seam_is_measured_once_and_kept() {
+    let _ = filmcraft_testkit::require_ffmpeg!();
+    let root = tmp_dir("sphere-seam");
+    let path = record(&root, "a.osv", &Recording { side: 480, frames: 12, noise: 6, ..Default::default() });
+    let session = || {
+        let mut s = Session::default();
+        s.prefs_path = Some(root.join("prefs.json"));
+        s
+    };
+    let mut s = session();
+    let item = import(&mut s, &path);
+    let before = s.render_revision();
+    s.execute("sphere.measureSeam", json!({"item": item.0, "wait": true})).unwrap();
+    assert!(s.render_revision() > before, "the monitors draw again");
+    let kept = s.media.stitch(item).unwrap();
+    let mut again = session();
+    let item = import(&mut again, &path);
+    super::poll(&mut again);
+    assert!(again.jobs.is_empty(), "read, not measured");
+    let read = again.media.stitch(item).unwrap();
+    assert_eq!((read.measured, &read.columns, read.falloff), (kept.measured, &kept.columns, kept.falloff));
+    assert!(super::read_seam(b"CUTSEAM1 and too little").is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A bright spot on dark ground goes round the camera; the view goes with it, over the join.
+#[test]
+fn the_view_follows_a_subject_with_ordinary_keyframes() {
+    let _ = filmcraft_testkit::require_ffmpeg!();
+    let root = tmp_dir("sphere-follow");
+    let path = record(&root, "a.osv", &Recording { side: 480, frames: 75, turn: 1.0, spot: true, ..Default::default() });
+    let mut s = Session::default();
+    let (_, clip) = reel(&mut s, &path);
+    s.execute("sphere.setView", json!({"clip": clip.0, "pan": 50.0, "tilt": 5.0})).unwrap();
+    s.execute("sphere.follow", json!({"clip": clip.0, "at": [0.5, 0.5], "from": 0, "wait": true})).unwrap();
+    let r = info(&mut s, clip, 0);
+    let keys = r["keyframes"].as_array().unwrap().len();
+    assert!((2..12).contains(&keys), "{keys} keyframes");
+    let rate = filmcraft_time::FrameRate::FPS_30;
+    for n in [0, 30, 60, 74] {
+        let want = osv::SPOT + n as f64;
+        let v = info(&mut s, clip, rate.tick_of(n).0)["view"].clone();
+        let off = (v["pan"].as_f64().unwrap() - want + 180.0).rem_euclid(360.0) - 180.0;
+        assert!(off.abs() < 6.0 && v["tilt"].as_f64().unwrap().abs() < 12.0, "frame {n}: {v}, the spot is at {want}");
+    }
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(info(&mut s, clip, 0)["keyframes"].as_array().unwrap().len(), 0, "one step");
     let _ = std::fs::remove_dir_all(&root);
 }

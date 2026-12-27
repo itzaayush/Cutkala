@@ -27,19 +27,35 @@ pub struct Recording<'a> {
     pub encoder: &'a [&'a str],
     /// Strength of ffmpeg's noise, which gives a still picture the weight of a real one.
     pub noise: u32,
+    /// Dark ground with a bright chequered spot at eye level, [`SPOT`] degrees to the right, in place of
+    /// [`colour`].
+    pub spot: bool,
     /// Only the first picture is drawn and all others repeat it.
     pub still: bool,
 }
 
 impl Default for Recording<'_> {
     fn default() -> Self {
-        Self { side: 480, frames: 30, fps: 30, copy: false, turn: 0.0, dropped: &[], encoder: &[], noise: 0, still: false }
+        Self { side: 480, frames: 30, fps: 30, copy: false, turn: 0.0, dropped: &[], encoder: &[], noise: 0, spot: false, still: false }
     }
 }
 
 /// The signal (0..=1, BT.709) of the world in a direction.
 pub fn colour(d: [f64; 3]) -> [f64; 3] {
     d.map(|v| 0.5 + 0.35 * v)
+}
+
+/// Where the spot of [`Recording::spot`] is in the first picture, in degrees to the right.
+pub const SPOT: f64 = 50.0;
+
+fn spotted(d: [f64; 3]) -> [f64; 3] {
+    let a = d[0].atan2(d[1]).to_degrees() - SPOT;
+    let up = d[2].asin().to_degrees();
+    let ground = 0.2 + 0.03 * (d[0] * 9.0).sin() * (d[2] * 7.0 + d[1] * 5.0).cos();
+    if a.hypot(up) > 7.0 {
+        return [ground; 3];
+    }
+    if ((a / 3.5).floor() + (up / 3.5).floor()).rem_euclid(2.0) < 1.0 { [0.9; 3] } else { [0.5; 3] }
 }
 
 /// The direction of the body that a lens (0 back, 1 front) shows at a point of its picture, in shares of
@@ -63,7 +79,7 @@ pub fn turned(d: [f64; 3], degrees: f64) -> [f64; 3] {
 }
 
 /// Both lenses' pictures side by side, 16-bit RGB.
-fn picture(side: usize, degrees: f64) -> Vec<u8> {
+fn picture(side: usize, degrees: f64, world: fn([f64; 3]) -> [f64; 3]) -> Vec<u8> {
     let mut out = vec![0u8; side * side * 2 * 6];
     let rows = side.div_ceil(std::thread::available_parallelism().map_or(1, usize::from));
     std::thread::scope(|s| {
@@ -74,7 +90,7 @@ fn picture(side: usize, degrees: f64) -> Vec<u8> {
                     let (lens, x) = (x / side, x % side);
                     let at = |v: usize| (v as f64 + 0.5) / side as f64;
                     let Some(d) = direction(lens, at(x), at(y)) else { continue };
-                    for (o, v) in px.chunks_mut(2).zip(colour(turned(d, degrees))) {
+                    for (o, v) in px.chunks_mut(2).zip(world(turned(d, degrees))) {
                         o.copy_from_slice(&((v * 65535.0).round() as u16).to_le_bytes());
                     }
                 }
@@ -112,7 +128,7 @@ pub fn write(out: &Path, r: &Recording) -> bool {
         let mut px = Vec::new();
         for i in 0..r.frames {
             if i == 0 || !r.still {
-                px = picture(r.side, r.turn * i as f64);
+                px = picture(r.side, r.turn * i as f64, if r.spot { spotted } else { colour });
             }
             if to.write_all(&px).is_err() {
                 break;

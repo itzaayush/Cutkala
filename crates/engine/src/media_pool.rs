@@ -829,6 +829,12 @@ impl MediaPool {
         Some((src, audio))
     }
 
+    /// The source for work that needs little detail: the item's proxy when it has one, whether proxies
+    /// are on or not.
+    pub(crate) fn light_source(&self, p: &Project, item: ItemId, services: &dyn Services) -> Option<SharedSource> {
+        self.resolve(p, item, services, true)
+    }
+
     /// Resolve the full-resolution source for an item (never a proxy).
     pub fn full_res_source(&self, p: &Project, item: ItemId, services: &dyn Services) -> Option<SharedSource> {
         self.resolve(p, item, services, false)

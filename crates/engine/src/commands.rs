@@ -4572,6 +4572,7 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::project_manager::commands());
     v.extend(crate::masks::commands());
     v.extend(crate::stabilizer::commands());
+    v.extend(crate::sphere::commands());
     #[cfg(not(target_arch = "wasm32"))]
     v.extend([
         CommandSpec {
@@ -4686,7 +4687,7 @@ pub(crate) fn interpolation_p(p: &Value) -> filmcraft_project::Interpolation {
     str_p(p, "interpolation").map(parse_interpolation).unwrap_or_default()
 }
 
-fn parse_interpolation(name: &str) -> filmcraft_project::Interpolation {
+pub(crate) fn parse_interpolation(name: &str) -> filmcraft_project::Interpolation {
     match name.to_ascii_lowercase().as_str() {
         "bezier" => filmcraft_project::Interpolation::Bezier,
         "autobezier" => filmcraft_project::Interpolation::AutoBezier,

@@ -1,6 +1,7 @@
 // The 360° view of a frame, straight from the source's picture to the working image: what
 // `filmcraft_render::sphere::draw` does on the CPU. Compiled after `composite.wgsl` (the layer's
-// uniforms and planes, and what turns a signal into linear light) and `lens.wgsl`.
+// uniforms and planes, and what turns a signal into linear light) and `filmcraft_sphere`'s `lens.wgsl`,
+// whose `sphere` is binding 1.
 //
 // For each pixel: its direction in the view, that direction in the camera body, and what both lenses
 // (or the equirect picture) show there, mixed in linear light. Signals are sampled with a Catmull-Rom
@@ -20,8 +21,6 @@ struct View {
 };
 
 @group(1) @binding(0) var<uniform> view: View;
-// `sphere::pack`
-@group(1) @binding(1) var<uniform> sphere: array<vec4<f32>, 1036>;
 // The front lens's planes, when it has a picture of its own.
 @group(1) @binding(2) var front0: texture_2d<f32>;
 @group(1) @binding(3) var front1: texture_2d<f32>;

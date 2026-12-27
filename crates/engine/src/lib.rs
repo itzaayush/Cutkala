@@ -734,6 +734,8 @@ pub struct Session {
     pub scene_jobs: Vec<scene_detect::PendingScene>,
     /// Warp Stabilizer analyses still running (the effect's Stabilize button).
     pub stabilizer_jobs: Vec<stabilizer::PendingStabilizer>,
+    /// The seams of 360° footage, and subjects being followed.
+    pub(crate) sphere: sphere::State,
     /// Reads of files the pool opens anew, and what each path awaits until one lands
     /// ([`Session::read_anew`]).
     pub(crate) pending_reads: media_watch::PendingReads,
@@ -920,6 +922,7 @@ impl Session {
             mask_jobs: Vec::new(),
             scene_jobs: Vec::new(),
             stabilizer_jobs: Vec::new(),
+            sphere: Default::default(),
             pending_reads: Default::default(),
             transcribe_jobs: Vec::new(),
             media_revisions: Default::default(),
@@ -1029,6 +1032,7 @@ impl Session {
         masks::poll(self);
         scene_detect::poll(self);
         stabilizer::poll(self);
+        sphere::poll(self);
         self.poll_reads();
         transcript::poll(self);
         export_tools::pump_queue(self, false);
@@ -1156,6 +1160,9 @@ impl Session {
                 stabilizer::cancel_job(self, job);
             }
             stabilizer::poll(self);
+        }
+        if self.exec_depth == 0 && self.sphere.busy() && id != "jobs.cancel" {
+            sphere::poll(self);
         }
         // and the reads a project opened started, so its proxies are read once proved current
         if self.exec_depth == 0 && !self.pending_reads.is_empty() {
@@ -1716,9 +1723,10 @@ impl Session {
 
     /// The revision of what the project renders: it moves with [`Session::revision`] except for a
     /// change of only a sequence's time display format (Timecode, Feet + Frames, Frames), so frames
-    /// cached for a sequence stay valid when the format is changed, undone or redone.
+    /// cached for a sequence stay valid when the format is changed, undone or redone. It moves too when
+    /// the seam of 360° footage was measured.
     pub fn render_revision(&self) -> u64 {
-        self.revision.saturating_sub(self.display_only_revisions)
+        self.revision.saturating_sub(self.display_only_revisions).saturating_add(self.sphere.changes())
     }
 
     pub fn toast(&mut self, msg: impl Into<String>) {

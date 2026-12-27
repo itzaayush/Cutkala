@@ -5,10 +5,10 @@
 use std::sync::Arc;
 
 use filmcraft_color::{InputTransform, normalize_c, normalize_y, to_linear, ycbcr_to_rgb};
-use filmcraft_frame::{PixelData, VideoFrame};
+use filmcraft_frame::{PixelData, Region, VideoFrame};
 use filmcraft_media::SharedSource;
 use filmcraft_project::{Project, TrackItem, sphere};
-use filmcraft_sphere::{Layout, Quat, Rig, Sphere, Stitch, Vec3, View, sample};
+use filmcraft_sphere::{BACK, FRONT, Layout, Quat, Rig, Sphere, Stitch, Vec3, View, follow::Gray, sample, stitch::LensPair};
 use filmcraft_time::Tick;
 use rayon::prelude::*;
 
@@ -193,6 +193,67 @@ impl Picture<'_> {
             }
         }
     }
+}
+
+/// Both lenses' pictures of a dual fisheye `frame` in linear light, at most `side` pixels square: what
+/// [`filmcraft_sphere::stitch::measure`] compares.
+pub fn lens_pair(frame: &VideoFrame, side: usize) -> Option<LensPair> {
+    let own = |i: usize| match frame.halves() {
+        Some(h) => (*h[i]).clone(),
+        None => {
+            let w = frame.width as usize / 2;
+            frame.cropped(Region { x: i * w, y: 0, w, h: frame.height as usize })
+        }
+    };
+    let light = |f: VideoFrame| {
+        let n = (f.width as usize).div_ceil(side.max(1)).max(1);
+        let (w, h, px) = f.to_linear_f32_decimated(n);
+        (w == h).then(|| (w, px.as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]).collect::<Vec<_>>()))
+    };
+    let ((side, back), (other, front)) = (light(own(BACK))?, light(own(FRONT))?);
+    (side == other).then_some(LensPair { side, back, front })
+}
+
+/// The brightness of everything around the camera as a small equirect picture, `width` pixels wide.
+/// `turn`: the picture's axes to the camera body's.
+pub fn brightness(frame: &VideoFrame, layout: Layout, rig: &Rig, turn: Quat, width: usize) -> Option<Gray> {
+    let height = width / 2;
+    // a large picture is thinned first, which is faster and keeps it from flickering
+    let small = |f: &VideoFrame, across: usize| {
+        let f = f.cpu_pixels().ok()?;
+        let f = f.box_decimated((f.width as usize / across.max(1)).max(1)).unwrap_or(f);
+        Some((f.luma8(), f.width as usize, f.height as usize))
+    };
+    let pictures = match (layout, frame.halves()) {
+        (Layout::DualFisheye, Some(h)) => vec![small(&h[BACK], width)?, small(&h[FRONT], width)?],
+        _ => vec![small(frame, width * 2)?],
+    };
+    let rows = turn.rows();
+    let pick = |p: &(Vec<u8>, usize, usize), x: f64, y: f64| {
+        let at = |v: f64, n: usize| ((v.max(0.0) * n as f64) as usize).min(n.saturating_sub(1));
+        p.0.get(at(y, p.2) * p.1 + at(x, p.1)).map_or(0.0, |v| f32::from(*v) / 255.0)
+    };
+    let columns: Vec<(f64, f64)> = (0..width).map(|x| (((x as f64 + 0.5) / width as f64 - 0.5) * std::f64::consts::TAU).sin_cos()).collect();
+    let mut pixels = vec![0.0; width * height];
+    pixels.par_chunks_mut(width.max(1)).enumerate().for_each(|(y, row)| {
+        let (up, level) = ((0.5 - (y as f64 + 0.5) / height as f64) * std::f64::consts::PI).sin_cos();
+        for (px, (s, c)) in row.iter_mut().zip(&columns) {
+            let d = Vec3::new(s * level, c * level, up);
+            let body = Vec3::new(rows[0].dot(d), rows[1].dot(d), rows[2].dot(d));
+            if layout == Layout::Equirect {
+                let [x, y] = sample::equirect_at(body);
+                *px = pictures.first().map_or(0.0, |p| pick(p, x, y));
+                continue;
+            }
+            let lens = if body.y < 0.0 { BACK } else { FRONT };
+            let Some(([x, y], _)) = rig.lenses[lens].project(body) else { continue };
+            *px = match pictures.as_slice() {
+                [both] => pick(both, (x.clamp(0.0, 1.0) + lens as f64) * 0.5, y),
+                apart => apart.get(lens).map_or(0.0, |p| pick(p, x, y)),
+            };
+        }
+    });
+    Some(Gray { width, height, pixels })
 }
 
 /// The view `pass` of `frame` as a `w` x `h` working image. `input`: the colour management of a frame
