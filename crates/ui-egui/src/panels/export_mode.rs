@@ -12,6 +12,8 @@
 //! `export.video.*`, `export.audio.*`, `export.effects.*`, `export.metadata.*`, `export.range`,
 //! `export.captions.warning` and `export.captions.burn` when the selected range would omit captions,
 //! `export.preview.seek` (integer `frame`), `export.preview.toggle|first|last|stepBack|stepForward`,
+//! `export.instagram.reel|reelMax|story` (the preset buttons), `export.instagram.trim|split` (a Story over 60 seconds),
+//! `export.instagram.problem|warning`, `export.instagram.check.<job>[.<item>]` (the finished file's check),
 //! `export.preview.scrub`, `export.preview.timecode`, `export.scaling`, `export.summary`, `export.estimate`, `export.sendToQueue`, `export.button`.
 use filmcraft_engine::export::presets::{DEFAULT_PRESET, preset_key};
 use filmcraft_engine::export::{
@@ -25,6 +27,7 @@ use serde_json::{Value, json};
 use crate::FilmcraftApp;
 use crate::frames::{FrameKey, Target};
 
+pub(crate) mod instagram;
 pub(crate) mod presets;
 mod preview;
 mod queue;
@@ -58,6 +61,8 @@ pub struct ExportUi {
     pub range: String,
     pub custom_start: f64,
     pub custom_end: f64,
+    /// What to do with a Story over 60 seconds: `trim`, `split` or not chosen yet.
+    pub over_length: String,
     /// Expanded settings sections.
     pub open_sections: Vec<String>,
     /// The sequence the file name was taken from.
@@ -79,6 +84,12 @@ pub struct ExportUi {
     /// The Export page's render queue selection.
     #[serde(skip)]
     pub queue_selection: craft::behavior::Selection<craft::timeline::ui::RenderItemId>,
+    /// The export started here whose end the status line still has to tell.
+    #[serde(skip)]
+    pub(crate) started: Option<u64>,
+    /// The Instagram checks opened or closed by hand, by job.
+    #[serde(skip)]
+    pub(crate) toggled_checks: Vec<u64>,
     /// The open Preset Manager's dialog id.
     #[serde(skip)]
     pub(super) manager_dialog: Option<egui::Id>,
@@ -111,6 +122,8 @@ impl ExportUi {
     /// picker): a `ui.set` patch replaces the state through JSON, which leaves these out.
     pub(crate) fn keep_unserialized(&mut self, old: ExportUi) {
         self.queue_selection = old.queue_selection;
+        self.started = old.started;
+        self.toggled_checks = old.toggled_checks;
         self.manager_dialog = old.manager_dialog;
         self.picker = old.picker;
     }
@@ -128,6 +141,7 @@ impl Default for ExportUi {
             range: "entire".into(),
             custom_start: 0.0,
             custom_end: 10.0,
+            over_length: String::new(),
             open_sections: vec!["video".into(), "audio".into()],
             for_sequence: None,
             quick_open: false,
@@ -137,6 +151,8 @@ impl Default for ExportUi {
             quick_preset: String::new(),
             range_for: None,
             queue_selection: Default::default(),
+            started: None,
+            toggled_checks: Vec::new(),
             manager_dialog: None,
             picker: Default::default(),
         }
@@ -185,6 +201,9 @@ pub fn export_params(app: &FilmcraftApp) -> Value {
     if ex.range == "custom" {
         p["startSeconds"] = json!(ex.custom_start);
         p["endSeconds"] = json!(ex.custom_end);
+    }
+    if !ex.over_length.is_empty() {
+        p["overLength"] = json!(ex.over_length);
     }
     p
 }

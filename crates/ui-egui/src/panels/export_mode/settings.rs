@@ -248,6 +248,9 @@ pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     };
     craft::ui::runtime::env::with_env(ui, column, |ui| {
         FieldGroup::new(tl!("Media File")).show(ui, |ui, _| {
+            Field::new(tl!("Instagram")).show(ui, |ui, _| {
+                chosen_preset = super::instagram::preset_buttons(ui, &ex.preset);
+            });
             Field::new(tl!("File Name")).show(ui, |ui, _| {
                 TextField::with_codec(tl!("File Name"), Bind::bound(&mut ex.file_name), super::NonBlank)
                     .placeholder(tl!("Sequence name"))

@@ -25,7 +25,7 @@ const QUICK_PRESET_ROWS: u16 = 9;
 fn quick_presets(app: &FilmcraftApp) -> Vec<String> {
     let mut v: Vec<String> =
         app.session.export_presets.all().iter().filter(|p| app.session.export_presets.is_favorite(&p.name)).map(|p| p.name.clone()).collect();
-    for p in builtin_presets().into_iter().filter(|p| p.category == "Match Source" || p.category == "Web & Social").map(|p| p.name) {
+    for p in builtin_presets().into_iter().filter(|p| matches!(p.category.as_str(), "Instagram" | "Match Source" | "Web & Social")).map(|p| p.name) {
         if !v.contains(&p) {
             v.push(p);
         }
@@ -108,6 +108,12 @@ pub fn quick_export(app: &mut FilmcraftApp, ui: &mut egui::Ui, opener: &egui::Re
         .execute("export.resolve", json!({"preset": app.ui.export.quick_preset}))
         .ok()
         .and_then(|v| v["summary"]["estimated_size"].as_str().map(str::to_owned));
+    let need = app.session.active_sequence().zip(preset.as_ref()).and_then(|(q, p)| {
+        let range = filmcraft_engine::export::export_range(&app.session.project, seq, &p.settings).ok()?;
+        super::instagram::Need::of(&p.settings, q, range)
+    });
+    let mut choice = app.ui.export.over_length.clone();
+    let mut ready = true;
     let presets = quick_presets(app);
     let busy = is_export_busy(app);
     let selection = Selection::single(app.ui.export.quick_preset.clone());
@@ -172,11 +178,15 @@ pub fn quick_export(app: &mut FilmcraftApp, ui: &mut egui::Ui, opener: &egui::Re
                 _ => {}
             }
         }
+        if let Some(need) = &need {
+            need.show(ui, &mut choice, !busy);
+            ready = need.is_met(&choice);
+        }
         Text::new(tlf!("Estimated file size: {size}", size = est.as_deref().unwrap_or("–"))).shade(Shade::Muted).show(ui);
         Row::new().fill_width().align(RowAlign::End).show(ui, |ui, _| {
             // Production's Export was a round-ended accent pill, 88 points across.
             go = Button::new(tl!("Export"))
-                .enabled(!busy)
+                .enabled(!busy && ready)
                 .variant(craft::ui::buttons::PILL_ACCEPT)
                 .least_width(craft::ui::contract::LeastWidth::Points(88))
                 .automation_key("quickExport.go")
@@ -184,6 +194,7 @@ pub fn quick_export(app: &mut FilmcraftApp, ui: &mut egui::Ui, opener: &egui::Re
                 .clicked();
         });
     });
+    app.ui.export.over_length = choice;
     if let Some(name) = typed {
         let has_path = name.contains(['/', '\\']);
         app.ui.export.quick_path = if has_path { name } else { std::path::Path::new(&folder).join(name.trim()).to_string_lossy().to_string() };
@@ -212,8 +223,15 @@ pub fn quick_export(app: &mut FilmcraftApp, ui: &mut egui::Ui, opener: &egui::Re
         });
     }
     if go && !busy {
-        match app.session.execute("export.quick", json!({"preset": app.ui.export.quick_preset, "path": app.ui.export.quick_path})) {
-            Ok(v) => app.ui.status = tlf!("Quick Export: {path}", path = v["path"].as_str().unwrap_or("")),
+        let mut params = json!({"preset": app.ui.export.quick_preset, "path": app.ui.export.quick_path});
+        if !app.ui.export.over_length.is_empty() {
+            params["overLength"] = json!(app.ui.export.over_length);
+        }
+        match app.session.execute("export.quick", params) {
+            Ok(v) => {
+                app.ui.status = tlf!("Quick Export: {path}", path = v["path"].as_str().unwrap_or(""));
+                app.ui.export.started = v["job"].as_u64();
+            }
             Err(e) => app.ui.status = e.to_string(),
         }
         close = true;
