@@ -93,6 +93,25 @@ impl Quat {
         v + t * self.w + q.cross(t)
     }
 
+    /// The shortest turn that takes one direction to another.
+    pub fn between(from: Vec3, to: Vec3) -> Self {
+        let (a, b) = (from.normalized(), to.normalized());
+        let w = 1.0 + a.dot(b);
+        if w < 1e-9 {
+            let side = if a.x.abs() < 0.7 { Vec3::X } else { Vec3::Y };
+            return Self::about(a.cross(side), std::f64::consts::PI);
+        }
+        let axis = a.cross(b);
+        Self::new(w, axis.x, axis.y, axis.z)
+    }
+
+    /// Its axis with its angle in radians (at most half a turn) as the length.
+    pub fn turn(self) -> Vec3 {
+        let v = Vec3::new(self.x, self.y, self.z) * if self.w < 0.0 { -1.0 } else { 1.0 };
+        let s = v.length();
+        if s < 1e-12 { v * 2.0 } else { v * (2.0 * s.atan2(self.w.abs()) / s) }
+    }
+
     /// Its rows as a matrix: `rotate(v)` is `[row · v; 3]`.
     pub fn rows(self) -> [Vec3; 3] {
         let i = self.inverse();

@@ -25,6 +25,8 @@ pub const CAPS_OPTS: &[&str] = &["Normal", "All Caps", "Small Caps"];
 pub const STROKE_OPTS: &[&str] = &["Outer", "Center", "Inner"];
 pub const SHAPE_OPTS: &[&str] = &["Rectangle", "Ellipse", "Polygon", "Path"];
 pub const FILL_KIND_OPTS: &[&str] = &["Solid", "Linear Gradient"];
+/// What the background of a text sits behind.
+pub const BACKGROUND_FIT_OPTS: &[&str] = &["Whole Text", "Each Line", "Each Word"];
 
 /// Whether an effect instance is a graphic layer.
 pub fn is_layer_id(id: &str) -> bool {
@@ -147,12 +149,20 @@ fn layer_def(id: &'static str, name: &'static str, mut params: Vec<ParamDef>) ->
     EffectDef { id, name, kind: EffectKind::Video, category: &[], params, intrinsic: false, accelerated: true, float32: true, yuv: false }
 }
 
+/// What only text has besides its characters: the background's fit and the animation.
+fn text_def(mut def: EffectDef) -> EffectDef {
+    let at = def.params.iter().position(|p| p.id == "background_radius").map_or(def.params.len(), |i| i + 1);
+    def.params.insert(at, chc("background_fit", "Background Behind", BACKGROUND_FIT_OPTS, 0, "Appearance"));
+    def.params.extend(crate::text_motion::motion_params());
+    def
+}
+
 /// Definitions of the two layer kinds (appended to the effect registry; not in the Effects panel).
 pub(crate) fn layer_defs() -> Vec<EffectDef> {
     const X: &str = "Text";
     const S: &str = "Shape";
     vec![
-        layer_def(
+        text_def(layer_def(
             TEXT_LAYER,
             "Text",
             vec![
@@ -175,8 +185,13 @@ pub(crate) fn layer_defs() -> Vec<EffectDef> {
                 fl("box_width", "Text Box Width", 0.0, (0.0, 100_000.0), (0.0, 3840.0), "", X),
                 fl("box_height", "Text Box Height", 0.0, (0.0, 100_000.0), (0.0, 2160.0), "", X),
                 bo("vertical", "Vertical Text", false, X),
+                fl("weight", "Weight", 0.0, (0.0, 1000.0), (0.0, 1000.0), "", X),
+                fl("word_spacing", "Word Spacing", 0.0, (-1000.0, 10_000.0), (-200.0, 1000.0), "", X),
+                fl("paragraph_spacing", "Paragraph Spacing", 0.0, (-5000.0, 5000.0), (0.0, 400.0), "", X),
+                fl("underline_size", "Underline Thickness", 100.0, (0.0, 2000.0), (20.0, 500.0), "%", X),
+                fl("underline_offset", "Underline Distance", 0.0, (-500.0, 500.0), (-50.0, 50.0), "%", X),
             ],
-        ),
+        )),
         layer_def(
             SHAPE_LAYER,
             "Shape",
@@ -214,6 +229,8 @@ pub struct Appearance {
     pub strokes: Vec<Stroke>,
     /// (colour with opacity in alpha, padding px, corner radius px).
     pub background: Option<([f32; 4], f32, f32)>,
+    /// Index into [`BACKGROUND_FIT_OPTS`]; shapes have 0.
+    pub background_fit: u32,
     pub shadow: Option<Shadow>,
 }
 
@@ -296,6 +313,16 @@ pub struct TextProps {
     pub box_height: f32,
     /// Vertical text (characters stacked top to bottom; columns right to left).
     pub vertical: bool,
+    /// Weight of a variable font, 1 to 1000 (0 = as the font style says).
+    pub weight: f32,
+    /// Extra width of every space, in 1/1000 em.
+    pub word_spacing: f32,
+    /// Extra distance between paragraphs in pixels, besides the leading.
+    pub paragraph_spacing: f32,
+    /// Thickness of underlines as a share of the font's own (1 = as designed).
+    pub underline_size: f32,
+    /// How much further down underlines sit, in em.
+    pub underline_offset: f32,
     /// Per-character style overrides as *byte* ranges of `text` (sorted, non-overlapping).
     pub runs: Vec<(std::ops::Range<usize>, crate::graphic_design::CharStyle)>,
 }
@@ -329,6 +356,9 @@ pub struct LayerSpec {
     pub content: LayerContent,
     pub appearance: Appearance,
     pub transform: LayerTransform,
+    /// How the text moves at this moment; None while it stands still. [`eval_layer`] doesn't know
+    /// the clip's length and leaves it out: whoever evaluates a clip fills it in.
+    pub motion: Option<crate::text_motion::TextMotion>,
 }
 
 fn val(e: &EffectInstance, id: &str, t: Tick) -> ParamValue {
@@ -392,6 +422,11 @@ pub fn eval_layer(e: &EffectInstance, t: Tick, frame: (u32, u32)) -> Option<Laye
                 box_width: ff(e, "box_width", t).max(0.0),
                 box_height: ff(e, "box_height", t).max(0.0),
                 vertical: bb(e, "vertical", t),
+                weight: ff(e, "weight", t).clamp(0.0, 1000.0),
+                word_spacing: ff(e, "word_spacing", t),
+                paragraph_spacing: ff(e, "paragraph_spacing", t),
+                underline_size: ff(e, "underline_size", t).max(0.0) / 100.0,
+                underline_offset: ff(e, "underline_offset", t) / 100.0,
             }
         }),
         SHAPE_LAYER => {
@@ -455,6 +490,7 @@ pub fn eval_layer(e: &EffectInstance, t: Tick, frame: (u32, u32)) -> Option<Laye
             }),
             strokes,
             background,
+            background_fit: if e.effect == TEXT_LAYER { ch(e, "background_fit", t) } else { 0 },
             shadow,
         },
         transform: LayerTransform {
@@ -464,6 +500,7 @@ pub fn eval_layer(e: &EffectInstance, t: Tick, frame: (u32, u32)) -> Option<Laye
             rotation: ff(e, "rotation", t) as f64,
             opacity: (ff(e, "opacity", t) / 100.0).clamp(0.0, 1.0),
         },
+        motion: None,
     })
 }
 
