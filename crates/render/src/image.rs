@@ -233,6 +233,26 @@ impl Image {
         out
     }
 
+    /// [`Self::over_black_rgba8`] with the rounding of each pixel dithered, so a slow gradient made of
+    /// more than 256 levels does not show bands. A value that is exactly one of the levels keeps it.
+    pub fn over_black_dithered_rgba8(&self) -> Vec<u8> {
+        if self.w == 0 || self.h == 0 {
+            return Vec::new();
+        }
+        let mut out = vec![0u8; self.w * self.h * 4];
+        out.par_chunks_mut(self.w * 4).zip(self.px.par_chunks(self.w * 4)).enumerate().for_each(|(y, (o, s))| {
+            for (x, (o, s)) in o.as_chunks_mut::<4>().0.iter_mut().zip(s.as_chunks::<4>().0).enumerate() {
+                let threshold = dither_threshold(x, y);
+                for c in 0..3 {
+                    let v = if s[c] > 0.0 { filmcraft_color::linear_to_srgb(s[c].min(1.0)) } else { 0.0 };
+                    o[c] = (v * 255.0 + threshold) as u8;
+                }
+                o[3] = 255;
+            }
+        });
+        out
+    }
+
     /// [`Self::over_black_rgba8`] with each pixel's alpha in the fourth byte: the color bytes are
     /// the same (the sRGB of the premultiplied linear color), so the picture still shows over
     /// black, and the alpha says where it is transparent.
@@ -244,6 +264,14 @@ impl Image {
         out.par_chunks_mut(self.w * 4).zip(self.px.par_chunks(self.w * 4)).for_each(|(o, s)| over_black_row(s, o, true));
         out
     }
+}
+
+/// What is added to a level of 8 bits before its fraction is cut off: interleaved gradient noise
+/// (Jimenez, "Next Generation Post Processing in Call of Duty", 2014), the same in every frame, so a
+/// still picture stays still for the encoder. The export resolve shader of `filmcraft-gpu` has it too.
+fn dither_threshold(x: usize, y: usize) -> f32 {
+    let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+    (52.982_918 * (0.067_110_56 * x + 0.005_837_15 * y).fract()).fract().clamp(0.002, 0.998)
 }
 
 /// Pixels per batch of [`over_black_row`].

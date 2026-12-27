@@ -185,6 +185,7 @@ impl ExportRenderer {
     /// One frame as `render_sequence` would return it (premultiplied linear-light RGBA at the
     /// render size), or `None` when this frame must go to the CPU renderer.
     pub fn render(&mut self, project: &Project, seq: ItemId, t: Tick, opts: RenderOptions, sources: &dyn SourceProvider) -> Option<Image> {
+        self.compositor.set_delivery(opts.delivery);
         let plan = plan_frame(project, seq, t, opts, self.compositor.caps(), sources);
         match &plan {
             // Already the CPU image: return it unchanged instead of rendering it twice.
@@ -218,6 +219,7 @@ impl ExportRenderer {
         opts: RenderOptions,
         sources: &dyn SourceProvider,
     ) -> Option<(usize, usize, Vec<u8>)> {
+        self.compositor.set_delivery(opts.delivery);
         let plan = plan_frame(project, seq, t, opts, self.compositor.caps(), sources);
         match &plan {
             // Already the CPU image: encode it here.
@@ -248,6 +250,7 @@ impl ExportRenderer {
         if !self.shared_with_encoder || device_failed() {
             return None;
         }
+        self.compositor.set_delivery(opts.delivery);
         let plan = plan_frame(project, seq, t, opts, self.compositor.caps(), sources);
         if let FramePlan::Image(img) = &plan {
             return Some(ExportPicture::Host(img.w, img.h, img.over_black_rgba8()));
@@ -882,6 +885,30 @@ mod tests {
             let cpu = filmcraft_render::render_sequence(&p, seq, t, RenderOptions::default(), &m);
             assert_parity(&cpu, &Image { w, h, px: gpu8.iter().map(|&c| filmcraft_color::srgb_u8_to_linear_table()[c as usize]).collect() }, "rgba8");
         }
+    }
+
+    /// A picture for a finished file is dithered as the CPU dithers it, and scaling its layers down with
+    /// the sharp filter changes neither its brightness nor its transparency.
+    #[test]
+    fn a_delivered_frame_is_dithered_like_the_cpu_and_keeps_its_brightness() {
+        let Some(mut r) = ExportRenderer::new() else {
+            eprintln!("SKIPPED (gpu export delivery): no adapter");
+            return;
+        };
+        let rate = filmcraft_time::FrameRate::FPS_24;
+        let (p, seq, m) = demo_effects_project(filmcraft_media::generators::DemoScene::ALL[0], 640, 360, rate);
+        let t = rate.tick_of(3);
+        let opts = RenderOptions { delivery: true, ..Default::default() };
+        let (_, _, gpu8) = r.render_rgba8(&p, seq, t, opts, &m).unwrap();
+        let float = r.render(&p, seq, t, opts, &m).unwrap();
+        let cpu8 = float.over_black_dithered_rgba8();
+        let off = gpu8.iter().zip(&cpu8).filter(|(a, b)| a != b).count();
+        assert!(gpu8.iter().zip(&cpu8).all(|(a, b)| a.abs_diff(*b) <= 1) && off * 100 < gpu8.len(), "{off} of {} bytes differ", gpu8.len());
+        let (_, _, plain) = r.render_rgba8(&p, seq, t, RenderOptions::default(), &m).unwrap();
+        assert_ne!(gpu8, plain);
+        let mean = |px: &[u8]| px.iter().map(|&b| f64::from(b)).sum::<f64>() / px.len() as f64;
+        assert!((mean(&gpu8) - mean(&plain)).abs() < 0.3, "{} and {}", mean(&gpu8), mean(&plain));
+        assert_eq!(plain, r.render_rgba8(&p, seq, t, RenderOptions::default(), &m).unwrap().2, "the next ordinary frame is ordinary again");
     }
 
     fn demo_effects_project(scene: filmcraft_media::generators::DemoScene, w: u32, h: u32, rate: filmcraft_time::FrameRate) -> (Project, ItemId, SourceMap) {

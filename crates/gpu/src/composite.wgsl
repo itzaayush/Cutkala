@@ -22,7 +22,7 @@ struct U {
     q3: vec4<f32>,   // gamut matrix row 1, tone-mapping source peak cd/m²
     q4: vec4<f32>,   // gamut matrix row 2, tone-mapping target peak cd/m²
     q5: vec4<f32>,   // desaturation luma weights, desaturation on
-    q6: vec4<f32>,   // HLG OOTF exponent (system gamma − 1), fade highlights towards white, unused
+    q6: vec4<f32>,   // HLG OOTF exponent (system gamma − 1), fade highlights towards white, sharp minification, unused
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -241,8 +241,42 @@ fn sample(p: vec2<f32>) -> vec4<f32> {
     return vec4(lin * a, a);
 }
 
+// Catmull-Rom weight at `d` output pixels from the centre.
+fn catmull_rom(d: f32) -> f32 {
+    let x = abs(d);
+    if x < 1.0 { return (1.5 * x - 2.5) * x * x + 1.0; }
+    if x < 2.0 { return ((-0.5 * x + 2.5) * x - 4.0) * x + 2.0; }
+    return 0.0;
+}
+
+// A layer scaled down for a finished file: every source pixel within two output pixels, weighted by a
+// Catmull-Rom curve, which keeps detail the box average below softens.
+fn sharp_color(sp: vec2<f32>) -> vec4<f32> {
+    let fp = u.p2.w;
+    let n = clamp(u32(ceil(fp)), 2u, 6u);
+    let step = 1.0 / f32(n);
+    var acc = vec4(0.0);
+    var total = 0.0;
+    for (var j = 0u; j < 4u * n; j++) {
+        let dy = (f32(j) + 0.5) * step - 2.0;
+        let wy = catmull_rom(dy);
+        for (var i = 0u; i < 4u * n; i++) {
+            let dx = (f32(i) + 0.5) * step - 2.0;
+            let w = wy * catmull_rom(dx);
+            // the corners weigh next to nothing
+            if abs(w) < 0.01 { continue; }
+            acc += w * sample(sp + vec2(dx, dy) * fp);
+            total += w;
+        }
+    }
+    let c = max(acc / total, vec4(0.0));
+    let a = min(c.a, 1.0);
+    return vec4(c.rgb, a) * u.p0.x;
+}
+
 // The layer's premultiplied linear colour at this pixel, opacity applied.
 fn layer_color(sp: vec2<f32>) -> vec4<f32> {
+    if u.q6.z > 0.5 && u.p2.w > 1.02 { return sharp_color(sp); }
     let n = max(u32(u.p0.z), 1u);
     let fp = u.p2.w;
     var acc = vec4(0.0);

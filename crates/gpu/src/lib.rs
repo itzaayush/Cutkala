@@ -78,6 +78,7 @@ pub struct GpuCompositor {
     blend_bgl: wgpu::BindGroupLayout,
     final_bgl: wgpu::BindGroupLayout,
     export_pipeline: wgpu::RenderPipeline,
+    export_dithered_pipeline: wgpu::RenderPipeline,
     export_bgl: wgpu::BindGroupLayout,
     srgb_lut_buf: wgpu::Buffer,
     accum: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32))>,
@@ -124,6 +125,8 @@ pub struct GpuCompositor {
     /// 16-bit Y'CbCr planes upload as they are (`R16Unorm`, [`OPTIONAL_FEATURES`]) instead of
     /// being converted to half floats first.
     raw16: bool,
+    /// Draw for a finished file ([`set_delivery`](Self::set_delivery)).
+    delivery: bool,
 }
 
 /// Device features the compositor uses when the adapter has them; request them with
@@ -399,6 +402,16 @@ fn fs_export(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let c = textureLoad(accum, vec2<i32>(pos.xy), 0).rgb;
     return vec4(srgb_lut_channel(c.r), srgb_lut_channel(c.g), srgb_lut_channel(c.b), 1.0);
 }
+
+// The same picture with its rounding dithered (`Image::over_black_dithered_rgba8`). The table has
+// too few entries to dither between, so the curve is computed.
+@fragment
+fn fs_export_dithered(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let c = clamp(textureLoad(accum, vec2<i32>(pos.xy), 0).rgb, vec3(0.0), vec3(1.0));
+    let v = select(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3(0.0031308));
+    let threshold = clamp(fract(52.982918 * fract(dot(pos.xy, vec2(0.06711056, 0.00583715)))), 0.002, 0.998);
+    return vec4(floor(v * 255.0 + threshold) / 255.0, 1.0);
+}
 ";
 
 impl GpuCompositor {
@@ -546,22 +559,26 @@ impl GpuCompositor {
             bind_group_layouts: &[Some(&export_bgl)],
             immediate_size: 0,
         });
-        let export_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("export-resolve"),
-            layout: Some(&epl),
-            vertex: wgpu::VertexState { module: &export_shader, entry_point: Some("vs_full"), compilation_options: Default::default(), buffers: &[] },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &export_shader,
-                entry_point: Some("fs_export"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: OUTPUT_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let export_resolve = |entry_point| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("export-resolve"),
+                layout: Some(&epl),
+                vertex: wgpu::VertexState { module: &export_shader, entry_point: Some("vs_full"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &export_shader,
+                    entry_point: Some(entry_point),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: OUTPUT_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let export_pipeline = export_resolve("fs_export");
+        let export_dithered_pipeline = export_resolve("fs_export_dithered");
         let dummy_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("dummy"),
             size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
@@ -588,7 +605,9 @@ impl GpuCompositor {
             blend_bgl,
             final_bgl,
             export_pipeline,
+            export_dithered_pipeline,
             export_bgl,
+            delivery: false,
             srgb_lut_buf,
             accum: None,
             backdrop: None,
@@ -617,6 +636,13 @@ impl GpuCompositor {
             resident_layers: 0,
             raw16: device.features().contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM),
         }
+    }
+
+    /// Draw the next frames for a finished file (`RenderOptions::delivery`): layers scaled down go
+    /// through a sharper filter that covers every source pixel, and the 8-bit export picture is
+    /// dithered. Off (the default) is the monitors' faster filter and the CPU renderer's rounding.
+    pub fn set_delivery(&mut self, on: bool) {
+        self.delivery = on;
     }
 
     /// Whether 16-bit Y'CbCr planes upload as they are (the device has 16-bit normalized
@@ -955,6 +981,8 @@ impl GpuCompositor {
     }
 
     fn uniform_buffer(&self, u: &[f32; UNIFORM_FLOATS]) -> wgpu::Buffer {
+        let mut u = *u;
+        u[SHARP] = if self.delivery { 1.0 } else { 0.0 };
         let bytes: Vec<u8> = u.iter().flat_map(|v| v.to_le_bytes()).collect();
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("layer-u"),
@@ -1689,7 +1717,7 @@ impl GpuCompositor {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.export_pipeline);
+        pass.set_pipeline(if self.delivery { &self.export_dithered_pipeline } else { &self.export_pipeline });
         pass.set_bind_group(0, &bg, &[]);
         pass.draw(0..3, 0..1);
         Some(())
@@ -1892,6 +1920,8 @@ struct SrcInfo {
 
 /// Floats in a layer's uniform block (`U` in `composite.wgsl`: 14 vec4).
 const UNIFORM_FLOATS: usize = 56;
+/// Where a layer's uniforms say to scale it down with the sharp filter (`U.q6.z`).
+const SHARP: usize = 54;
 /// Floats in the display transform uniform (`struct O` in `composite.wgsl`): 5 vec4.
 const DISPLAY_FLOATS: usize = 20;
 
