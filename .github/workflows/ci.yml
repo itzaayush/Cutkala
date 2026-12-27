@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: Test and build on Apple Silicon
+    runs-on: macos-15
+    timeout-minutes: 150
+    env:
+      CARGO_TERM_COLOR: always
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust and ffmpeg (ffmpeg is used by tests only)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          brew install --quiet ffmpeg
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Test decoding, graphics, frames and colour
+        run: cargo test --release --locked --no-fail-fast -p filmcraft-platform -p filmcraft-gpu -p filmcraft-frame -p filmcraft-color
+      - name: Build Cutkala.dmg
+        if: ${{ !cancelled() }}
+        run: bash packaging/macos/cutkala-app.sh
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: Cutkala-macOS-Apple-Silicon
+          path: dist/Cutkala.dmg
+          if-no-files-found: error
