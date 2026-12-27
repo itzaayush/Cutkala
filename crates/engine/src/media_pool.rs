@@ -270,6 +270,8 @@ pub struct MediaPool {
     /// [`Self::follow`]).
     stored: RwLock<HashMap<String, Option<PathBuf>>>,
     picture_content: Mutex<PictureContent>,
+    /// What was measured on 360° footage to hide its seam ([`Self::set_stitch`]).
+    stitches: RwLock<HashMap<ItemId, Arc<filmcraft_sphere::Stitch>>>,
 }
 
 impl Default for MediaPool {
@@ -284,6 +286,7 @@ impl Default for MediaPool {
             openers: RwLock::new(filmcraft_codecs::openers()),
             stored: RwLock::default(),
             picture_content: Mutex::default(),
+            stitches: RwLock::default(),
         }
     }
 }
@@ -466,7 +469,19 @@ impl MediaPool {
         self.generation(owner).hash(&mut h);
         self.content_hash(p, owner, m).hash(&mut h);
         proxy_in_use(m, self.use_proxies()).hash(&mut h);
+        self.stitch(owner).map(|s| Arc::as_ptr(&s) as usize).hash(&mut h);
         Some(h.finish())
+    }
+
+    /// Hide the seam of 360° footage as `stitch` says, in every source of `item` (a media item) from now
+    /// on. Its pictures get new keys ([`Self::picture_key`]).
+    pub fn set_stitch(&self, item: ItemId, stitch: Arc<filmcraft_sphere::Stitch>) {
+        self.stitches.write().unwrap_or_else(PoisonError::into_inner).insert(item, stitch);
+    }
+
+    /// What [`Self::set_stitch`] set.
+    pub fn stitch(&self, item: ItemId) -> Option<Arc<filmcraft_sphere::Stitch>> {
+        self.stitches.read().unwrap_or_else(PoisonError::into_inner).get(&item).cloned()
     }
 
     /// The hash of `m`, `owner`'s clip in `p`, taken once per project snapshot: the views ask for
@@ -853,6 +868,14 @@ impl MediaPool {
     }
 
     fn resolve(&self, p: &Project, item: ItemId, services: &dyn Services, proxies: bool) -> Option<SharedSource> {
+        let src = self.resolve_plain(p, item, services, proxies)?;
+        if let Some(stitch) = p.resolve_media(item).and_then(|(root, ..)| self.stitch(root)) {
+            src.set_stitch(stitch);
+        }
+        Some(src)
+    }
+
+    fn resolve_plain(&self, p: &Project, item: ItemId, services: &dyn Services, proxies: bool) -> Option<SharedSource> {
         let (item, m, _) = p.resolve_media(item)?;
         let it = p.item(item)?;
         if let Some(path) = proxy_in_use(m, proxies)
@@ -1066,7 +1089,14 @@ impl MediaPool {
                 } else {
                     path.to_string()
                 };
-                let src: SharedSource = Arc::new(ProxySource { proxy: s, info: m.info.clone(), audio_from });
+                // a copy made here of 360° footage shows both lenses, but only the original says which
+                let sphere_from = match &m.media {
+                    MediaRef::File { path } if m.interpret.sphere.is_some() && s.sphere_layout().is_none() && !m.offline => {
+                        self.follow_media(path).and_then(|file| self.open_file(&file, services)).ok()
+                    }
+                    _ => None,
+                };
+                let src: SharedSource = Arc::new(ProxySource { proxy: s, info: m.info.clone(), audio_from, sphere_from });
                 self.proxies.write().unwrap_or_else(PoisonError::into_inner).insert(item, (key, src.clone(), audio_path));
                 Some(src)
             }
@@ -1398,6 +1428,15 @@ impl MediaSource for UnsupportedAsSlate {
     fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
         self.inner.audio_stream(stream, start, frames, sample_rate)
     }
+    fn sphere(&self) -> Option<Arc<filmcraft_sphere::Sphere>> {
+        self.inner.sphere()
+    }
+    fn sphere_layout(&self) -> Option<filmcraft_sphere::Layout> {
+        self.inner.sphere_layout()
+    }
+    fn set_stitch(&self, stitch: Arc<filmcraft_sphere::Stitch>) {
+        self.inner.set_stitch(stitch);
+    }
     fn raw_info(&self) -> Option<filmcraft_media::raw::RawInfo> {
         self.inner.raw_info()
     }
@@ -1472,6 +1511,15 @@ impl MediaSource for DamagedAsSlate {
     fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
         self.inner.audio_stream(stream, start, frames, sample_rate)
     }
+    fn sphere(&self) -> Option<Arc<filmcraft_sphere::Sphere>> {
+        self.inner.sphere()
+    }
+    fn sphere_layout(&self) -> Option<filmcraft_sphere::Layout> {
+        self.inner.sphere_layout()
+    }
+    fn set_stitch(&self, stitch: Arc<filmcraft_sphere::Stitch>) {
+        self.inner.set_stitch(stitch);
+    }
 }
 
 /// A proxy standing in for its full-resolution media: reports the full-resolution info and hands
@@ -1482,6 +1530,8 @@ pub struct ProxySource {
     pub info: MediaInfo,
     /// Where audio comes from when the proxy has fewer audio streams than the original.
     pub audio_from: Option<SharedSource>,
+    /// The original of 360° footage when the proxy doesn't describe the lenses itself.
+    pub sphere_from: Option<SharedSource>,
 }
 
 impl MediaSource for ProxySource {
@@ -1494,6 +1544,8 @@ impl MediaSource for ProxySource {
         // ask the proxy for the scale relative to its own size
         let k = (full.width as f32 / pv.0.max(1) as f32).max(1.0);
         let f = self.proxy.video_frame(FrameRequest { time: req.time, scale: (req.scale * k).min(1.0) })?;
+        // steadying goes by the time of the picture, which only a camera's own copy knows
+        let f = if self.sphere_from.is_some() { Arc::new(VideoFrame { pts: full.frame_rate.snap(req.time), ..VideoFrame::clone(&f) }) } else { f };
         let want_h = (f.width as f64 * full.height as f64 / full.width.max(1) as f64).round() as u32;
         if want_h.abs_diff(f.height) <= 1 {
             return Ok(f);
@@ -1517,6 +1569,15 @@ impl MediaSource for ProxySource {
     }
     fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
         self.audio_from.as_ref().unwrap_or(&self.proxy).audio_stream(stream, start, frames, sample_rate)
+    }
+    fn sphere(&self) -> Option<Arc<filmcraft_sphere::Sphere>> {
+        self.sphere_from.as_ref().unwrap_or(&self.proxy).sphere()
+    }
+    fn sphere_layout(&self) -> Option<filmcraft_sphere::Layout> {
+        self.sphere_from.as_ref().unwrap_or(&self.proxy).sphere_layout()
+    }
+    fn set_stitch(&self, stitch: Arc<filmcraft_sphere::Stitch>) {
+        self.sphere_from.as_ref().unwrap_or(&self.proxy).set_stitch(stitch);
     }
 }
 

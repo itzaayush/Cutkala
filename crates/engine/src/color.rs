@@ -41,7 +41,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             "clip.interpretFootage",
             "Interpret Footage…",
             &["Clip", "Modify"],
-            r#"{"items":[id]?,"colorSpace":"auto"|"<color space id>"?,"pixelAspect":[num,den]|"file"?}"#,
+            r#"{"items":[id]?,"colorSpace":"auto"|"<color space id>"?,"pixelAspect":[num,den]|"file"?,"sphere":"equirect"|"dualFisheye"|"none"?}"#,
             has_footage,
             interpret,
         ),
@@ -461,7 +461,8 @@ pub(crate) fn footage_targets(s: &Session, p: &Value) -> Vec<ItemId> {
 
 /// `clip.interpretFootage`: the colour space (`colorSpace`) and / or the pixel aspect ratio
 /// (`pixelAspect`) the footage is interpreted with. `"auto"` / `"file"` go back to the file's
-/// metadata; a parameter left out keeps its current interpretation.
+/// metadata; a parameter left out keeps its current interpretation. `sphere` says how the frames cover
+/// the sphere: clips of the footage get a 360° view, or lose it with `none`.
 fn interpret(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "clip.interpretFootage";
     let items = footage_targets(s, p);
@@ -481,10 +482,20 @@ fn interpret(s: &mut Session, p: &Value) -> Result<Value> {
                 bad(CMD, format!("pixelAspect must be [num, den] between 1:{0} and {0}:1, or \"file\"", filmcraft_project::MAX_PIXEL_ASPECT))
             })?)),
         };
-    if cs.is_none() && par.is_none() {
-        return Err(bad(CMD, "need `colorSpace` (auto or a colour space id) or `pixelAspect`"));
+    let sphere = match str_p(p, "sphere") {
+        None => None,
+        Some("none") => Some(None),
+        Some("equirect") => Some(Some(filmcraft_sphere::Layout::Equirect)),
+        Some("dualFisheye") => Some(Some(filmcraft_sphere::Layout::DualFisheye)),
+        Some(other) => return Err(bad(CMD, format!("`sphere` is equirect, dualFisheye or none, not `{other}`"))),
+    };
+    if cs.is_none() && par.is_none() && sphere.is_none() {
+        return Err(bad(CMD, "need `colorSpace` (auto or a colour space id), `pixelAspect` or `sphere`"));
     }
     s.edit("Interpret Footage", |pr, _| {
+        if let Some(sphere) = sphere {
+            crate::sphere::interpret(pr, &items, sphere);
+        }
         for i in &items {
             if let Some(ItemKind::Media(m)) = pr.item_mut(*i).map(|it| &mut it.kind) {
                 if let Some(cs) = cs {
@@ -502,6 +513,7 @@ fn interpret(s: &mut Session, p: &Value) -> Result<Value> {
         "items": items.iter().map(|i| i.0).collect::<Vec<_>>(),
         "colorSpace": first.and_then(|m| m.interpret.color_space).map(|c| c.id()).unwrap_or("auto"),
         "pixelAspect": first.map(|m| m.pixel_aspect()),
+        "sphere": crate::sphere::layout_name(first.and_then(|m| m.interpret.sphere)),
     }))
 }
 

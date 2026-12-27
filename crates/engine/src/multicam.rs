@@ -339,16 +339,12 @@ fn placed_item(p: &mut Project, item: ItemId, kind: TrackKind, exact: Tick, rang
     let frames = rate.frame_at(src.duration).max(1);
     ti.duration = rate.tick_of(frames);
     if kind == TrackKind::Video {
-        let size = sync_source_size(p, item).unwrap_or((settings.width, settings.height));
+        let size = p.clip_size(&ti, (settings.width, settings.height));
         for e in &mut ti.effects {
             resolve_auto_points(e, (settings.width, settings.height), size);
         }
     }
     Some(ti)
-}
-
-fn sync_source_size(p: &Project, item: ItemId) -> Option<(u32, u32)> {
-    p.resolve_media(item).and_then(|(_, media, _)| media.info.video.as_ref().map(|video| (video.width, video.height)))
 }
 
 // ---------------------------------------------------------------- Synchronize

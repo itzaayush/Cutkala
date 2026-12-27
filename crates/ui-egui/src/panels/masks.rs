@@ -51,7 +51,7 @@ fn clip_to_doc(app: &FilmcraftApp, item: &TrackItem, time: Tick) -> Option<craft
         return None;
     }
     let seq = app.session.active_sequence()?;
-    let size = filmcraft_render::source_size(&app.session.project, item.item).unwrap_or(frame);
+    let size = app.session.project.clip_size(item, frame);
     let m = filmcraft_render::layer_matrix(&app.session.project, seq, item, size, filmcraft_render::source_par(&app.session.project, item.item), time);
     m.inverse()?;
     Some(Affine::scale_non_uniform(par, 1.0) * Affine::new([m.a, m.b, m.c, m.d, m.e, m.f]))

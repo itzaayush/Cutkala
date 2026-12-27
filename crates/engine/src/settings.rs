@@ -118,6 +118,10 @@ pub fn map_output(left: &[f32], right: &[f32], out: &mut [f32], ch: usize, map: 
 /// `fitOversized`, the default, fits a picture larger than the frame; a wide picture in a vertical
 /// frame fills it instead, as a Reel would otherwise show a strip between two black bars.
 pub fn apply_media_scaling(ti: &mut filmcraft_project::TrackItem, scaling: &str, frame: (u32, u32), src: (f64, f64)) {
+    // a view of 360° footage fills the frame as it is
+    if filmcraft_project::sphere::reframe_of(ti).is_some() {
+        return;
+    }
     if !(src.0 >= 1e-9 && src.1 >= 1e-9 && src.0.is_finite() && src.1.is_finite()) {
         return;
     }

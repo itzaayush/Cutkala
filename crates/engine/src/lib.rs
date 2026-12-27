@@ -76,6 +76,7 @@ pub mod shortcuts;
 pub mod slip;
 pub mod source_monitor;
 pub mod speech_models;
+pub mod sphere;
 pub mod stabilizer;
 pub mod still_migration;
 pub mod sync;
