@@ -110,6 +110,7 @@ Cutkala is built on FilmCraft, an open-source editor. We keep its timeline, repl
 - **Text, motion and transitions** (Priority: Medium)
 
   - Titles, keyframes with easing, blend modes, cross dissolve and dip to black.
+  - The Text Studio in section 4.4: styles, colour themes, modern fonts and animated text.
 
 - **Audio** (Priority: Medium)
 
@@ -181,6 +182,21 @@ This is not part of version 1. It starts after the full test in Phase 6.
 
 - A camera move always takes the short way round. Going from 170 to −170 degrees turns 20 degrees, not 340.
 - Stitched 2:1 video exported from another app can be reframed too.
+
+### 4.4 Text Studio
+
+Text with the possibilities of After Effects and the effort of a phone app: one click gives a finished, moving title, and every part of it can be changed. One panel, four sections.
+
+| Section | What it holds |
+|---|---|
+| Styles | Ready-made animated titles, grouped by use: titles, hooks, captions, lower thirds, quotes, lists, calls to action, numbers, chapters. Your own can be saved |
+| Text | Font (grouped by mood: minimal, elegant, bold, playful, handwritten, tech, Hindi), weight, size, bold, italic, underline, strikethrough, capitals, alignment, and the space between letters, words, lines and paragraphs |
+| Colour | Themes that set fonts and colours together, your own themes, a palette made from one or two of your colours, fill, gradient, outline, shadow, background box and opacity |
+| Animate | In, out, keep moving and highlight. By letter, word, line or whole text, with time, order, feel and strength. "Custom" sets the start position, scale, turn, blur and spacing freely |
+
+- A theme changes every title in the video at once, so a Reel looks made from one piece.
+- Fonts are built into the app under the SIL Open Font License, so they work offline and in videos you earn from.
+- Moving titles play without dropping frames, and the exported file shows exactly what the preview showed.
 
 ## 5. User experience
 
@@ -890,3 +906,43 @@ The remaining stories belong to the 360 update.
   - On a test clip of one person walking, they stay in the middle half of the frame for 95% of frames.
   - If the subject is lost, following stops there and the point is marked.
   - The result is normal keyframes that can be edited.
+
+### 10.35. Add a finished title in one click
+
+- **ID**: GH-035
+- **Description**: As a creator, I want ready-made moving titles so that a Reel looks designed without design work.
+- **Acceptance criteria**:
+
+  - A click on a style adds it at the playhead, ready for typing.
+  - Every style stays inside Instagram's safe zone and suits vertical, square and wide video.
+  - Choosing another style for an existing title keeps its words.
+
+### 10.36. Give a video its own look
+
+- **ID**: GH-036
+- **Description**: As a creator, I want colour and font themes so that all my titles belong together.
+- **Acceptance criteria**:
+
+  - One theme can be applied to one title or to all of them, as one undo step.
+  - A theme can be made from my own colours, saved, renamed, exported and imported.
+  - Text is readable on its background in every built-in theme (contrast of at least 4.5 to 1).
+
+### 10.37. Shape the letters
+
+- **ID**: GH-037
+- **Description**: As a designer, I want to change everything about the text so that it looks exactly as I imagine.
+- **Acceptance criteria**:
+
+  - Weight, size, underline, opacity and all four kinds of spacing change live while a slider moves.
+  - Chosen words can look different from the rest.
+  - One drag of a slider is one undo step.
+
+### 10.38. Animate text
+
+- **ID**: GH-038
+- **Description**: As an editor, I want letters, words and lines to move smoothly without setting keyframes.
+- **Acceptance criteria**:
+
+  - In, out, continuous movement and word highlight are each chosen with one click and adjusted with sliders.
+  - A moving three-line title plays on a 4K timeline with no dropped frames.
+  - Hindi and other joined scripts stay correctly joined while they move.
