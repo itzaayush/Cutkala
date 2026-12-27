@@ -9,8 +9,9 @@
 //! Color Grading configured as the preset to clips (one undo step), `lumetri.presetThumbnails`
 //! renders a folder's thumbnail grid (our Color Grading on the procedural preview picture) to a PNG.
 
+use filmcraft_color::xmp_look::{self, Setting, XmpLook};
 use filmcraft_color::{ColorSpace, Lut, LutFormat, WorkingSpace};
-use filmcraft_project::{ClipId, ItemId, ItemKind, ParamValue, ProjectLut, TrackKind};
+use filmcraft_project::{ClipId, ItemId, ItemKind, ParamValue, Project, ProjectLut, TrackKind};
 use serde_json::{Value, json};
 
 use crate::commands::{CommandSpec, always, bad, bool_p, clip_p, has_seq, item_p, str_p, time_p};
@@ -84,42 +85,93 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
     ]
 }
 
-fn import_lut(s: &mut Session, path: &str, name: Option<&str>) -> Result<(String, Value)> {
+/// A LUT read from a file, ready to join a project's library.
+pub(crate) struct LutFile {
+    name: String,
+    path: String,
+    format: LutFormat,
+    text: String,
+    lut: Lut,
+}
+
+/// Whether `path` is a Lightroom preset or profile.
+fn is_xmp(path: &str) -> bool {
+    path.rsplit('.').next().is_some_and(|ext| ext.eq_ignore_ascii_case("xmp"))
+}
+
+fn read_text(path: &str) -> Result<String> {
     let text = std::fs::read_to_string(path).map_err(|e| bad("lut.import", format!("{path}: {e}")))?;
     if text.len() > filmcraft_project::MAX_LUT_TEXT_BYTES {
         return Err(bad("lut.import", format!("{path}: LUT source exceeds the {} byte limit", filmcraft_project::MAX_LUT_TEXT_BYTES)));
     }
-    let fmt = LutFormat::from_path(path).ok_or_else(|| bad("lut.import", "expected a .cube or .3dl file"))?;
-    let lut = Lut::parse(&text, Some(fmt)).map_err(|e| bad("lut.import", format!("{path}: {e}")))?;
-    let stem = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "LUT".into());
-    let name = name.map(str::to_string).unwrap_or(stem);
-    // re-importing identical content reuses the entry
-    if let Some(l) = s.project.luts.iter().find(|l| *l.text == *text) {
-        return Ok((l.id.clone(), json!({"id": l.id, "ref": format!("lib:{}", l.id), "name": l.name, "reused": true})));
+    Ok(text)
+}
+
+fn read_xmp(path: &str) -> Result<XmpLook> {
+    let mut look = xmp_look::parse(&read_text(path)?).map_err(|e| bad("lut.import", format!("{path}: {e}")))?;
+    look.name.get_or_insert_with(|| stem(path));
+    Ok(look)
+}
+
+fn stem(path: &str) -> String {
+    std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "LUT".into())
+}
+
+/// Read the LUT at `path`. A Lightroom profile's colour table is read as a `.cube`.
+pub(crate) fn read_lut(path: &str, name: Option<&str>) -> Result<LutFile> {
+    if is_xmp(path) {
+        let look = read_xmp(path)?;
+        let sliders = "a preset of slider settings, without a colour table: choose it under Color Grading ▸ Creative ▸ Look";
+        let lut = look.lut.ok_or_else(|| bad("lut.import", format!("{path}: {sliders}")))?;
+        return Ok(LutFile::from_table(path, name.map(str::to_string).or(look.name), lut));
     }
+    let text = read_text(path)?;
+    let format = LutFormat::from_path(path).ok_or_else(|| bad("lut.import", "expected a .cube, .3dl or .xmp file"))?;
+    let lut = Lut::parse(&text, Some(format)).map_err(|e| bad("lut.import", format!("{path}: {e}")))?;
+    Ok(LutFile { name: name.map_or_else(|| stem(path), str::to_string), path: path.to_string(), format, text, lut })
+}
+
+impl LutFile {
+    fn from_table(path: &str, name: Option<String>, lut: Lut) -> Self {
+        LutFile { name: name.unwrap_or_else(|| stem(path)), path: path.to_string(), format: LutFormat::Cube, text: lut.to_cube(), lut }
+    }
+
+    /// The project's own copy of it, from an earlier import.
+    fn known<'a>(&self, project: &'a Project) -> Option<&'a ProjectLut> {
+        project.luts.iter().find(|l| *l.text == *self.text)
+    }
+}
+
+/// Put a LUT into the project's library, once, and return its reference.
+pub(crate) fn add_lut(project: &mut Project, file: LutFile) -> String {
+    if let Some(l) = file.known(project) {
+        return format!("lib:{}", l.id);
+    }
+    let id = format!("lut{}", project.alloc_id());
+    let reference = format!("lib:{id}");
+    project.luts.push(ProjectLut { id, name: file.name, source_path: Some(file.path), format: file.format.extension().into(), text: file.text.into() });
+    reference
+}
+
+fn import_lut(s: &mut Session, file: LutFile) -> Result<(String, Value)> {
+    // re-importing identical content reuses the entry
+    if let Some(l) = file.known(&s.project) {
+        let reference = format!("lib:{}", l.id);
+        return Ok((reference.clone(), json!({"id": l.id, "ref": reference, "name": l.name, "reused": true})));
+    }
+    let name = file.name.clone();
     let info = json!({
-        "size3d": lut.cube.as_ref().map(|c| c.size),
-        "size1d": lut.shaper.as_ref().map(|c| c.size()),
-        "title": lut.title,
+        "size3d": file.lut.cube.as_ref().map(|c| c.size),
+        "size1d": file.lut.shaper.as_ref().map(|c| c.size()),
+        "title": file.lut.title,
     });
-    let mut id = String::new();
-    s.edit("Import LUT", |pr, _| {
-        id = format!("lut{}", pr.alloc_id());
-        pr.luts.push(ProjectLut {
-            id: id.clone(),
-            name: name.clone(),
-            source_path: Some(path.to_string()),
-            format: fmt.extension().into(),
-            text: text.as_str().into(),
-        });
-        Ok(())
-    })?;
-    Ok((id.clone(), json!({"id": id, "ref": format!("lib:{id}"), "name": name, "lut": info})))
+    let reference = s.edit("Import LUT", |pr, _| Ok(add_lut(pr, file)))?;
+    Ok((reference.clone(), json!({"id": reference.trim_start_matches("lib:"), "ref": reference, "name": name, "lut": info})))
 }
 
 fn import(s: &mut Session, p: &Value) -> Result<Value> {
-    let path = str_p(p, "path").ok_or_else(|| bad("lut.import", "need `path`"))?.to_string();
-    Ok(import_lut(s, &path, str_p(p, "name"))?.1)
+    let path = str_p(p, "path").ok_or_else(|| bad("lut.import", "need `path`"))?;
+    Ok(import_lut(s, read_lut(path, str_p(p, "name"))?)?.1)
 }
 
 fn list(s: &mut Session, _: &Value) -> Result<Value> {
@@ -238,12 +290,10 @@ pub(crate) fn set_lumetri_param(s: &mut Session, clip: ClipId, idx: usize, param
 }
 
 fn set_lut(s: &mut Session, p: &Value, param: &str) -> Result<Value> {
-    let cmd = if param == "input_lut" { "lumetri.setInputLut" } else { "lumetri.setLook" };
+    let (cmd, label) = if param == "input_lut" { ("lumetri.setInputLut", "Input LUT") } else { ("lumetri.setLook", "Creative Look") };
     let r = match (str_p(p, "path"), str_p(p, "lut")) {
-        (Some(path), _) => {
-            let path = path.to_string();
-            format!("lib:{}", import_lut(s, &path, None)?.0)
-        }
+        (Some(path), _) if is_xmp(path) => return apply_xmp(s, p, path, (cmd, param, label)),
+        (Some(path), _) => import_lut(s, read_lut(path, None)?)?.0,
         (None, Some(r)) => r.to_string(),
         (None, None) => String::new(),
     };
@@ -251,8 +301,35 @@ fn set_lut(s: &mut Session, p: &Value, param: &str) -> Result<Value> {
         return Err(bad(cmd, format!("unknown LUT `{r}`")));
     }
     let (clip, idx) = lumetri_clip(s, p, cmd)?;
-    set_lumetri_param(s, clip, idx, param, ParamValue::Text(r.clone()), if param == "input_lut" { "Input LUT" } else { "Creative Look" })?;
+    set_lumetri_param(s, clip, idx, param, ParamValue::Text(r.clone()), label)?;
     Ok(json!({"clip": clip.0, "lut": r, "name": filmcraft_render::luts::label(Some(&s.project), &r)}))
+}
+
+/// A Lightroom preset or profile on a clip, in one undo step: its colour table goes where a LUT
+/// would, its sliders to the ones here that do the same. `leftOut` names the settings that have
+/// no counterpart.
+fn apply_xmp(s: &mut Session, p: &Value, path: &str, (cmd, param, label): (&str, &str, &str)) -> Result<Value> {
+    let XmpLook { name, lut, settings, left_out } = read_xmp(path)?;
+    let name = name.unwrap_or_default();
+    s.edit_group(&format!("Apply {name}"), |s| {
+        let (clip, idx) = lumetri_clip(s, p, cmd)?;
+        let reference = match lut {
+            Some(lut) => Some(import_lut(s, LutFile::from_table(path, Some(name.clone()), lut))?.0),
+            None => None,
+        };
+        if let Some(r) = &reference {
+            set_lumetri_param(s, clip, idx, param, ParamValue::Text(r.clone()), label)?;
+        }
+        for (id, setting) in &settings {
+            let value = match setting {
+                Setting::Number(v) => json!(v),
+                Setting::Curve(points) => json!(points),
+                Setting::Wheel { hue, amount } => json!([hue.to_radians().cos() * amount, hue.to_radians().sin() * amount]),
+            };
+            s.execute("effects.setParam", json!({"clip": clip.0, "effect": idx, "param": id, "value": value}))?;
+        }
+        Ok(json!({"clip": clip.0, "lut": reference, "name": name, "settings": settings.len(), "leftOut": left_out}))
+    })
 }
 
 fn set_section(s: &mut Session, p: &Value) -> Result<Value> {

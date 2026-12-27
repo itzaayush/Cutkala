@@ -13,6 +13,9 @@ craft-color = { workspace = true }
 # The HLG system gamma and the BT.2100 HLG OOTF, which takes HLG to SDR.
 craft-color-transform = { workspace = true }
 serde = { workspace = true }
+# Lightroom looks (`.xmp`): XML, and the zlib stream of a profile's table.
+roxmltree = { workspace = true }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [dev-dependencies]
 proptest = { workspace = true }

@@ -4150,7 +4150,9 @@ version = "0.21.1"
 dependencies = [
  "craft-color",
  "craft-color-transform",
+ "flate2",
  "proptest",
+ "roxmltree",
  "serde",
 ]
 

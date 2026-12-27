@@ -90,6 +90,38 @@ fn import_lut_set_input_and_look_then_undo() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// A Lightroom preset sets Color Grading's sliders, in one undo step, and names what it leaves out.
+#[test]
+fn a_lightroom_preset_sets_the_sliders_in_one_step() {
+    let mut s = demo();
+    let clip = pick_clip(&mut s);
+    let path = tmp("evening.xmp");
+    let preset = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+      <rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Contrast2012="+20" crs:Saturation="+10" crs:Dehaze="+15"
+        crs:SplitToningShadowHue="180" crs:SplitToningShadowSaturation="40" crs:SaturationAdjustmentRed="-50">
+       <crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Evening</rdf:li></rdf:Alt></crs:Name>
+       <crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 51</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>
+      </rdf:Description></rdf:RDF></x:xmpmeta>"#;
+    std::fs::write(&path, preset).unwrap();
+    let effects = |s: &Session| s.active_sequence().unwrap().find_item(clip).unwrap().1.effects.clone();
+    let before = effects(&s);
+    let r = s.execute("lumetri.setLook", json!({"path": path})).unwrap();
+    assert_eq!((&r["name"], &r["lut"], &r["leftOut"]), (&json!("Evening"), &json!(null), &json!(["Dehaze"])));
+    let after = effects(&s);
+    let grade = after.iter().find(|e| e.effect == "lumetri").expect("Color Grading");
+    let value = |id: &str| grade.param(id).unwrap().value.clone();
+    assert_eq!((value("contrast"), value("saturation")), (ParamValue::Float(20.0), ParamValue::Float(110.0)));
+    assert_eq!(value("curve_luma"), ParamValue::Curve(vec![[0.0, 0.2], [1.0, 1.0]]));
+    let ParamValue::Vec2(shadows) = value("wheel_shadows") else { panic!("{:?}", value("wheel_shadows")) };
+    assert!((shadows.x + 0.2).abs() < 1e-6 && shadows.y.abs() < 1e-6, "{shadows:?}");
+    let ParamValue::Curve(by_hue) = value("hue_vs_sat") else { panic!() };
+    assert_eq!((by_hue.len(), by_hue[0]), (8, [0.0, 0.25]));
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(effects(&s), before);
+    // it holds no table, so it is no LUT
+    assert!(s.execute("lut.import", json!({"path": path})).unwrap_err().to_string().contains("Color Grading"));
+}
+
 #[test]
 fn export_builtin_and_library_luts() {
     let mut s = demo();

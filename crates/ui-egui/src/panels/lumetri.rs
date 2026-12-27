@@ -347,10 +347,18 @@ fn lut_select(ui: &mut egui::Ui, app: &mut FilmcraftApp, e: &EffectInstance, par
             }
             LutPick::Browse => {
                 let clip = clip.0;
-                app.pick_ui(craft::host::PickRequest::open("LUT").filter("LUT", &["cube", "3dl"]), move |app, picked| {
+                app.pick_ui(craft::host::PickRequest::open("LUT").filter("LUT", &LUT_EXTENSIONS), move |app, picked| {
                     let Some(path) = picked.first_path() else { return };
-                    if let Err(err) = app.session.execute(command, json!({"path": path.to_string_lossy(), "clip": clip})) {
-                        app.ui.status = err.to_string();
+                    match app.session.execute(command, json!({"path": path.to_string_lossy(), "clip": clip})) {
+                        Ok(applied) => {
+                            // a Lightroom preset can have settings that Color Grading lacks: say which
+                            let left_out: Vec<&str> = applied["leftOut"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect();
+                            if !left_out.is_empty() {
+                                let name = applied["name"].as_str().unwrap_or_default();
+                                app.ui.status = tlf!("“{name}” applied without: {settings}", name = name, settings = left_out.join(", "));
+                            }
+                        }
+                        Err(err) => app.ui.status = err.to_string(),
                     }
                 });
             }
@@ -358,12 +366,15 @@ fn lut_select(ui: &mut egui::Ui, app: &mut FilmcraftApp, e: &EffectInstance, par
     }
 }
 
+/// The files a LUT can come from: LUTs, and Lightroom presets and profiles.
+pub(crate) const LUT_EXTENSIONS: [&str; 3] = ["cube", "3dl", "xmp"];
+
 /// A LUT reference or a request to browse for one.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum LutPick {
     /// A LUT reference (`builtin:<id>`, `lib:<id>`), or "" for None.
     Lut(String),
-    /// Browse…: pick a .cube / .3dl file.
+    /// Browse…: pick a .cube / .3dl file, or a Lightroom .xmp.
     Browse,
 }
 

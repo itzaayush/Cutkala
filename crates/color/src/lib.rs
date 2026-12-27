@@ -15,6 +15,7 @@ pub mod log;
 pub mod lut;
 pub mod spaces;
 pub mod transform;
+pub mod xmp_look;
 
 pub use grade::GradeSpace;
 pub use log::LogCurve;

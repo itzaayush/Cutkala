@@ -318,7 +318,7 @@ fn browse_lut(app: &mut FilmcraftApp, target: &ParamTarget, pd: &ParamDef) {
         app.session.active_sequence().and_then(|q| q.find_item(clip)).map(|(_, it)| it.effects.iter().map(|e| e.effect.clone()).collect::<Vec<_>>())
     };
     let opened = effects_of(app);
-    app.pick_ui(craft::host::PickRequest::open("lut").filter(tl!("LUT"), &["cube", "3dl"]), move |app, picked| {
+    app.pick_ui(craft::host::PickRequest::open("lut").filter(tl!("LUT"), &crate::panels::lumetri::LUT_EXTENSIONS), move |app, picked| {
         let Some(path) = picked.first_path() else { return };
         if opened.is_none() || effects_of(app) != opened {
             app.ui.status = tl!("The clip's effects changed while the LUT was chosen; the LUT was not set.").to_string();
