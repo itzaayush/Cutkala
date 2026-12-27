@@ -257,7 +257,7 @@ fn stream_scale(side: f64, calibration: f64, noted: Option<f64>, focal: f64) -> 
 
 /// The angle up to which a lens (in shares of its picture) can be used: as long as the calibration
 /// keeps growing with the angle and stays inside the picture, up to [`WIDEST`].
-fn usable_angle(lens: &Lens) -> f64 {
+pub(crate) fn usable_angle(lens: &Lens) -> f64 {
     let step = 0.1_f64.to_radians();
     let focal = lens.focal[0].max(lens.focal[1]);
     let room = 0.5 - lens.center.iter().map(|c| (c - 0.5).abs()).fold(0.0, f64::max);
