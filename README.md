@@ -50,7 +50,7 @@
 | Timeline | Up to 999 video and 999 audio tracks, split, trim, ripple, roll, slip, slide, markers, undo | |
 | Colour | `.cube` and `.3dl` LUTs, Lightroom profiles and presets (`.xmp`), a LUT remembered for each camera, natural skin in HDR clips, curves, wheels, scopes | LUT previews on your own footage |
 | Formats | H.264, H.265, ProRes, 10-bit, Dolby Vision 8.4, DJI `.LRF` light copies | DJI 360 `.OSV` |
-| Titles and motion | Text typed on the picture, move, scale and turn a clip by dragging it, keyframes, transitions, blend modes | A hint when text leaves the safe zone |
+| Titles and motion | Text typed on the picture, move, scale and turn a clip by dragging it, keyframes, transitions, blend modes, a hint when Instagram would cover a title | |
 | Export | H.264, H.265 and ProRes, on the graphics chip and hardware encoder by default | One-click Reel and Story presets with a file check |
 
 ## Performance

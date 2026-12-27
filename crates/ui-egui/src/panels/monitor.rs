@@ -393,7 +393,7 @@ fn picture_canvas(app: &mut FilmcraftApp, ui: &mut egui::Ui, picture: PicturePas
                 SafeMargins::new(tl!("Safe Margins")).cross().show_at(ui, body.rect);
             }
             if mv.instagram_safe_zone && which == Which::Program && doc.height() > doc.width() && !reference && !cinema && !app.playback.playing {
-                crate::panels::monitor_view::instagram_safe_zone(ui.painter(), picture_rect.unwrap_or(body.rect));
+                crate::panels::monitor_view::instagram_safe_zone(app, ui.painter(), picture_rect.unwrap_or(body.rect));
             }
             if mv.center_grid && !reference && !cinema {
                 let rect = picture_rect.unwrap_or(body.rect);

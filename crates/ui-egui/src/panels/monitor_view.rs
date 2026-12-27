@@ -583,13 +583,22 @@ pub fn center_grid_lines(pic: egui::Rect, pattern: CenterGridPattern) -> Vec<[eg
 /// top, bottom and each side (Meta's ads guide for both placements, December 2026).
 const INSTAGRAM_COVERS: [f32; 3] = [0.14, 0.35, 0.06];
 
-/// Shades the parts of the picture that Instagram covers, with a line around what stays free.
-pub(crate) fn instagram_safe_zone(painter: &egui::Painter, picture: egui::Rect) {
+/// What stays free in `picture`.
+fn instagram_free(picture: egui::Rect) -> egui::Rect {
     let [top, bottom, side] = INSTAGRAM_COVERS;
-    let free = egui::Rect::from_min_max(
+    egui::Rect::from_min_max(
         picture.min + egui::vec2(picture.width() * side, picture.height() * top),
         picture.max - egui::vec2(picture.width() * side, picture.height() * bottom),
-    );
+    )
+}
+
+/// Shades the parts of the picture that Instagram covers, with a line around what stays free. The line turns amber,
+/// with a hint, while a title reaches out of it.
+pub(crate) fn instagram_safe_zone(app: &FilmcraftApp, painter: &egui::Painter, picture: egui::Rect) {
+    let free = instagram_free(picture);
+    let frame = frame_size(app, Which::Program).unwrap_or((1080, 1920));
+    let titles = crate::panels::graphics::visible_layers(app, picture, frame);
+    let covered = titles.iter().filter(|layer| layer.is_text()).any(|layer| layer.quad().iter().any(|corner| !free.expand(1.0).contains(*corner)));
     let shade = egui::Color32::from_black_alpha(90);
     for part in [
         egui::Rect::from_min_max(picture.min, egui::pos2(picture.max.x, free.min.y)),
@@ -599,7 +608,14 @@ pub(crate) fn instagram_safe_zone(painter: &egui::Painter, picture: egui::Rect) 
     ] {
         painter.rect_filled(part, 0.0, shade);
     }
-    painter.rect_stroke(free, 0.0, egui::Stroke::new(1.0, egui::Color32::from_white_alpha(170)), egui::StrokeKind::Inside);
+    let (line, width) = if covered { (egui::Color32::from_rgb(255, 176, 32), 2.0) } else { (egui::Color32::from_white_alpha(170), 1.0) };
+    painter.rect_stroke(free, 0.0, egui::Stroke::new(width, line), egui::StrokeKind::Inside);
+    if covered {
+        let hint = painter.layout_no_wrap(tl!("Instagram may cover this text").to_string(), egui::FontId::proportional(12.0), egui::Color32::BLACK);
+        let at = egui::Rect::from_min_size(free.min, hint.size() + egui::vec2(12.0, 6.0));
+        painter.rect_filled(at, 0.0, line);
+        painter.galley(at.min + egui::vec2(6.0, 3.0), hint, egui::Color32::BLACK);
+    }
 }
 
 /// Paint the Centering Grid `pattern` over the picture `pic`.
