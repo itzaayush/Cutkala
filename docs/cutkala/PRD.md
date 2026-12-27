@@ -89,7 +89,7 @@ Cutkala is built on FilmCraft, an open-source editor. We keep its timeline, repl
 
 - **LUTs and colour** (Priority: High)
 
-  - Import of `.cube`, `.3dl`, a `.zip` of `.cube` files, and Lightroom profiles (`.xmp`) that contain a LUT.
+  - Import of `.cube`, `.3dl`, Lightroom profiles (`.xmp`) that contain a LUT, and a `.zip` of any of these.
   - Import of Lightroom presets (`.xmp`, `.lrtemplate`) as approximate starting points, because they hold slider positions rather than a LUT.
   - A reusable library with live previews on your own footage.
   - One camera LUT and one creative LUT per clip, with adjustable strength.

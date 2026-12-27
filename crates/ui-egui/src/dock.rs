@@ -895,7 +895,7 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
                 hsplit(
                     Ratio(0.42),
                     tabs(&[Project, MediaBrowser, Effects, Markers, History], 0),
-                    tabs(&[LumetriColor, EffectControls, Properties, EssentialGraphics, EssentialSound, Text, Source], 0),
+                    tabs(&[Luts, LumetriColor, EffectControls, Properties, EssentialGraphics, EssentialSound, Text, Source], 0),
                 ),
                 bottom_editing(),
             ),
