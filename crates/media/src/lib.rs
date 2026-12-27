@@ -319,6 +319,13 @@ pub trait MediaSource: Send + Sync {
     fn sphere(&self) -> Option<Arc<filmcraft_sphere::Sphere>> {
         None
     }
+    /// [`Self::sphere`]'s layout, without the reading that the rest may take.
+    fn sphere_layout(&self) -> Option<filmcraft_sphere::Layout> {
+        self.sphere().map(|s| s.layout)
+    }
+    /// Use what was measured on the footage to hide the seam ([`filmcraft_sphere::Sphere::set_stitch`]),
+    /// from the next [`Self::sphere`] on.
+    fn set_stitch(&self, _stitch: Arc<filmcraft_sphere::Stitch>) {}
 }
 
 /// Longest reel name kept, in characters (a damaged file can name one of any size).
@@ -361,6 +368,7 @@ pub const STILL_EXTENSIONS: &[&str] = &[
 pub const AUDIO_EXTENSIONS: &[&str] = &["wav", "wave", "bwf", "aif", "aiff", "mp3", "mp2", "m4a", "aac", "flac", "ogg", "opus"];
 pub const VIDEO_EXTENSIONS: &[&str] = &[
     "mp4", "m4v", "mov", "mkv", "webm", "avi", "mxf", "mts", "m2ts", "m2t", "ts", "mpg", "mpeg", "vob", "mod", "tod", "m2v", "m1v", "mpv", "3gp", "y4m", "apv",
+    "osv",
 ];
 
 pub fn is_importable(path: &Path) -> bool {

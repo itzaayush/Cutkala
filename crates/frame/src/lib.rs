@@ -114,6 +114,82 @@ impl Nv12Surface for Recovering {
     }
 }
 
+/// Two pictures of one size that make up one frame side by side, as a 360° camera's lenses do. They
+/// stay apart: what can use the two ([`VideoFrame::halves`]) does, and only what needs the whole picture
+/// on the CPU joins them.
+#[derive(Debug)]
+struct SideBySide {
+    halves: [Arc<VideoFrame>; 2],
+    joined: std::sync::OnceLock<Result<PixelData, String>>,
+}
+
+impl SideBySide {
+    fn join(&self) -> Result<PixelData, String> {
+        let [a, b] = [self.halves[0].cpu_pixels()?, self.halves[1].cpu_pixels()?];
+        let (w, h) = (a.width as usize, a.height as usize);
+        fn plane<T: Copy + Default + Send + Sync>(a: &[T], b: &[T], w: usize, h: usize) -> Result<Arc<Vec<T>>, String> {
+            if a.len() < w * h || b.len() < w * h {
+                return Err("a plane is shorter than its picture".into());
+            }
+            let mut out = vec![T::default(); w * h * 2];
+            out.par_chunks_mut((w * 2).max(1)).zip(a.par_chunks(w.max(1)).zip(b.par_chunks(w.max(1)))).for_each(|(o, (a, b))| {
+                o[..w].copy_from_slice(a);
+                o[w..].copy_from_slice(b);
+            });
+            Ok(Arc::new(out))
+        }
+        let sizes = |c: Chroma| {
+            let (sx, sy) = c.shifts();
+            let c = (w.div_ceil(1 << sx), h.div_ceil(1 << sy));
+            [(w, h), c, c]
+        };
+        match (&a.data, &b.data) {
+            (PixelData::Yuv8 { planes: p, chroma, alpha: None }, PixelData::Yuv8 { planes: q, chroma: c2, alpha: None }) if chroma == c2 => {
+                let [y, u, v] = sizes(*chroma);
+                Ok(PixelData::Yuv8 {
+                    planes: [plane(&p[0], &q[0], y.0, y.1)?, plane(&p[1], &q[1], u.0, u.1)?, plane(&p[2], &q[2], v.0, v.1)?],
+                    chroma: *chroma,
+                    alpha: None,
+                })
+            }
+            (PixelData::Yuv16 { planes: p, chroma, bits, alpha: None }, PixelData::Yuv16 { planes: q, chroma: c2, bits: b2, alpha: None })
+                if (chroma, bits) == (c2, b2) =>
+            {
+                let [y, u, v] = sizes(*chroma);
+                Ok(PixelData::Yuv16 {
+                    planes: [plane(&p[0], &q[0], y.0, y.1)?, plane(&p[1], &q[1], u.0, u.1)?, plane(&p[2], &q[2], v.0, v.1)?],
+                    chroma: *chroma,
+                    bits: *bits,
+                    alpha: None,
+                })
+            }
+            _ => Err("the two pictures are of different kinds".into()),
+        }
+    }
+}
+
+impl Nv12Surface for SideBySide {
+    fn textures(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn download(&self) -> Result<[Arc<Vec<u8>>; 3], String> {
+        match self.planes()? {
+            PixelData::Yuv8 { planes, .. } => Ok(planes),
+            _ => Err("the pictures have more than 8 bits per sample".into()),
+        }
+    }
+    fn bits(&self) -> u32 {
+        match &self.halves[0].data {
+            PixelData::Nv12(s) => s.bits(),
+            PixelData::Yuv16 { bits, .. } => *bits,
+            _ => 8,
+        }
+    }
+    fn planes(&self) -> Result<PixelData, String> {
+        self.joined.get_or_init(|| self.join()).clone()
+    }
+}
+
 thread_local! {
     static RESIDENT_NV12: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -220,6 +296,21 @@ impl VideoFrame {
                 VideoFrame { data: PixelData::Nv12(Arc::new(Recovering { inner, size, recover: Box::new(recover), planes: Default::default() })), ..self }
             }
             _ => self,
+        }
+    }
+
+    /// `left` and `right`, of one size, as one frame twice as wide, without copying either.
+    /// [`Self::cpu_pixels`] joins them.
+    pub fn side_by_side(left: Arc<VideoFrame>, right: Arc<VideoFrame>) -> VideoFrame {
+        let (width, height, color, par, pts) = (left.width * 2, left.height, left.color, left.par, left.pts);
+        VideoFrame { width, height, data: PixelData::Nv12(Arc::new(SideBySide { halves: [left, right], joined: Default::default() })), color, par, pts }
+    }
+
+    /// The two pictures of a frame made by [`Self::side_by_side`].
+    pub fn halves(&self) -> Option<&[Arc<VideoFrame>; 2]> {
+        match &self.data {
+            PixelData::Nv12(surface) => surface.textures().downcast_ref::<SideBySide>().map(|s| &s.halves),
+            _ => None,
         }
     }
 

@@ -44,7 +44,7 @@ const STANDARD_RATE_TOLERANCE: f64 = 0.005;
 /// longer belongs to a variable-rate frame and stays out of the mean. The mean sees through a
 /// millisecond rounder the median cannot: 30 fps over 90 kHz is 2970 and 3060 units in turn, whose
 /// median reads 30.303 fps but whose mean is 30 fps (#1700).
-fn nominal_rate(timescale: u32, samples: &[Sample]) -> Option<FrameRate> {
+pub(crate) fn nominal_rate(timescale: u32, samples: &[Sample]) -> Option<FrameRate> {
     let mut durs: Vec<u32> = samples.iter().map(|s| s.duration).filter(|&d| d > 0).collect();
     durs.sort_unstable();
     let &median = durs.get(durs.len() / 2)?;
@@ -99,6 +99,8 @@ pub struct Mp4Source {
     /// When the file lost video samples: the ones it holds in presentation order, which the frame
     /// lookup goes by instead of the track's own order (that one lists the lost samples too).
     video_cut_order: Option<Vec<usize>>,
+    /// Set for stitched 360° video that says so.
+    sphere: Option<Arc<filmcraft_sphere::Sphere>>,
 }
 
 pub fn sniff(b: &[u8]) -> bool {
@@ -242,7 +244,13 @@ impl Mp4Source {
     /// Open from a random-access reader: only the index is read now, samples on demand.
     pub fn open_reader(name: &str, reader: filmcraft_media::SharedReader) -> crate::Result<Self> {
         let bytes = crate::Src(reader);
-        let mut file = filmcraft_isobmff::open(&bytes).map_err(|e| CodecError::Container(e.to_string()))?;
+        let file = filmcraft_isobmff::open(&bytes).map_err(|e| CodecError::Container(e.to_string()))?;
+        Self::from_file(name, bytes, file, None)
+    }
+
+    /// The source of an index already read. `video`: the track whose picture it plays, in place of the
+    /// first that can be played.
+    pub(crate) fn from_file(name: &str, bytes: crate::Src, mut file: Mp4File, video: Option<usize>) -> crate::Result<Self> {
         // per track: the samples the file holds (all of them unless it was cut short)
         let held: Vec<usize> = file.tracks.iter().map(|t| samples_held(t, bytes.0.len())).collect();
         for (t, &n) in file.tracks.iter().zip(&held).filter(|(t, n)| **n < t.samples.len()) {
@@ -254,7 +262,7 @@ impl Mp4Source {
         let playable = |i: usize, kind| {
             file.tracks.get(i).is_some_and(|t| t.kind == kind && held.get(i).is_some_and(|&n| n > 0) && !t.entries.is_empty() && t.timescale > 0)
         };
-        let vtrack = (0..file.tracks.len()).find(|&i| playable(i, TrackKind::Video));
+        let vtrack = video.into_iter().chain(0..file.tracks.len()).find(|&i| playable(i, TrackKind::Video));
         // every audio track is a stream (the track count comes from the file: capped)
         let atracks: Vec<usize> = (0..file.tracks.len()).filter(|&i| playable(i, TrackKind::Audio)).take(filmcraft_media::MAX_AUDIO_STREAMS).collect();
         if vtrack.is_none() && atracks.is_empty() {
@@ -465,6 +473,8 @@ impl Mp4Source {
             order
         });
         let reel = timecode_reel(&file);
+        let sphere = vtrack.zip(info.video.as_ref()).filter(|(i, v)| crate::osv::is_equirect(&file, *i, (v.width, v.height), &bytes));
+        let sphere = sphere.map(|_| Arc::new(filmcraft_sphere::Sphere::new(filmcraft_sphere::Layout::Equirect, None, None)));
         Ok(Self {
             info,
             bytes,
@@ -476,12 +486,36 @@ impl Mp4Source {
             video_held,
             video_cut_order,
             reel,
+            sphere,
         })
     }
 
     /// The track of the file whose video this source plays, if any.
     pub fn video_track(&self) -> Option<usize> {
         self.vtrack
+    }
+
+    /// The media time at which the picture shown at `t` starts.
+    pub(crate) fn shown_since(&self, t: Tick) -> Option<Tick> {
+        let track = self.vtrack?;
+        let video = Mp4Video { src: self, track };
+        let i = video.sample_at(self.lookup(track, t.max(Tick::ZERO)))?;
+        Some(self.sample_time(i)).map(|t| t.max(Tick::ZERO))
+    }
+
+    /// The media time at which picture `i` of the video starts.
+    pub(crate) fn sample_time(&self, i: usize) -> Tick {
+        let Some(t) = self.vtrack.and_then(|v| self.file.tracks.get(v)) else { return Tick::ZERO };
+        t.samples.get(i).map_or(Tick::ZERO, |s| Tick::from_rational(s.pts.saturating_add(t.edit_offset), 1, i64::from(t.timescale.max(1))))
+    }
+
+    pub(crate) fn info_mut(&mut self) -> &mut MediaInfo {
+        &mut self.info
+    }
+
+    fn lookup(&self, track: usize, t: Tick) -> i64 {
+        let rate = self.info.video.as_ref().map(|v| v.frame_rate).unwrap_or_default();
+        crate::gop::lookup_time(t, 1, i64::from(self.file.tracks[track].timescale), rate, self.snap)
     }
 
     fn read(&self, track: usize, i: usize) -> crate::Result<Vec<u8>> {
@@ -613,6 +647,10 @@ impl MediaSource for Mp4Source {
 
     fn reel(&self) -> Option<String> {
         self.reel.clone()
+    }
+
+    fn sphere(&self) -> Option<Arc<filmcraft_sphere::Sphere>> {
+        self.sphere.clone()
     }
 
     fn video_frame(&self, req: FrameRequest) -> Result<Arc<VideoFrame>, MediaError> {
@@ -924,7 +962,7 @@ pub fn opener(name: &str, bytes: Arc<[u8]>) -> Option<Result<SharedSource, Media
     if !sniff(&bytes) {
         return None;
     }
-    Some(Mp4Source::open(name, bytes).map(|s| Arc::new(s) as SharedSource).map_err(Into::into))
+    Some(crate::osv::open(name, Arc::new(filmcraft_media::reader::MemReader(bytes))).map_err(Into::into))
 }
 
 /// How many whole-unit grid points in a row must sit one unit off before that offset is read as a
@@ -1110,7 +1148,7 @@ pub fn reader_opener(name: &str, head: &[u8], reader: &filmcraft_media::SharedRe
     if !sniff(head) {
         return None;
     }
-    Some(Mp4Source::open_reader(name, reader.clone()).map(|s| Arc::new(s) as SharedSource).map_err(Into::into))
+    Some(crate::osv::open(name, reader.clone()).map_err(Into::into))
 }
 
 #[cfg(test)]

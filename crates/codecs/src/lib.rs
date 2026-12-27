@@ -7,6 +7,8 @@
 //!   `filmcraft-isobmff`: GOP-aware random access (seek to the preceding sync sample and decode
 //!   forward, caching every decoded frame of the GOP), sequential fast path for playback, and
 //!   packet-cached audio decoding.
+//! - [`OsvSource`]: 360° recordings of DJI cameras (`.OSV`, `.LRF`): both lenses' pictures side by
+//!   side, with the lens calibration and gyro data of the file.
 //! - [`MkvSource`], [`MxfSource`] (OP1a / OP-Atom: AVC, MPEG-2 incl. D-10 / XDCAM, VC-3, ProRes,
 //!   PCM) and [`OggSource`] (Ogg Opus with granule-position seeking, Ogg Vorbis): the same
 //!   GOP-aware video access and packet-cached audio.
@@ -32,6 +34,7 @@ pub mod mp4;
 pub mod mpeg;
 pub mod mxf;
 pub mod ogg;
+pub mod osv;
 mod stream_color;
 pub mod video;
 mod webm_alpha;
@@ -48,6 +51,7 @@ pub use mp4::Mp4Source;
 pub use mpeg::MpegSource;
 pub use mxf::MxfSource;
 pub use ogg::OggSource;
+pub use osv::OsvSource;
 pub use stream_color::{ColorCodes, MAX_SAMPLE_BYTES, base_layer_color};
 pub use video::{DecodedFrame, VideoDecoder, VideoDecoderFactory};
 pub use y4m::Y4mSource;
