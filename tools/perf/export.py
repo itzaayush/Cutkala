@@ -141,6 +141,7 @@ def export(app, config, name):
         "cores busy": round((b["process"]["cpuS"] - a["process"]["cpuS"]) / wall, 1),
         "peak memory MB": peak,
         "frames from hardware encoder": hwf,
+        "frames decoded": sum(b["decode"]["hardware"][k] - a["decode"]["hardware"][k] for k in ("frames", "softwareFrames")),
         "stage seconds": stages,
         "result": last.get("result"),
         "file": check(path) if os.path.exists(path) else None,

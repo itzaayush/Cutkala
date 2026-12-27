@@ -440,26 +440,21 @@ const HARD_DECODERS: usize = 8;
 pub const FRAME_BUDGET: usize = 1 << 30;
 
 static GLOBAL_BUDGET: AtomicUsize = AtomicUsize::new(FRAME_BUDGET);
-static CACHE_BUDGET: AtomicUsize = AtomicUsize::new(384 << 20);
+static CACHE_BUDGET: AtomicUsize = AtomicUsize::new(FRAME_BUDGET / 2);
 static BUDGET_UPDATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Clamp a candidate pool frame budget (in bytes) and calculate the matching per-stream budget.
+/// Clamp a candidate pool frame budget (in bytes) and calculate the matching per-stream budget: one
+/// clip may use half of the pool, so going back over it does not decode again.
 pub fn clamp_frame_budgets(bytes: usize) -> (usize, usize) {
     let min_pool = 256 << 20;
     let max_pool = (4u64 << 30).min(usize::MAX as u64) as usize;
     let pool = bytes.clamp(min_pool, max_pool);
-    // Maintain standard per-stream cache budget at 384 MiB base (clamped up to 3/8 of pool)
-    // using 64-bit arithmetic to prevent overflow on 32-bit targets.
-    let per_cache_calc = ((pool as u64).saturating_mul(3) / 8).min(usize::MAX as u64) as usize;
-    let max_cache = (384u64 << 20).min(usize::MAX as u64) as usize;
-    let per_cache = per_cache_calc.clamp(96 << 20, max_cache);
-    (pool, per_cache)
+    (pool, (pool / 2).min(FRAME_CACHE_CEILING))
 }
 
 /// Set the process-wide decoded frame budget (bytes) for GOP caching.
-/// Automatically adjusts pool budget for higher-RAM systems (e.g. 32 GB+); note that
-/// [`clamp_frame_budgets`] caps the per-cache limit at 384 MiB for any pool budget `>= 1 GiB`,
-/// so `CACHE_BUDGET` / `cache_budget_val` only diverges from 384 MiB when called with `< 1 GiB`.
+/// Automatically adjusts pool budget for higher-RAM systems; [`clamp_frame_budgets`] gives one clip
+/// half of it.
 pub fn set_frame_budget(bytes: usize) {
     let (pool, per_cache) = clamp_frame_budgets(bytes);
     let _guard = BUDGET_UPDATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -490,6 +485,8 @@ struct Pool {
     bytes: AtomicUsize,
     budget_val: AtomicUsize,
     cache_budget_val: AtomicUsize,
+    /// Bytes a cache in use keeps even when all of them together are over the budget.
+    share_floor: usize,
 }
 
 /// The part of a [`GopCache`] its pool reaches.
@@ -526,7 +523,8 @@ impl Pool {
             hard_decoders: max_decoders,
             bytes: AtomicUsize::new(0),
             budget_val: AtomicUsize::new(budget),
-            cache_budget_val: AtomicUsize::new(FRAME_CACHE_CEILING),
+            cache_budget_val: AtomicUsize::new(FRAME_CACHE_BASE),
+            share_floor: FRAME_CACHE_BASE,
         }
     }
 
@@ -651,8 +649,8 @@ impl Pool {
 
 /// Free the decoded frames and the decoders of every cache that nobody is using right now,
 /// process-wide. The frame budget only trims caches that were idle for [`RECENT`] while another
-/// cache is asking for frames, so after a long job (an export) every source keeps up to
-/// [`FRAME_CACHE_CEILING`] of frames and its decoders until the session ends. Whoever finishes
+/// cache is asking for frames, so after a long job (an export) every source keeps up to its
+/// budget of frames and its decoders until the session ends. Whoever finishes
 /// such a job calls this. A cache a thread is decoding on (its lock is held) is skipped, so
 /// concurrent users lose nothing; a cache emptied here only re-decodes from a sync sample when
 /// asked again.
@@ -689,7 +687,10 @@ const MIN_FRAMES: usize = 64;
 /// A source cache never retains more decoded pixels than this, regardless of frame dimensions.
 /// In particular, untrusted VP9 `show_existing_frame` samples must not turn the small-frame
 /// reserve above into an unbounded number of full-resolution copies.
-const FRAME_CACHE_CEILING: usize = 384 << 20;
+const FRAME_CACHE_CEILING: usize = 2 << 30;
+/// What a clip on screen keeps even when the clips together are over the pool's budget, and the
+/// most an export or the small-frame reserve takes.
+const FRAME_CACHE_BASE: usize = 384 << 20;
 
 /// A running decoder up to this many samples before the wanted sample's sync sample keeps going
 /// rather than restarting at the sync sample.
@@ -886,7 +887,8 @@ impl GopCache {
     fn finished(&self, t: Taken, s: &dyn VideoSamples, target: i64) -> crate::Result<Arc<VideoFrame>> {
         let frame = if matches!(t.frame.data, filmcraft_frame::PixelData::Nv12(_)) {
             match t.frame.cpu_pixels() {
-                Ok(frame) => Arc::new(frame),
+                Ok(frame) if t.raw => Arc::new(frame),
+                Ok(frame) => return Ok(self.keep_pixels(&t, frame)),
                 Err(err) => return self.recover_cpu(&t, s, target, &err),
             }
         } else {
@@ -905,6 +907,22 @@ impl GopCache {
         // the raw planes serve the next decoded pictures once nothing else holds them
         filmcraft_frame::pool::recycle(t.frame);
         Ok(done)
+    }
+
+    /// The pixels copied out of `t`'s picture, cached in its place: side by side the two would take
+    /// twice the memory the cache counts. Runs without the cache's lock, and leaves the picture as it
+    /// is while another frame is decoding: waiting for that made the layers of an export take turns.
+    fn keep_pixels(&self, t: &Taken, pixels: VideoFrame) -> Arc<VideoFrame> {
+        let pixels = Arc::new(pixels);
+        let Some(mut st) = try_state(&self.shared) else { return pixels };
+        if st.frames.get(&t.pts).is_some_and(|f| Arc::ptr_eq(f, &t.frame)) {
+            let (draft, raw) = (st.drafts.contains(&t.pts), st.raw.contains(&t.pts));
+            self.store_finished(&mut st, t.pts, pixels.clone(), draft);
+            if raw && st.frames.contains_key(&t.pts) {
+                st.raw.insert(t.pts);
+            }
+        }
+        pixels
     }
 
     /// A device can disappear after a resident frame enters the GOP cache.
@@ -928,7 +946,7 @@ impl GopCache {
 
     /// The small-frame reserve may use the configured cache budget, but may never enlarge it.
     fn cache_budget(&self, frame_bytes: usize) -> usize {
-        let reserve = MIN_FRAMES.saturating_mul(frame_bytes).min(FRAME_CACHE_CEILING);
+        let reserve = MIN_FRAMES.saturating_mul(frame_bytes).min(FRAME_CACHE_BASE);
         let limit = if self.budget == self.inherited_budget { self.shared.pool.cache_budget_val.load(Ordering::Relaxed) } else { self.budget };
         if limit == 0 { reserve } else { limit.min(FRAME_CACHE_CEILING) }
     }
@@ -944,7 +962,10 @@ impl GopCache {
         } else {
             st.drafts.remove(&pts);
         }
-        let budget = self.cache_budget(f.byte_size());
+        // An export goes through a clip once: it keeps what it is working on, and leaves the memory to
+        // its own pictures.
+        let most = if filmcraft_media::cancel::exact() { FRAME_CACHE_BASE } else { usize::MAX };
+        let budget = self.cache_budget(f.byte_size()).min(most);
         let before = st.bytes;
         st.bytes += f.byte_size();
         st.raw.remove(&pts);
@@ -956,7 +977,12 @@ impl GopCache {
         // decoder can emit a burst past the playhead; pivoting on those pts used to drop the
         // wanted picture and walk the GOP again.
         let pivot = if st.pin != i64::MIN { st.pin } else { pts };
-        while st.bytes > budget && st.frames.len() > 1 {
+        // Clips on screen together share the pool's budget: over it, each drops its own farthest
+        // frames too, but keeps the floor.
+        let pool = &self.shared.pool;
+        let others = pool.bytes.load(Ordering::Relaxed).saturating_sub(before);
+        let share = pool.budget_val.load(Ordering::Relaxed).saturating_sub(others).max(pool.share_floor);
+        while st.bytes > budget.min(share) && st.frames.len() > 1 {
             let (Some(&first), Some(&last)) = (st.frames.keys().next(), st.frames.keys().next_back()) else { break };
             let mut victim = if pivot - first > last - pivot { first } else { last };
             if victim == pivot || victim == pts {
@@ -986,7 +1012,6 @@ impl GopCache {
                 filmcraft_frame::pool::recycle(v);
             }
         }
-        let pool = &self.shared.pool;
         if st.bytes >= before {
             pool.bytes.fetch_add(st.bytes - before, Ordering::Relaxed);
         } else {
@@ -1060,7 +1085,7 @@ impl GopCache {
             }
             let frame = if matches!(t.frame.data, filmcraft_frame::PixelData::Nv12(_)) {
                 match t.frame.cpu_pixels() {
-                    Ok(frame) => Arc::new(frame),
+                    Ok(frame) => self.keep_pixels(&t, frame),
                     Err(err) => return self.recover_cpu(&t, s, target, &err).map(|frame| (frame, 0)),
                 }
             } else {
@@ -1170,7 +1195,9 @@ impl GopCache {
         // with the lock held: see `isolated`
         let st = &mut *st;
         let (seeks0, fed0) = (st.seeks, st.fed);
-        let r = isolated(|| self.decode_until(st, s, i, want_pts, late_before, draft));
+        // A hardware decoder leaves its pictures on the GPU even when the caller wants pixels: it takes
+        // one of them, and copying out every 4K picture before it took four times as long as decoding.
+        let r = filmcraft_frame::with_resident_nv12(true, || isolated(|| self.decode_until(st, s, i, want_pts, late_before, draft)));
         if let Some(t0) = decode_t0 {
             let (seeks, fed) = (st.seeks.saturating_sub(seeks0), st.fed.saturating_sub(fed0));
             trace::add(|t| {

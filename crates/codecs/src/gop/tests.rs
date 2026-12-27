@@ -806,6 +806,58 @@ fn idle_caches_give_up_their_frames_beyond_the_shared_budget() {
     assert_eq!(held(), 0);
 }
 
+/// Export workers draw several frames at once. One that has its picture goes on to the next layer
+/// instead of waiting for the other workers' decoding: the layers used to take turns.
+#[test]
+fn a_copied_picture_does_not_wait_for_the_next_frame_to_decode() {
+    let c = GopCache::new(None);
+    let taken = Taken { pts: 0, frame: Arc::new(VideoFrame::rgba8(2, 2, vec![0; 16])), raw: false };
+    let decoding = c.shared.state.lock().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        s.spawn(|| tx.send(c.keep_pixels(&taken, VideoFrame::rgba8(2, 2, vec![9; 16])).width));
+        let got = rx.recv_timeout(Duration::from_secs(5));
+        drop(decoding);
+        assert_eq!(got.ok(), Some(2));
+    });
+}
+
+/// An export used to fill the memory of a graphics card with frames it never looks at again.
+#[test]
+fn an_export_keeps_only_the_frames_it_is_working_on() {
+    let mut c = GopCache::new(None);
+    c.budget = FRAME_CACHE_BASE * 2;
+    // three frames of about 200 MiB (zeroed, never touched)
+    let store = |c: &GopCache| {
+        let mut st = c.shared.state.lock().unwrap();
+        for k in 0..3 {
+            st.pin = k * 1000;
+            c.store_finished(&mut st, k * 1000, VideoFrame::rgba8(8192, 6400, vec![0; 8192 * 6400 * 4]), false);
+        }
+        st.bytes
+    };
+    assert!(store(&c) > FRAME_CACHE_BASE, "the monitors keep what the budget allows");
+    assert!(filmcraft_media::cancel::with_exact(true, || store(&c)) <= FRAME_CACHE_BASE);
+}
+
+/// Layers playing together: once their frames fill the pool, each gives up its own farthest ones, so
+/// three 4K layers cannot take three clips' worth of memory.
+#[test]
+fn clips_in_use_share_the_pool_budget() {
+    let mut pool = Pool::new(usize::MAX, Duration::from_secs(3600), 40);
+    pool.share_floor = 12;
+    let pool = Arc::new(pool);
+    let (a, b) = (samples(300, 250, 0, false), samples(300, 250, 0, false));
+    let (ca, cb) = (GopCache::in_pool(None, pool.clone()), GopCache::in_pool(None, pool.clone()));
+    for i in 0..40 {
+        assert_eq!(index_of(&ca.frame(&a, i * 1000).expect("frame")), i as usize);
+        assert_eq!(index_of(&cb.frame(&b, i * 1000).expect("frame")), i as usize);
+        assert!(pool.bytes.load(Ordering::Relaxed) <= 40, "frame {i}: {} bytes held", pool.bytes.load(Ordering::Relaxed));
+    }
+    let held = |c: &GopCache| c.shared.state.lock().unwrap().bytes;
+    assert!(held(&ca) >= 12 && held(&cb) >= 12, "{} and {} bytes: neither clip starves the other", held(&ca), held(&cb));
+}
+
 #[test]
 fn caches_in_use_keep_their_frames_whatever_the_shared_budget() {
     let pool = Arc::new(Pool::new(usize::MAX, Duration::from_secs(3600), 40));
@@ -869,7 +921,7 @@ fn large_frames_cannot_enlarge_the_gop_cache_ceiling() {
     assert_eq!(c.cache_budget(FRAME_CACHE_CEILING), FRAME_CACHE_CEILING);
     c.budget = 0;
     assert_eq!(c.cache_budget(4), MIN_FRAMES * 4, "small frames retain the playback reserve");
-    assert_eq!(c.cache_budget(FRAME_CACHE_CEILING), FRAME_CACHE_CEILING, "large frames are capped instead of reserving 64 copies");
+    assert_eq!(c.cache_budget(FRAME_CACHE_CEILING), FRAME_CACHE_BASE, "large frames are capped instead of reserving 64 copies");
 }
 
 #[test]
@@ -1297,15 +1349,17 @@ fn release_idle_empties_idle_caches_and_leaves_one_in_use_alone() {
 fn frame_budget_clamping_logic() {
     let (pool, per_cache) = clamp_frame_budgets(FRAME_BUDGET);
     assert_eq!(pool, 1 << 30);
-    assert_eq!(per_cache, 384 << 20); // exactly 3/8 of 1 GiB, matching FRAME_CACHE_CEILING
+    assert_eq!(per_cache, 512 << 20, "one clip may use half of the pool");
+    assert_eq!(clamp_frame_budgets((3u64 << 30).min(usize::MAX as u64) as usize).1, 3 << 29, "1.5 GiB of a 16 GB computer's 3 GiB");
 
     let (small_pool, small_cache) = clamp_frame_budgets(100);
     assert_eq!(small_pool, 256 << 20);
-    assert_eq!(small_cache, (256 << 20) * 3 / 8);
+    assert_eq!(small_cache, 128 << 20);
 
     let (large_pool, large_cache) = clamp_frame_budgets(usize::MAX);
     assert_eq!(large_pool, (4u64 << 30).min(usize::MAX as u64) as usize);
-    assert_eq!(large_cache, 384 << 20); // capped at FRAME_CACHE_CEILING (384 MiB)
+    assert_eq!(large_cache, large_pool / 2);
+    assert!(large_cache <= FRAME_CACHE_CEILING);
 
     // active_frame_budget returns a valid non-zero budget without modifying global state
     assert!(active_frame_budget() >= 256 << 20);
@@ -1348,15 +1402,16 @@ fn eviction_reaches_interior_frames_when_both_ends_are_protected() {
 }
 
 #[test]
-fn two_frames_over_the_ceiling_keep_only_the_requested_one() {
-    // two ~200 MiB RGBA frames (zeroed, never touched) are over the 384 MiB ceiling together
-    let c = GopCache::new(None);
+fn two_frames_over_the_budget_keep_only_the_requested_one() {
+    // two ~200 MiB RGBA frames (zeroed, never touched) are over a 384 MiB budget together
+    let mut c = GopCache::new(None);
+    c.budget = FRAME_CACHE_BASE;
     let mut st = c.shared.state.lock().unwrap();
     st.pin = 0;
     let big = || VideoFrame::rgba8(8192, 6400, vec![0; 8192 * 6400 * 4]);
     c.store_finished(&mut st, 0, big(), false);
     let second = c.store_finished(&mut st, 1000, big(), false);
-    assert!(st.bytes <= FRAME_CACHE_CEILING, "{} bytes cached over the ceiling", st.bytes);
+    assert!(st.bytes <= FRAME_CACHE_BASE, "{} bytes cached over the budget", st.bytes);
     assert!(st.frames.contains_key(&0), "the requested frame is kept");
     // the frame a decode produced is handed back even though the cache had to drop it (another request owns the pin)
     assert!(!st.frames.contains_key(&1000));
@@ -1471,33 +1526,25 @@ fn random_access_search_is_bounded_when_every_claimed_keyframe_is_not_one() {
     assert!(matches!(r, Err(CodecError::Cancelled)));
 }
 
-/// A decoder whose GPU frame cannot be downloaded and whose GPU or CPU decode omits sample 2.
-fn recovery_samples(omit_on_gpu: bool) -> impl VideoSamples {
-    // A device picture whose download fails, as after the GPU went away.
-    #[derive(Debug)]
-    struct Lost;
-    impl filmcraft_frame::Nv12Surface for Lost {
-        fn textures(&self) -> &dyn std::any::Any {
-            &()
-        }
-        fn download(&self) -> Result<[Arc<Vec<u8>>; 3], String> {
-            Err("device lost".into())
-        }
-    }
+/// `samples` through a decoder that leaves its pictures on the GPU, as `surface` of each pts, when it
+/// may. `omit`: the decode (on the GPU or not) that leaves out sample 2.
+fn on_gpu(samples: Samples, omit: Option<bool>, surface: fn(i64) -> Arc<dyn filmcraft_frame::Nv12Surface>) -> impl VideoSamples {
+    type Surface = fn(i64) -> Arc<dyn filmcraft_frame::Nv12Surface>;
     struct Resident {
         decoder: Box<dyn VideoDecoder>,
-        omit_on_gpu: bool,
+        omit: Option<bool>,
+        surface: Surface,
     }
     impl VideoDecoder for Resident {
         fn decode(&mut self, sample: &[u8], pts: i64) -> crate::Result<Vec<DecodedFrame>> {
             let resident = filmcraft_frame::wants_resident_nv12();
             let mut out = self.decoder.decode(sample, pts)?;
-            if resident == self.omit_on_gpu {
+            if self.omit == Some(resident) {
                 out.retain(|d| d.pts != 2000);
             }
             if resident {
                 for picture in &mut out {
-                    picture.frame.data = filmcraft_frame::PixelData::Nv12(Arc::new(Lost));
+                    picture.frame.data = filmcraft_frame::PixelData::Nv12((self.surface)(picture.pts));
                 }
             }
             Ok(out)
@@ -1512,7 +1559,7 @@ fn recovery_samples(omit_on_gpu: bool) -> impl VideoSamples {
             "resident"
         }
     }
-    struct Gpu(Samples, bool);
+    struct Gpu(Samples, Option<bool>, Surface);
     impl VideoSamples for Gpu {
         fn count(&self) -> usize {
             self.0.count()
@@ -1530,10 +1577,55 @@ fn recovery_samples(omit_on_gpu: bool) -> impl VideoSamples {
             self.0.read(i)
         }
         fn make_decoder(&self) -> crate::Result<Box<dyn VideoDecoder>> {
-            Ok(Box::new(Resident { decoder: self.0.make_decoder()?, omit_on_gpu: self.1 }))
+            Ok(Box::new(Resident { decoder: self.0.make_decoder()?, omit: self.1, surface: self.2 }))
         }
     }
-    Gpu(samples(4, 4, 0, false), omit_on_gpu)
+    Gpu(samples, omit, surface)
+}
+
+/// A decoder whose GPU frame cannot be downloaded and whose GPU or CPU decode omits sample 2.
+fn recovery_samples(omit_on_gpu: bool) -> impl VideoSamples {
+    // A device picture whose download fails, as after the GPU went away.
+    #[derive(Debug)]
+    struct Lost;
+    impl filmcraft_frame::Nv12Surface for Lost {
+        fn textures(&self) -> &dyn std::any::Any {
+            &()
+        }
+        fn download(&self) -> Result<[Arc<Vec<u8>>; 3], String> {
+            Err("device lost".into())
+        }
+    }
+    on_gpu(samples(4, 4, 0, false), Some(omit_on_gpu), |_| Arc::new(Lost))
+}
+
+/// A thumbnail 40 pictures into a GOP: one picture is copied out of the decoder's memory, not the 40
+/// before it, and the copy takes its place in the cache.
+#[test]
+fn a_request_for_pixels_copies_only_the_picture_it_takes() {
+    use filmcraft_frame::PixelData;
+    static COPIES: AtomicUsize = AtomicUsize::new(0);
+    #[derive(Debug)]
+    struct Decoded(u8);
+    impl filmcraft_frame::Nv12Surface for Decoded {
+        fn textures(&self) -> &dyn std::any::Any {
+            &()
+        }
+        fn download(&self) -> Result<[Arc<Vec<u8>>; 3], String> {
+            COPIES.fetch_add(1, Ordering::Relaxed);
+            Ok([(); 3].map(|()| Arc::new(vec![self.0])))
+        }
+    }
+    let s = on_gpu(samples(60, 60, 0, false), None, |pts| Arc::new(Decoded((pts / 1000) as u8)));
+    let c = GopCache::new(None);
+    for _ in 0..2 {
+        let taken = c.frame(&s, 40_000).expect("frame 40");
+        assert!(matches!(&taken.data, PixelData::Yuv8 { planes, .. } if planes[0][0] == 40), "{:?}", taken.data);
+        assert_eq!(COPIES.load(Ordering::Relaxed), 1);
+        let st = c.shared.state.lock().unwrap();
+        assert!(Arc::ptr_eq(&st.frames[&40_000], &taken), "the copy is the cached frame");
+        assert!(matches!(st.frames[&39_000].data, PixelData::Nv12(_)), "its neighbour stays on the GPU");
+    }
 }
 
 #[test]

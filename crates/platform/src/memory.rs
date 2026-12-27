@@ -1,9 +1,6 @@
 //! Host system memory detection.
 
-/// Query the host machine's total physical memory in bytes, if available.
-///
-/// Linux reads `/proc/meminfo` with zero `unsafe`; Windows, macOS, and other targets return `None`
-/// and retain the 1.0 GiB base default to keep non-media OS FFI out of `crates/platform` (ADR 0001).
+/// The computer's total physical memory in bytes, if the system says.
 #[cfg(target_os = "linux")]
 pub fn total_physical_memory() -> Option<u64> {
     let content = std::fs::read_to_string("/proc/meminfo").ok()?;
@@ -16,7 +13,29 @@ pub fn total_physical_memory() -> Option<u64> {
     None
 }
 
-#[cfg(not(target_os = "linux"))]
+/// The computer's total physical memory in bytes, if the system says.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub fn total_physical_memory() -> Option<u64> {
+    let mut bytes = 0u64;
+    let mut size = std::mem::size_of::<u64>();
+    // SAFETY: `hw.memsize` is a 64-bit value, `size` states the room in `bytes`, and nothing is set.
+    let status = unsafe { libc::sysctlbyname(c"hw.memsize".as_ptr(), std::ptr::from_mut(&mut bytes).cast(), &mut size, std::ptr::null_mut(), 0) };
+    (status == 0 && bytes > 0).then_some(bytes)
+}
+
+/// The computer's total physical memory in bytes, if the system says.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+pub fn total_physical_memory() -> Option<u64> {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut status = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: `status` is a live MEMORYSTATUSEX that states its own size.
+    unsafe { GlobalMemoryStatusEx(&mut status) }.ok()?;
+    Some(status.ullTotalPhys)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 pub fn total_physical_memory() -> Option<u64> {
     None
 }
@@ -38,28 +57,19 @@ pub fn available_physical_memory() -> Option<u64> {
     None
 }
 
-/// Compute a recommended GOP frame cache budget (in bytes) scaled to total physical RAM.
-///
-/// Default base budget is 1 GiB (`filmcraft_codecs::FRAME_BUDGET`).
-/// On Linux hosts with >= 32 GiB RAM (threshold at 30.0 GiB to accommodate hardware/OS-reserved RAM), scaled to 2.5 GiB.
-/// On Linux hosts with >= 16 GiB RAM (threshold at 14.0 GiB), scaled to 1.5 GiB.
-/// On 32-bit/WASM targets, systems with < 16 GiB, or targets where [`total_physical_memory`] returns `None` (Windows, macOS), kept at 1.0 GiB.
+/// Bytes of decoded frames to keep on a computer with `total_bytes` of memory, so that going back
+/// over a clip does not decode it again: 3 GiB with 16 GB (from 14 GiB, as systems reserve some),
+/// 1.5 GiB with 8 GB, else 1 GiB. A 4K 10-bit frame takes 25 MB.
 pub fn default_frame_budget_for_ram(total_bytes: u64) -> usize {
     if usize::BITS <= 32 {
         return filmcraft_codecs::FRAME_BUDGET;
     }
-    let gib = total_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
-    let budget_bytes: u64 = if gib >= 30.0 {
-        // 2.5 GiB on 32+ GiB systems
-        5 * (512 * 1024 * 1024)
-    } else if gib >= 14.0 {
-        // 1.5 GiB on 16+ GiB systems
-        3 * (512 * 1024 * 1024)
-    } else {
-        // 1.0 GiB base default
-        1024 * 1024 * 1024
+    let budget: u64 = match total_bytes >> 30 {
+        14.. => 3 << 30,
+        7.. => 3 << 29,
+        _ => 1 << 30,
     };
-    budget_bytes.min(usize::MAX as u64) as usize
+    budget.min(usize::MAX as u64) as usize
 }
 
 #[cfg(test)]
@@ -67,32 +77,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ram_scaled_budget_calculations() {
+    fn the_frame_budget_follows_the_computers_memory() {
         if usize::BITS <= 32 {
-            assert_eq!(default_frame_budget_for_ram(32 * 1024 * 1024 * 1024), filmcraft_codecs::FRAME_BUDGET);
+            assert_eq!(default_frame_budget_for_ram(32 << 30), filmcraft_codecs::FRAME_BUDGET);
             return;
         }
-        // < 14 GiB -> 1 GiB
-        assert_eq!(default_frame_budget_for_ram(8 * 1024 * 1024 * 1024), 1 << 30);
-        // Threshold edge at 14.0 GiB:
-        // 13.9 GiB -> 1.0 GiB
-        let gib_13_9 = (13.9 * 1024.0 * 1024.0 * 1024.0) as u64;
-        assert_eq!(default_frame_budget_for_ram(gib_13_9), 1 << 30);
-        // 14.0 GiB -> 1.5 GiB
-        let gib_14_0 = (14.0 * 1024.0 * 1024.0 * 1024.0) as u64;
-        assert_eq!(default_frame_budget_for_ram(gib_14_0), 3 << 29);
-        // 16 GiB -> 1.5 GiB
-        assert_eq!(default_frame_budget_for_ram(16 * 1024 * 1024 * 1024), 3 << 29);
-        // Threshold edge at 30.0 GiB:
-        // 29.9 GiB -> 1.5 GiB
-        let gib_29_9 = (29.9 * 1024.0 * 1024.0 * 1024.0) as u64;
-        assert_eq!(default_frame_budget_for_ram(gib_29_9), 3 << 29);
-        // 30.0 GiB -> 2.5 GiB
-        let gib_30_0 = (30.0 * 1024.0 * 1024.0 * 1024.0) as u64;
-        assert_eq!(default_frame_budget_for_ram(gib_30_0), (5u64 << 29).min(usize::MAX as u64) as usize);
-        // 32 GiB -> 2.5 GiB
-        assert_eq!(default_frame_budget_for_ram(32 * 1024 * 1024 * 1024), (5u64 << 29).min(usize::MAX as u64) as usize);
-        // 64 GiB -> 2.5 GiB (maintainer conservative ceiling)
-        assert_eq!(default_frame_budget_for_ram(64 * 1024 * 1024 * 1024), (5u64 << 29).min(usize::MAX as u64) as usize);
+        let mib = |total_mib: u64| default_frame_budget_for_ram(total_mib << 20) >> 20;
+        assert_eq!([mib(4 << 10), mib((7 << 10) - 1)], [1024, 1024], "below 8 GB");
+        assert_eq!([mib(7 << 10), mib(8 << 10), mib((14 << 10) - 1)], [1536, 1536, 1536], "8 GB, and what a system reports of it");
+        assert_eq!([mib(14 << 10), mib(16 << 10), mib(64 << 10)], [3072, 3072, 3072], "16 GB and more");
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn the_system_reports_its_memory() {
+        let total = total_physical_memory().expect("the total memory");
+        assert!((1 << 30..1 << 44).contains(&total), "{total} bytes");
     }
 }

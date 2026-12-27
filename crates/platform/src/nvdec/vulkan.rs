@@ -177,6 +177,8 @@ struct Cuda {
     destroy_semaphore: Destroy,
     free: Free,
     uuid: [u8; 16],
+    /// The card's own memory in bytes.
+    memory: usize,
     _library: libloading::Library,
 }
 
@@ -184,6 +186,7 @@ impl Cuda {
     fn current() -> Result<Self> {
         type CurrentDevice = unsafe extern "C" fn(*mut i32) -> i32;
         type GetUuid = unsafe extern "C" fn(*mut [u8; 16], i32) -> i32;
+        type TotalMemory = unsafe extern "C" fn(*mut usize, i32) -> i32;
         // SAFETY: the NVDEC operation pushed a context on this thread. All symbols
         // use the public CUDA Driver API signatures and the library is retained.
         unsafe {
@@ -194,6 +197,9 @@ impl Cuda {
             let mut uuid = [0; 16];
             status(current(&mut ordinal), "cuCtxGetDevice")?;
             status(uuid_symbol(&mut uuid, ordinal), "cuDeviceGetUuid_v2")?;
+            let total = library.get::<TotalMemory>(b"cuDeviceTotalMem_v2\0").map_err(message)?;
+            let mut memory = 0;
+            status(total(&mut memory, ordinal), "cuDeviceTotalMem_v2")?;
             Ok(Self {
                 import_memory: *library.get(b"cuImportExternalMemory\0").map_err(message)?,
                 map_memory: *library.get(b"cuExternalMemoryGetMappedBuffer\0").map_err(message)?,
@@ -208,6 +214,7 @@ impl Cuda {
                 destroy_semaphore: *library.get(b"cuDestroyExternalSemaphore\0").map_err(message)?,
                 free: *library.get(b"cuMemFree_v2\0").map_err(message)?,
                 uuid,
+                memory,
                 _library: library,
             })
         }
@@ -554,6 +561,10 @@ pub fn install(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Arc<AtomicB
         return None;
     }
     let cuda = Arc::new(open_cuda().ok()?);
+    // Decoded frames now live in the card's own memory, which the window and exports need too.
+    let budget = filmcraft_codecs::active_frame_budget().min(cuda.memory / 4);
+    log::info!("decoded pictures stay on the NVIDIA card ({} MB, up to {} MB of frames)", cuda.memory >> 20, budget >> 20);
+    filmcraft_codecs::set_frame_budget(budget);
     let bridge = BRIDGE.get_or_init(|| Bridge { device: device.clone(), queue: queue.clone(), cuda, enabled: Arc::new(AtomicBool::new(true)) });
     (bridge.device == *device).then(|| bridge.enabled.clone())
 }
