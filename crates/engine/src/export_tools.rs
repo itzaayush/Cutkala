@@ -20,13 +20,13 @@
 //!
 //! Commands: `export.presets.{list,get,save,delete,favorite,import,export}`, `export.formats`,
 //! `export.resolve`, `export.queue.{add,addBin,list,start,stop,cancel,retry,remove,move,clear}`,
-//! `export.quick`; `file.exportMedia` uses the same settings builder.
+//! `export.quick`, `export.checkInstagram`; `file.exportMedia` uses the same settings builder.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use filmcraft_export::presets::{DEFAULT_PRESET, preset_key};
+use filmcraft_export::presets::{DEFAULT_PRESET, current_name, preset_key};
 use filmcraft_export::{BitrateMode, ExportPreset, ExportSettings, Format, GpuRendering, HardwareEncoding};
 use filmcraft_project::{ItemId, Project};
 use filmcraft_time::{FrameRate, Tick, TimeRange};
@@ -73,7 +73,7 @@ impl ExportPresetLibrary {
             match parse_file(&bytes) {
                 Ok(f) => {
                     self.user = f.presets;
-                    self.favorites = f.favorites;
+                    self.favorites = f.favorites.iter().map(|n| current_name(n).to_string()).collect();
                 }
                 Err(e) => log::warn!("{}: {e}", path.display()),
             }
@@ -642,6 +642,10 @@ pub fn spawn_export(
     if let Some(dir) = Path::new(&settings.path).parent().filter(|d| !d.as_os_str().is_empty() && !s.services.export_in_memory()) {
         let _ = std::fs::create_dir_all(dir);
     }
+    filmcraft_export::instagram::prepare(&project, seq, &mut settings).map_err(|e| EngineError::Other(e.to_string()))?;
+    if !s.services.export_in_memory() {
+        crate::instagram::check_free_space(&project, seq, &settings)?;
+    }
     let sidecar = write_sidecar(s, &project, seq, &settings)?;
     let exclusive = settings.exclusive_output;
     let started = start_export(s, project, seq, settings, label, kind, wait);
@@ -680,8 +684,14 @@ fn start_export(s: &mut Session, project: Arc<Project>, seq: ItemId, settings: E
         return Ok(id);
     }
     let run = move || {
-        let r = filmcraft_export::on_own_threads(settings.max_threads, || filmcraft_export::export(&project, seq, &settings, &provider, &prog))
+        let mut r = filmcraft_export::on_own_threads(settings.max_threads, || filmcraft_export::export(&project, seq, &settings, &provider, &prog))
             .map_err(|e| e.to_string());
+        if let (Ok(report), Some(kind), None) = (&mut r, settings.instagram_kind(), &settings.sink) {
+            match filmcraft_export::instagram::check_file(Path::new(&settings.path), kind) {
+                Ok(check) => report.instagram = Some(check),
+                Err(e) => report.warnings.push(format!("the finished file could not be checked: {e}")),
+            }
+        }
         *offline.lock().unwrap_or_else(|x| x.into_inner()) = provider.offline_used();
         if let Err(e) = &r {
             *prog.error.lock().unwrap_or_else(|x| x.into_inner()) = Some(e.clone());
@@ -793,6 +803,35 @@ fn output_json(out: &mut Value, path: &str, files: Option<(String, String)>) {
     }
 }
 
+/// Export the parts of a Story that was split: numbered files, one after another in the export queue.
+fn export_parts(
+    s: &mut Session,
+    p: &Value,
+    project: Arc<Project>,
+    seq: ItemId,
+    settings: &ExportSettings,
+    preset: Option<&ExportPreset>,
+    parts: &[Option<TimeRange>],
+) -> Value {
+    let items = numbered_parts(seq, settings, parts);
+    let files: Vec<String> = items.iter().map(|i| i.settings.path.clone()).collect();
+    let mut start = p.clone();
+    if !start.is_object() {
+        start = json!({});
+    }
+    start["start"] = json!(true);
+    let added = enqueue(s, &start, project, preset, items);
+    json!({"added": added, "path": files.first(), "parts": files, "poll": "export.queue.list", "cancel": "export.queue.cancel", "items": queue_list_json(s)})
+}
+
+fn numbered_parts(seq: ItemId, settings: &ExportSettings, parts: &[Option<TimeRange>]) -> Vec<PendingExport> {
+    let part = |(i, range): (usize, &Option<TimeRange>)| {
+        let path = if parts.len() > 1 { crate::instagram::numbered(&settings.path, i + 1) } else { settings.path.clone() };
+        PendingExport { sequence: seq, settings: ExportSettings { range: *range, path, ..settings.clone() }, source_item: None }
+    };
+    parts.iter().enumerate().map(part).collect()
+}
+
 /// `file.exportMedia`: export the active (or `sequence`) sequence now.
 pub fn export_media(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.exportMedia";
@@ -805,6 +844,12 @@ pub fn export_media(s: &mut Session, p: &Value) -> Result<Value> {
     let (range, warnings) = range_with_warnings(s, &project, seq, p.get("range"), p, cmd)?;
     settings.range = range;
     settings.path = output_path(s, p, seq, &settings, None);
+    let parts = crate::instagram::parts(&project, seq, &settings, p, cmd)?;
+    if let [only] = parts.as_slice() {
+        settings.range = *only;
+    } else {
+        return Ok(export_parts(s, p, project, seq, &settings, preset.as_ref(), &parts));
+    }
     let wait = bool_p(p, "wait").unwrap_or(false);
     let path = settings.path.clone();
     let files = sequence_files(&project, seq, &settings);
@@ -1208,7 +1253,8 @@ fn queue_add(s: &mut Session, p: &Value) -> Result<Value> {
             let suffix = if many && (ranges.len() > 1 || str_p(p, "path").is_some_and(|x| !is_folder(&expand_home(x)))) { Some(n) } else { None };
             st.path = output_path(s, p, seq, &st, suffix);
             n += 1;
-            items.push(PendingExport { sequence: seq, settings: st, source_item: None });
+            let parts = crate::instagram::parts(&project, seq, &st, p, cmd)?;
+            items.extend(numbered_parts(seq, &st, &parts));
         }
     }
     bin::check_output_reservations(s, &project, &items)?;
@@ -1413,6 +1459,13 @@ fn quick(s: &mut Session, p: &Value) -> Result<Value> {
     let (range, warnings) = range_with_warnings(s, &project, seq, q.get("range"), &q, cmd)?;
     settings.range = range;
     settings.path = output_path(s, &q, seq, &settings, None);
+    let parts = crate::instagram::parts(&project, seq, &settings, &q, cmd)?;
+    if let [only] = parts.as_slice() {
+        settings.range = *only;
+    } else {
+        s.export_queue.quick_preset = Some(preset.as_ref().map_or(name, |x| x.name.clone()));
+        return Ok(export_parts(s, &q, project, seq, &settings, preset.as_ref(), &parts));
+    }
     let wait = bool_p(p, "wait").unwrap_or(false);
     let path = settings.path.clone();
     let files = sequence_files(&project, seq, &settings);
@@ -1437,6 +1490,12 @@ fn resolve(s: &mut Session, p: &Value) -> Result<Value> {
     let (w, h, rate, sr) = (q.settings.width, q.settings.height, q.settings.frame_rate, q.settings.sample_rate);
     let r = settings.resolve(w, h, rate, sr);
     let (f0, f1) = filmcraft_export::frame_span(r.rate, range);
+    let instagram = settings.instagram_kind().map(|kind| {
+        filmcraft_export::instagram::fit_bitrate(&mut settings, w, h, rate, range.duration.seconds());
+        json!({"kind": kind, "problem": filmcraft_export::instagram::problem(kind, r.rate, range).map(|p| p.to_string()),
+               "lowFrameRate": filmcraft_export::instagram::is_low_frame_rate(r.rate)})
+    });
+    let r = settings.resolve(w, h, rate, sr);
     let summary = settings.summary(w, h, rate, sr, range.duration);
     Ok(json!({
         "preset": preset.map(|x| x.name),
@@ -1447,6 +1506,7 @@ fn resolve(s: &mut Session, p: &Value) -> Result<Value> {
         "output": {"width": r.width, "height": r.height, "fps": r.rate.label(), "sampleRate": r.sample_rate, "channels": r.channels,
                    "targetKbps": r.target_kbps, "maxKbps": r.max_kbps, "keyframeDistance": r.keyint},
         "summary": summary,
+        "instagram": instagram,
         "source": format!("Sequence, {}x{}, {} fps, {} Hz", w, h, rate.label(), sr),
     }))
 }
@@ -1662,7 +1722,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         spec(
             "export.queue.add",
             "Send to Export Queue",
-            r#"{…settings params,"path":str|dir?,"sequences":[id]?,"ranges":[range]?,"start":bool?,"wait":bool?}"#,
+            r#"{…settings params,"path":str|dir?,"sequences":[id]?,"ranges":[range]?,"overLength":"trim|split"?,"start":bool?,"wait":bool?}"#,
             has_seq,
             queue_add,
             true,
@@ -1683,7 +1743,8 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         spec("export.queue.remove", "Remove Queued Export", r#"{"id":id}"#, always, queue_remove, true),
         spec("export.queue.move", "Reorder Queued Export", r#"{"id":id,"to":index?,"by":int?}"#, always, queue_move, true),
         spec("export.queue.clear", "Clear Finished Exports", r#"{"all":bool=false}"#, always, queue_clear, true),
-        spec("export.quick", "Quick Export", r#"{"preset":str?,"path":str?,"wait":bool?, …settings params}"#, has_seq, quick, true),
+        spec("export.quick", "Quick Export", r#"{"preset":str?,"path":str?,"overLength":"trim|split"?,"wait":bool?, …settings params}"#, has_seq, quick, true),
+        spec("export.checkInstagram", "Check a File for Instagram", r#"{"path":str,"kind":"reel|story"="reel"}"#, always, crate::instagram::check, false),
     ]
 }
 
