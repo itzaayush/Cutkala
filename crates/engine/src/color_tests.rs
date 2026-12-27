@@ -82,8 +82,8 @@ fn import_lut_set_input_and_look_then_undo() {
     let js = serde_json::to_string(&*s.project).unwrap();
     let back: filmcraft_project::Project = serde_json::from_str(&js).unwrap();
     assert_eq!(back.luts, s.project.luts);
-    // undo the look, the section toggles and the input LUT
-    for _ in 0..4 {
+    // undo the look and the section toggles, one step each
+    for _ in 0..3 {
         s.execute("edit.undo", json!({})).unwrap();
     }
     assert_eq!(lumetri_text(&s, clip, "look_lut"), "");

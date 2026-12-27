@@ -87,11 +87,11 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
 
 /// A LUT read from a file, ready to join a project's library.
 pub(crate) struct LutFile {
-    name: String,
+    pub(crate) name: String,
     path: String,
-    format: LutFormat,
-    text: String,
-    lut: Lut,
+    pub(crate) format: LutFormat,
+    pub(crate) text: String,
+    pub(crate) lut: Lut,
 }
 
 /// Whether `path` is a Lightroom preset or profile.
@@ -101,6 +101,10 @@ fn is_xmp(path: &str) -> bool {
 
 fn read_text(path: &str) -> Result<String> {
     let text = std::fs::read_to_string(path).map_err(|e| bad("lut.import", format!("{path}: {e}")))?;
+    checked_size(path, text)
+}
+
+fn checked_size(path: &str, text: String) -> Result<String> {
     if text.len() > filmcraft_project::MAX_LUT_TEXT_BYTES {
         return Err(bad("lut.import", format!("{path}: LUT source exceeds the {} byte limit", filmcraft_project::MAX_LUT_TEXT_BYTES)));
     }
@@ -108,7 +112,11 @@ fn read_text(path: &str) -> Result<String> {
 }
 
 fn read_xmp(path: &str) -> Result<XmpLook> {
-    let mut look = xmp_look::parse(&read_text(path)?).map_err(|e| bad("lut.import", format!("{path}: {e}")))?;
+    parse_xmp(path, &read_text(path)?)
+}
+
+fn parse_xmp(path: &str, text: &str) -> Result<XmpLook> {
+    let mut look = xmp_look::parse(text).map_err(|e| bad("lut.import", format!("{path}: {e}")))?;
     look.name.get_or_insert_with(|| stem(path));
     Ok(look)
 }
@@ -119,13 +127,18 @@ fn stem(path: &str) -> String {
 
 /// Read the LUT at `path`. A Lightroom profile's colour table is read as a `.cube`.
 pub(crate) fn read_lut(path: &str, name: Option<&str>) -> Result<LutFile> {
+    parse_lut(path, read_text(path)?, name)
+}
+
+/// [`read_lut`] of a file's `text`: `path` names it and tells its format.
+pub(crate) fn parse_lut(path: &str, text: String, name: Option<&str>) -> Result<LutFile> {
+    let text = checked_size(path, text)?;
     if is_xmp(path) {
-        let look = read_xmp(path)?;
+        let look = parse_xmp(path, &text)?;
         let sliders = "a preset of slider settings, without a colour table: choose it under Color Grading ▸ Creative ▸ Look";
         let lut = look.lut.ok_or_else(|| bad("lut.import", format!("{path}: {sliders}")))?;
         return Ok(LutFile::from_table(path, name.map(str::to_string).or(look.name), lut));
     }
-    let text = read_text(path)?;
     let format = LutFormat::from_path(path).ok_or_else(|| bad("lut.import", "expected a .cube, .3dl or .xmp file"))?;
     let lut = Lut::parse(&text, Some(format)).map_err(|e| bad("lut.import", format!("{path}: {e}")))?;
     Ok(LutFile { name: name.map_or_else(|| stem(path), str::to_string), path: path.to_string(), format, text, lut })
@@ -291,18 +304,23 @@ pub(crate) fn set_lumetri_param(s: &mut Session, clip: ClipId, idx: usize, param
 
 fn set_lut(s: &mut Session, p: &Value, param: &str) -> Result<Value> {
     let (cmd, label) = if param == "input_lut" { ("lumetri.setInputLut", "Input LUT") } else { ("lumetri.setLook", "Creative Look") };
-    let r = match (str_p(p, "path"), str_p(p, "lut")) {
-        (Some(path), _) if is_xmp(path) => return apply_xmp(s, p, path, (cmd, param, label)),
-        (Some(path), _) => import_lut(s, read_lut(path, None)?)?.0,
-        (None, Some(r)) => r.to_string(),
-        (None, None) => String::new(),
-    };
-    if !r.is_empty() && filmcraft_render::luts::resolve(Some(&s.project), &r).is_none() {
-        return Err(bad(cmd, format!("unknown LUT `{r}`")));
+    let path = str_p(p, "path");
+    if let Some(path) = path.filter(|path| is_xmp(path)) {
+        return apply_xmp(s, p, path, (cmd, param, label));
     }
-    let (clip, idx) = lumetri_clip(s, p, cmd)?;
-    set_lumetri_param(s, clip, idx, param, ParamValue::Text(r.clone()), label)?;
-    Ok(json!({"clip": clip.0, "lut": r, "name": filmcraft_render::luts::label(Some(&s.project), &r)}))
+    let file = path.map(|path| read_lut(path, None)).transpose()?;
+    s.edit_group(label, |s| {
+        let (clip, idx) = lumetri_clip(s, p, cmd)?;
+        let r = match file {
+            Some(file) => import_lut(s, file)?.0,
+            None => str_p(p, "lut").unwrap_or_default().to_string(),
+        };
+        if !r.is_empty() && filmcraft_render::luts::resolve(Some(&s.project), &r).is_none() {
+            return Err(bad(cmd, format!("unknown LUT `{r}`")));
+        }
+        set_lumetri_param(s, clip, idx, param, ParamValue::Text(r.clone()), label)?;
+        Ok(json!({"clip": clip.0, "lut": r, "name": filmcraft_render::luts::label(Some(&s.project), &r)}))
+    })
 }
 
 /// A Lightroom preset or profile on a clip, in one undo step: its colour table goes where a LUT
