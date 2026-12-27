@@ -47,6 +47,8 @@ pub enum Align {
 pub struct TextStyle {
     pub family: String,
     pub style: String,
+    /// Weight, 1 to 1000 (0 = as `style` says). Variable fonts take any, others their nearest.
+    pub weight: f32,
     /// Font size in pixels.
     pub size: f32,
     /// Tracking in 1/1000 em (added after every cluster).
@@ -69,6 +71,7 @@ impl Default for TextStyle {
         Self {
             family: fonts::DEFAULT_FAMILY.into(),
             style: "Regular".into(),
+            weight: 0.0,
             size: 100.0,
             tracking: 0.0,
             kerning: true,
@@ -109,6 +112,7 @@ impl Hash for TextStyle {
     fn hash<H: Hasher>(&self, h: &mut H) {
         self.family.hash(h);
         self.style.hash(h);
+        hf(h, self.weight);
         hf(h, self.size);
         hf(h, self.tracking);
         hf(h, self.baseline_shift);
@@ -170,7 +174,7 @@ impl<'a> Styles<'a> {
     fn new(text: &str, base: &'a TextStyle, runs: &'a [StyleRun]) -> Self {
         let mut list = vec![base];
         list.extend(runs.iter().map(|r| &r.style));
-        let prim = list.iter().map(|s| fonts::resolve(&s.family, &s.style)).collect();
+        let prim = list.iter().map(|s| fonts::resolve_at(&s.family, &s.style, s.weight, s.size)).collect();
         let per_byte = (!runs.is_empty()).then(|| {
             // The last run covering a byte wins. Walking the runs backwards and painting each byte
             // once (`next` jumps over painted bytes) keeps overlapping runs from rewriting bytes.
@@ -355,7 +359,7 @@ fn uses_vertical_form(c: char) -> bool {
 fn shape_item(text: &str, chars: &[(usize, char, char)], rtl: bool, face: FaceId, size: f32, style: &TextStyle, vertical: bool) -> Vec<ShapedGlyph> {
     let f = fonts::face(face);
     let (Some(font), Some(data)) = (f.font(), f.shaper_data()) else { return Vec::new() };
-    let shaper = data.shaper(&font).build();
+    let shaper = data.shaper(&font).instance(f.shaper_instance()).build();
     let mut buf = UnicodeBuffer::new();
     for &(b, _, sc) in chars {
         buf.add(if sc == '\t' { ' ' } else { sc }, b as u32);
@@ -477,6 +481,7 @@ fn paragraph(text: &str, base: usize, sty: &Styles, para: &ParagraphStyle) -> Ve
 
 /// Resolve each character's style, shaped form, face and bidi direction.
 fn classify_chars(text: &str, base: usize, sty: &Styles, bidi: &BidiInfo) -> Vec<CharInfo> {
+    let mut last = None;
     text.char_indices()
         .map(|(b, c)| {
             let si = sty.at(base + b);
@@ -487,7 +492,13 @@ fn classify_chars(text: &str, base: usize, sty: &Styles, bidi: &BidiInfo) -> Vec
                 Caps::Small => (c, false),
             };
             let pf = sty.prim[si].face;
-            let face = if sc.is_whitespace() { pf } else { fonts::fallback_for(sc, pf) };
+            let face = match last {
+                // a joiner belongs to the letters it joins
+                Some(face) if matches!(sc, '\u{200c}' | '\u{200d}' | '\u{fe0e}' | '\u{fe0f}') => face,
+                _ if sc.is_whitespace() => pf,
+                _ => fonts::fallback_for(sc, pf),
+            };
+            last = Some(face);
             CharInfo { byte: b, ch: c, shaped: sc, face, rtl: bidi.levels[b].is_rtl(), small, style: si }
         })
         .collect()

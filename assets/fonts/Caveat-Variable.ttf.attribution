@@ -1,0 +1,8 @@
+asset:        Caveat-Variable.ttf
+title:        Caveat Variable (title typeface)
+author:       Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)
+source:       https://github.com/google/fonts/tree/main/ofl/caveat
+license:      OFL-1.1
+license-file: assets/fonts/licenses/Caveat-OFL.txt
+added:        2026-12-27 by Copilot (agent) for Ayush Sharma
+notes:        Unmodified font file (variable; renamed), embedded via include_bytes! in the text engine (crates/text/src/fonts/bundled.rs) for titles.
