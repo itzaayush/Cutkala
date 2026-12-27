@@ -698,8 +698,9 @@ pub fn item_layer_specs(item: &TrackItem, mt: Tick, canvas: (u32, u32)) -> Vec<(
     let mut specs = Vec::new();
     for (i, e) in item.effects.iter().enumerate() {
         if filmcraft_project::graphic::is_layer(e)
-            && let Some(s) = eval_layer(e, t, canvas)
+            && let Some(mut s) = eval_layer(e, t, canvas)
         {
+            s.motion = filmcraft_project::text_motion::TextMotion::of(e, t, u.seconds(), d.seconds());
             idx.push(i);
             specs.push(s);
         }

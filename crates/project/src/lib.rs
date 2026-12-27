@@ -64,6 +64,7 @@ mod item;
 mod label;
 mod sequence;
 pub mod sphere;
+pub mod text_motion;
 mod settings;
 mod source;
 mod track;
