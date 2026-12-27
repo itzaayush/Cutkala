@@ -94,6 +94,12 @@ impl FilmcraftApp {
         }
     }
 
+    /// What a new Reel or Story opens in: the Reels workspace, with Instagram's safe zone on the picture.
+    pub(crate) fn show_reels_workspace(&mut self) {
+        self.set_workspace("Reels");
+        self.ui.program.instagram_safe_zone = true;
+    }
+
     pub fn set_workspace(&mut self, name: &str) {
         let Some(id) = dock::workspace_id(&self.workspaces, name) else {
             self.ui.status = format!("unknown workspace `{name}`");

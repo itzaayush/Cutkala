@@ -406,6 +406,8 @@ pub struct MonitorView {
     /// length (start, end), set with the zoom bar under the ruler; None = all of it.
     pub time_zoom: Option<[f64; 2]>,
     pub safe_margins: bool,
+    /// The parts of a vertical picture that Instagram covers with its own buttons and text.
+    pub instagram_safe_zone: bool,
     /// Centering Grid: rule-of-thirds lines and a centre cross over the picture help place a
     /// subject in the middle (or on a third) of the frame.
     pub center_grid: bool,
@@ -440,6 +442,7 @@ impl Default for MonitorView {
             pan: [0.0, 0.0],
             time_zoom: None,
             safe_margins: false,
+            instagram_safe_zone: false,
             center_grid: false,
             center_grid_pattern: CenterGridPattern::Thirds,
             transparency_grid: false,

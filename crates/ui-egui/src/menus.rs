@@ -140,6 +140,7 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     // the monitors' wrench menus only, as in the reference app
     uic!("view.transparencyGrid", "Transparency Grid", [], None),
     uic!("view.safeMargins", "Safe Margins", ["View", "Guide Templates"], None),
+    uic!("view.instagramSafeZone", "Instagram Safe Zone", ["View", "Guide Templates"], None),
     uic!("view.guideTemplates.save", "Save Guides as Template…", ["View", "Guide Templates"], None),
     uic!("view.guideTemplates.manage", "Manage Guides…", ["View", "Guide Templates"], None),
     uic!("view.guideTemplates.apply", "Apply Guide Template", [], None),
@@ -157,6 +158,7 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     uic!("view.theme.medium", "Dark", ["View", "Appearance"], None),
     uic!("view.theme.light", "Light", ["View", "Appearance"], None),
     uic!("view.appearanceMode.next", "Next Appearance Mode", ["View", "Appearance"], None),
+    uic!("window.workspace.reels", "Reels", ["Window", "Workspaces"], None),
     uic!("window.workspace.editing", "Editing", ["Window", "Workspaces"], Some("Alt+Shift+1")),
     uic!("window.workspace.assembly", "Assembly", ["Window", "Workspaces"], Some("Alt+Shift+2")),
     uic!("window.workspace.color", "Color", ["Window", "Workspaces"], Some("Alt+Shift+3")),
@@ -671,8 +673,10 @@ fn in_background(id: &str, params: &mut Value) {
 /// (which makes the empty project a project), the recent and recovered projects, and the app's settings, appearance,
 /// shortcuts, queries and help. Every other command acts on a project.
 pub(crate) fn runs_without_project(id: &str) -> bool {
-    const FILE: [&str; 18] = [
+    const FILE: [&str; 20] = [
         "file.newProject",
+        "file.newReel",
+        "file.newStory",
         "file.newProjectFromTemplate",
         "file.templates",
         "file.open",
@@ -1422,6 +1426,9 @@ fn route_command(
         if let Some(path) = path {
             saved_status(app, id, &path);
         }
+    }
+    if r.is_ok() && matches!(id, "file.newReel" | "file.newStory") {
+        app.show_reels_workspace();
     }
     if r.is_ok() && id == "playhead.set" {
         // A playhead move while playback runs continues from the new position (the pump would

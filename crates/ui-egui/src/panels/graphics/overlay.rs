@@ -61,6 +61,16 @@ pub(crate) fn deselect_on_monitor(app: &mut FilmcraftApp) {
     }
 }
 
+/// Selects the front-most graphic layer under `at` (document units); false when there is none.
+pub(crate) fn select_layer_at(app: &mut FilmcraftApp, at: Pos2) -> bool {
+    let Some((doc, frame)) = program_doc(app) else { return false };
+    let Some((clip, layer)) = visible_layers(app, doc, frame).iter().find(|v| v.within(at, 0.0)).map(|v| (v.clip, v.layer)) else { return false };
+    if let Err(e) = app.session.execute("graphics.selectLayer", json!({"clip": clip.0, "layers": [layer]})) {
+        app.ui.status = e.to_string();
+    }
+    true
+}
+
 /// The graphics controls of the Program canvas, shown in its body after the picture: a display
 /// framework display part for every visible layer without a box, and while a graphics tool is active a transform box (and a
 /// rectangle's corner widget) on each selected layer of the selected graphic, or the red outline

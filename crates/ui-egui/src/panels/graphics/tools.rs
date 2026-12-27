@@ -131,12 +131,12 @@ enum Action {
     Run(String, Value),
     /// End the text edit.
     EndEdit,
-    /// Let go of the layers and the mask (`deselect_on_monitor`).
-    Deselect,
     /// Edit a text layer's text with a selection, in characters.
     Edit { clip: u64, layer: usize, anchor: usize, caret: usize },
     /// Select the clip whose picture is under the point, and its Motion.
     SelectClipAt(Point),
+    /// A click on the picture beside every layer: let go of the layers, and select the video clip under the point.
+    PickVideoAt(Point),
     /// A new text layer at `at`: point text, or paragraph text in the box to `corner`.
     NewText { at: Point, corner: Option<Point>, vertical: bool },
     /// A new rectangle or ellipse filling `rect`.
@@ -149,7 +149,6 @@ fn apply(app: &mut FilmcraftApp, doc: Rect, frame: (u32, u32), action: Action) {
     match action {
         Action::Run(command, params) => run_actions(app, vec![(command, params)]),
         Action::EndEdit => super::session::end(app),
-        Action::Deselect => deselect_on_monitor(app),
         Action::Edit { clip, layer, anchor, caret } => {
             app.ui.focused = crate::dock::PanelKind::Program;
             super::session::start(app, clip, layer, TextSelection::new(anchor, caret));
@@ -158,6 +157,11 @@ fn apply(app: &mut FilmcraftApp, doc: Rect, frame: (u32, u32), action: Action) {
             // the clips' pictures are placed in sequence pixels
             let aspect = f64::from(doc.width()) / f64::from(frame.0.max(1));
             crate::panels::transform_handles::select_clip_at(app, Vec2::new(at.x / aspect, at.y));
+        }
+        Action::PickVideoAt(at) => {
+            deselect_on_monitor(app);
+            let aspect = f64::from(doc.width()) / f64::from(frame.0.max(1));
+            crate::panels::transform_handles::select_video_at(app, Vec2::new(at.x / aspect, at.y));
         }
         Action::NewText { at, corner, vertical } => {
             super::session::end(app);
@@ -383,7 +387,7 @@ impl CanvasTool for SelectionTool {
                 };
                 self.actions.push(Action::Run("graphics.selectLayer".into(), json!({"clip": layer.clip.0, "layers": layers})));
             }
-            None => self.actions.push(Action::Deselect),
+            None => self.actions.push(Action::PickVideoAt(press.at)),
         }
     }
 

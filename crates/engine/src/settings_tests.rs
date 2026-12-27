@@ -533,6 +533,26 @@ fn default_media_scaling() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A Reel starts as a clean vertical timeline; wide clips fill it, tall ones fit.
+#[test]
+fn a_new_reel_is_filled_by_wide_clips() {
+    let dir = tmp_dir("new-reel");
+    let mut s = demo();
+    s.execute("file.newReel", json!({"force": true})).unwrap();
+    assert!(!s.is_dirty(), "nothing to save yet");
+    let st = s.active_sequence().unwrap().settings.clone();
+    assert_eq!((st.width, st.height, st.frame_rate), (1080, 1920, filmcraft_time::FrameRate::new(30, 1)));
+    for (name, w, h, percent) in [("wide.png", 3840, 2160, 88.89), ("small.png", 640, 360, 533.34), ("tall.png", 2160, 3840, 50.0)] {
+        let item = import_png(&mut s, &dir, name, w, h);
+        let end = s.active_sequence().unwrap().duration();
+        let r = s.execute("timeline.place", json!({"item": item.0, "track": "V1", "time": end.0})).unwrap();
+        let clip = filmcraft_project::ClipId(r["clips"][0].as_u64().unwrap());
+        let it = s.active_sequence().unwrap().find_item(clip).unwrap().1.clone();
+        assert_eq!(it.effect("motion").unwrap().params["scale"].value, ParamValue::Float(percent), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn recent_projects_are_remembered() {
     let dir = tmp_dir("prefs-recent");

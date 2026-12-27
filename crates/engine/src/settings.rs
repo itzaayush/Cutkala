@@ -115,12 +115,24 @@ pub fn map_output(left: &[f32], right: &[f32], out: &mut [f32], ch: usize, map: 
 /// is the clip's size at its display aspect in sequence pixels
 /// ([`filmcraft_project::conformed_size`]): `scaleToFrameSize` turns on Scale to Frame Size
 /// (rasterised at frame size), `setToFrameSize` sets Motion ▸ Scale so the picture fits the frame.
+/// `fitOversized`, the default, fits a picture larger than the frame; a wide picture in a vertical
+/// frame fills it instead, as a Reel would otherwise show a strip between two black bars.
 pub fn apply_media_scaling(ti: &mut filmcraft_project::TrackItem, scaling: &str, frame: (u32, u32), src: (f64, f64)) {
     if !(src.0 >= 1e-9 && src.1 >= 1e-9 && src.0.is_finite() && src.1.is_finite()) {
         return;
     }
+    let set_scale = |ti: &mut filmcraft_project::TrackItem, percent: f64| {
+        if let Some(m) = ti.effects.iter_mut().find(|e| e.effect == "motion") {
+            m.params.insert("scale".into(), filmcraft_project::Param::new(filmcraft_project::ParamValue::Float(percent)));
+        }
+    };
     match scaling {
         "scaleToFrameSize" => ti.scale_to_frame = true,
+        "fitOversized" if frame.1 > frame.0 && src.0 > src.1 => {
+            // rounded up, so that no edge shows a gap
+            let fill = (f64::from(frame.0) / src.0).max(f64::from(frame.1) / src.1);
+            set_scale(ti, (fill * 10_000.0).ceil() / 100.0);
+        }
         "fitOversized" | "setToFrameSize" => {
             let fit = (frame.0 as f64 / src.0).min(frame.1 as f64 / src.1);
             let percent = if scaling == "fitOversized" {
@@ -132,9 +144,7 @@ pub fn apply_media_scaling(ti: &mut filmcraft_project::TrackItem, scaling: &str,
             } else {
                 (fit * 1000.0).round() / 10.0
             };
-            if let Some(m) = ti.effects.iter_mut().find(|e| e.effect == "motion") {
-                m.params.insert("scale".into(), filmcraft_project::Param::new(filmcraft_project::ParamValue::Float(percent)));
-            }
+            set_scale(ti, percent);
         }
         _ => {}
     }

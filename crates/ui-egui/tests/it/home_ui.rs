@@ -153,6 +153,20 @@ fn home_starts_a_new_project_or_the_demo() {
     assert_eq!(app.ui.mode, Mode::Edit, "the editor shows the new project");
 }
 
+/// New Reel opens a vertical timeline in the Reels workspace, with Instagram's safe zone on.
+#[test]
+fn home_starts_a_reel() {
+    let mut d = Driver::demo();
+    d.home();
+    d.click("home.file.newReel");
+    d.frames(3);
+    let app = d.app();
+    let settings = &app.session.active_sequence().expect("a sequence").settings;
+    assert_eq!((settings.width, settings.height), (1080, 1920));
+    assert_eq!((app.ui.workspace.as_str(), app.ui.program.instagram_safe_zone), ("Reels", true));
+    assert!(app.ui.mode == filmcraft_ui_egui::state::Mode::Edit);
+}
+
 #[test]
 fn with_no_recent_projects_the_page_says_so() {
     let mut d = Driver::demo();
@@ -448,7 +462,7 @@ fn the_open_demo_s_card_is_hidden_from_the_keyboard_beside_its_close_box() {
     // Off the card, so only focus shows its boxes.
     d.hover("home.file.newProject");
     d.focus_node("ListBox", "Start a project");
-    for _ in 0..4 {
+    for _ in 0..6 {
         if d.has(HIDE_DEMO) {
             break;
         }

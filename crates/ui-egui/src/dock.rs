@@ -181,8 +181,8 @@ pub fn display_name(name: &str) -> &str {
     filmcraft_engine::shortcuts::panel_label(name)
 }
 
-pub const WORKSPACES: [&str; 11] =
-    ["Editing", "Assembly", "Color", "Effects", "Audio", "Captions and Graphics", "Lined Script", "Vertical", "Learning", "Review", "All Panels"];
+pub const WORKSPACES: [&str; 12] =
+    ["Editing", "Reels", "Assembly", "Color", "Effects", "Audio", "Captions and Graphics", "Lined Script", "Vertical", "Learning", "Review", "All Panels"];
 
 /// The user's workspaces file, beside `preferences.json` in the data directory.
 pub const WORKSPACES_FILE: &str = "workspaces.json";
@@ -882,6 +882,21 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
             Ratio(0.76),
             hsplit(Ratio(0.67), tabs(&[Script], 0), vsplit(Ratio(0.58), tabs(&[Source, Program, Text], 0), tabs(&[Project, MediaBrowser], 0))),
             bottom_editing(),
+        ),
+        // Reels: clips and their settings side by side over the timeline, the 9:16 picture beside
+        // them at the window's full height
+        "Reels" => hsplit(
+            Ratio(0.7),
+            vsplit(
+                Ratio(0.52),
+                hsplit(
+                    Ratio(0.42),
+                    tabs(&[Project, MediaBrowser, Effects, Markers, History], 0),
+                    tabs(&[LumetriColor, EffectControls, Properties, EssentialGraphics, EssentialSound, Text, Source], 0),
+                ),
+                bottom_editing(),
+            ),
+            tabs(&[Program], 0),
         ),
         // Vertical (9:16 editing, #1822): the Program monitor runs the full height on the right, beside
         // the source and project panels and the timeline

@@ -23,7 +23,7 @@ use craft::behavior::kurbo::{Point, Rect as DocRect};
 use craft::draw::ui::transform::{ApplyBy, HandlePlacement, RotateZone, TransformBox};
 use craft::ui::contract::{Bind, Props as _, Show as _};
 use filmcraft_geom::{Affine, Vec2};
-use filmcraft_project::{ClipId, EffectDef, EffectInstance, TrackItem};
+use filmcraft_project::{ClipId, EffectDef, EffectInstance, ItemKind, ProjectItem, TrackItem};
 use filmcraft_time::Tick;
 use serde_json::{Value, json};
 
@@ -240,6 +240,15 @@ fn motion_box(app: &mut FilmcraftApp, ui: &mut egui::Ui, room: egui::Rect, sel: 
                 select_clip_at(app, to_pixels.apply(Vec2::new(at.x, at.y)));
             }
         }
+        // a click that drags nothing is for what is on top there: a title, or another clip's picture
+        None if app.ui.gfx_edit.is_none() => {
+            if let Some((BoxPart::Inside, at)) = out.clicked
+                && !crate::panels::graphics::select_layer_at(app, egui::pos2(at.x as f32, at.y as f32))
+                && let Some(to_pixels) = canvas_square(app).inverse()
+            {
+                select_video_at(app, to_pixels.apply(Vec2::new(at.x, at.y)));
+            }
+        }
         _ => {}
     }
 }
@@ -310,7 +319,16 @@ fn execute(app: &mut FilmcraftApp, command: &str, params: Value) {
 /// Selects the topmost clip whose picture is under the document point `doc` and its Motion, as a
 /// double click on the Program picture does; false when there is none.
 pub(crate) fn select_clip_at(app: &mut FilmcraftApp, doc: Vec2) -> bool {
-    let Some(clip) = clip_under(app, doc) else { return false };
+    clip_under(app, doc, |_| true).is_some_and(|clip| select_motion(app, clip))
+}
+
+/// The same for the topmost clip with a picture of its own: a click between a title's letters is for the video behind it.
+pub(crate) fn select_video_at(app: &mut FilmcraftApp, doc: Vec2) -> bool {
+    let own_picture = |item: &ProjectItem| !matches!(item.kind, ItemKind::Graphic { .. } | ItemKind::AdjustmentLayer { .. });
+    clip_under(app, doc, own_picture).is_some_and(|clip| select_motion(app, clip))
+}
+
+fn select_motion(app: &mut FilmcraftApp, clip: ClipId) -> bool {
     if !app.session.state.selection.contains(&clip)
         && let Err(err) = app.session.execute("timeline.select", json!({"clips": [clip.0]}))
     {
@@ -407,13 +425,13 @@ fn pin_changes(pins: &Pins, part: BoxPart, start: &BoxState, now: &BoxState) -> 
         .collect()
 }
 
-/// The top-most clip at the playhead whose picture is under the document point `p`.
-fn clip_under(app: &FilmcraftApp, p: Vec2) -> Option<ClipId> {
+/// The top-most clip at the playhead whose picture is under the document point `p`, among those showing the items `of`.
+fn clip_under(app: &FilmcraftApp, p: Vec2, of: impl Fn(&ProjectItem) -> bool) -> Option<ClipId> {
     let seq = app.session.active_sequence()?;
     let t = app.session.playhead();
     let frame = (seq.settings.width, seq.settings.height);
     let project = &app.session.project;
-    seq.video_tracks.iter().rev().filter(|tr| tr.enabled).filter_map(|tr| tr.item_at(t)).filter(|it| it.enabled).find_map(|it| {
+    seq.video_tracks.iter().rev().filter(|tr| tr.enabled).filter_map(|tr| tr.item_at(t)).filter(|it| it.enabled && project.item(it.item).is_some_and(&of)).find_map(|it| {
         let size = filmcraft_render::source_size(project, it.item).unwrap_or(frame);
         let m = filmcraft_render::layer_matrix(project, seq, it, size, filmcraft_render::source_par(project, it.item), it.effect_time_at(t));
         let at = m.inverse()?.apply(p);

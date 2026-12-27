@@ -115,9 +115,10 @@ pub(crate) fn route(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, param
             Some(Ok(json!({"dialog": "revert"})))
         }
         // A script is not asked: the engine keeps a copy of the changes or refuses.
-        "file.openDemoProject" if menu => {
-            ask(app, ctx, After::Start("file.openDemoProject"));
-            Some(Ok(json!({"dialog": "openDemoProject"})))
+        "file.openDemoProject" | "file.newReel" | "file.newStory" if menu => {
+            let command = ["file.openDemoProject", "file.newReel", "file.newStory"].into_iter().find(|c| *c == id)?;
+            ask(app, ctx, After::Start(command));
+            Some(Ok(json!({"dialog": command.trim_start_matches("file.")})))
         }
         _ => None,
     }
@@ -198,7 +199,14 @@ fn finish(app: &mut FilmcraftApp, ctx: &egui::Context, after: After, discard: bo
             app.import_paths(ctx, media);
         }
         // From Home, the editor shows the project.
-        (Ok(_), After::Start(_)) if app.ui.mode == Mode::Home => app.ui.mode = Mode::Edit,
+        (Ok(_), After::Start(command)) => {
+            if app.ui.mode == Mode::Home {
+                app.ui.mode = Mode::Edit;
+            }
+            if command != "file.openDemoProject" {
+                app.show_reels_workspace();
+            }
+        }
         (Ok(_), After::Create(request)) => request.finish(app, Ok(())),
         (Ok(_), _) => {}
         (Err(filmcraft_engine::EngineError::UnsavedChanges(_)), after) => ask(app, ctx, after),

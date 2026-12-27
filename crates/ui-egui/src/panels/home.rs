@@ -268,7 +268,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let rows = recent::rows(&ctx, &app.session.prefs.general.recent_projects, &app.session.services);
     // The starting points, in order. Importing files, Bars and Tone and the demo footage are for a project already
     // open: they are on the Import tab, in File ▸ Import and File ▸ New, and dropping files on the window.
-    let mut cards = vec![("file.newProject", tl!("New Project"), "new_file"), (OPEN, tl!("Open Project…"), "folder")];
+    let mut cards = vec![
+        ("file.newReel", tl!("New Reel"), "sequence"),
+        ("file.newStory", tl!("New Story"), "image"),
+        ("file.newProject", tl!("New Project"), "new_file"),
+        (OPEN, tl!("Open Project…"), "folder"),
+    ];
     if !app.session.prefs.general.hide_demo_project {
         cards.push((DEMO, tl!("Demo project"), "sequence"));
     }

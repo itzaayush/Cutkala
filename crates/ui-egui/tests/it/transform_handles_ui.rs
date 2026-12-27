@@ -330,6 +330,20 @@ fn transform_effect_handles_and_double_click_selection() {
 
 /// Backspace with an effect selected in Effect Controls removes that effect, not the clip (#1354);
 /// Motion cannot be removed and the clip stays too.
+/// One click on a clip's picture shows its box, ready to drag.
+#[test]
+fn a_click_on_the_picture_selects_the_clip() {
+    let mut d = Driver::demo();
+    let (clip, _) = d.first_clip();
+    d.exec("timeline.select", json!({"clips": []}));
+    assert!(d.find("program.transform.box").is_none());
+    let pic = d.rect("program.picture");
+    d.ok("ui.click", json!({"x": pic[0] + pic[2] * 0.2, "y": pic[1] + pic[3] * 0.2}));
+    d.frames(2);
+    assert!(d.find("program.transform.box").is_some());
+    assert_eq!(d.selected_effect()["clip"], json!(clip));
+}
+
 #[test]
 fn backspace_in_effect_controls_removes_the_selected_effect_not_the_clip() {
     let mut d = Driver::demo();

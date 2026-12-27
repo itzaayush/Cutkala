@@ -158,6 +158,9 @@ fn settings(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which) {
         view_row(app, ui, which, "transparencyGrid", tl!("Transparency Grid"), view.transparency_grid, true);
         Divider::horizontal().show(ui);
         view_row(app, ui, which, "safeMargins", tl!("Safe Margins"), view.safe_margins, true);
+        if which == Which::Program {
+            view_row(app, ui, which, "instagramSafeZone", tl!("Instagram Safe Zone"), view.instagram_safe_zone, true);
+        }
         view_row(app, ui, which, "showTransportControls", tl!("Show Transport Controls"), view.show_transport, true);
         Divider::horizontal().show(ui);
         if which == Which::Program {

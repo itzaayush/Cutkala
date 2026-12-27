@@ -212,6 +212,11 @@ pub(crate) fn route(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, param
             v.safe_margins = toggled(v.safe_margins, params);
             Ok(json!({"monitor": pfx, "safeMargins": v.safe_margins}))
         }
+        "instagramSafeZone" => {
+            let v = view_mut(app, w);
+            v.instagram_safe_zone = toggled(v.instagram_safe_zone, params);
+            Ok(json!({"monitor": pfx, "instagramSafeZone": v.instagram_safe_zone}))
+        }
         "transparencyGrid" => {
             let v = view_mut(app, w);
             v.transparency_grid = toggled(v.transparency_grid, params);
@@ -501,6 +506,7 @@ pub fn checked(app: &FilmcraftApp, id: &str) -> Option<bool> {
     match rest {
         "highQualityPlayback" => Some(v.high_quality),
         "safeMargins" => Some(v.safe_margins),
+        "instagramSafeZone" => Some(v.instagram_safe_zone),
         "centerGrid" => Some(v.center_grid),
         "transparencyGrid" => Some(v.transparency_grid),
         "showRulers" => Some(v.show_rulers),
@@ -571,6 +577,29 @@ pub fn center_grid_lines(pic: egui::Rect, pattern: CenterGridPattern) -> Vec<[eg
     lines.push([egui::pos2(cx, y0), egui::pos2(cx, y1)]);
     lines.push([egui::pos2(x0, cy), egui::pos2(x1, cy)]);
     lines
+}
+
+/// What Instagram covers with its own buttons and text in a Reel or Story, as shares of the picture:
+/// top, bottom and each side (Meta's ads guide for both placements, December 2026).
+const INSTAGRAM_COVERS: [f32; 3] = [0.14, 0.35, 0.06];
+
+/// Shades the parts of the picture that Instagram covers, with a line around what stays free.
+pub(crate) fn instagram_safe_zone(painter: &egui::Painter, picture: egui::Rect) {
+    let [top, bottom, side] = INSTAGRAM_COVERS;
+    let free = egui::Rect::from_min_max(
+        picture.min + egui::vec2(picture.width() * side, picture.height() * top),
+        picture.max - egui::vec2(picture.width() * side, picture.height() * bottom),
+    );
+    let shade = egui::Color32::from_black_alpha(90);
+    for part in [
+        egui::Rect::from_min_max(picture.min, egui::pos2(picture.max.x, free.min.y)),
+        egui::Rect::from_min_max(egui::pos2(picture.min.x, free.max.y), picture.max),
+        egui::Rect::from_min_max(egui::pos2(picture.min.x, free.min.y), egui::pos2(free.min.x, free.max.y)),
+        egui::Rect::from_min_max(egui::pos2(free.max.x, free.min.y), egui::pos2(picture.max.x, free.max.y)),
+    ] {
+        painter.rect_filled(part, 0.0, shade);
+    }
+    painter.rect_stroke(free, 0.0, egui::Stroke::new(1.0, egui::Color32::from_white_alpha(170)), egui::StrokeKind::Inside);
 }
 
 /// Paint the Centering Grid `pattern` over the picture `pic`.

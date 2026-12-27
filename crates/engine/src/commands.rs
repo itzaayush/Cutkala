@@ -1856,6 +1856,8 @@ fn build() -> Vec<CommandSpec> {
     let mut v = vec![
         // ================= File =================
         cmd!("file.newProject", "Project…", ["File", "New"], Some("Cmd+Alt+N"), r#"{"name":str?,"path":str?,"force":bool?}"#, always, new_project),
+        cmd!("file.newReel", "Reel", ["File", "New"], None, r#"{"name":str="Reel","force":bool?}"#, always, |s, p| new_vertical(s, p, "Reel")),
+        cmd!("file.newStory", "Story", ["File", "New"], None, r#"{"name":str="Story","force":bool?}"#, always, |s, p| new_vertical(s, p, "Story")),
         cmd!("file.openDemoProject", "Demo Project", ["File", "New"], None, r#"{"force":bool?}"#, always, |s, p| {
             let snapshot = snapshot_if_dirty(s, bool_p(p, "force").unwrap_or(false))?;
             let (p, seq) = crate::demo::demo_project(&s.media);
@@ -5989,6 +5991,19 @@ fn new_project(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // the project as `project_inspect` names it (#1545: an agent needs no extra round trip)
     Ok(json!({"name": name, "revision": s.revision, "snapshot": snapshot, "path": path}))
+}
+
+/// `file.newReel` and `file.newStory`: a project with one 1080×1920 sequence at 30 fps, ready for clips.
+fn new_vertical(s: &mut Session, p: &Value, kind: &str) -> Result<Value> {
+    let name = str_p(p, "name").unwrap_or(kind).to_string();
+    let mut out = new_project(s, &json!({"name": name, "force": bool_p(p, "force").unwrap_or(false)}))?;
+    let seq = s.execute("file.newSequence", json!({"name": kind, "width": 1080, "height": 1920, "fps": 30, "video": 3, "audio": 2}))?;
+    // the empty timeline is where the project starts: nothing to undo or to save yet
+    s.history = Default::default();
+    s.history.limit = 200;
+    s.saved_revision = s.revision;
+    out["sequence"] = seq["sequence"].clone();
+    Ok(out)
 }
 
 fn schema_backup_path(path: &str, schema: u32) -> String {
