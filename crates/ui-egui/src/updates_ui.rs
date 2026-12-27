@@ -60,7 +60,7 @@ pub(crate) fn check_status(v: &Value) -> Result<crate::control_holds::Apply, Str
             let release = craft::update::Release {
                 tag: text(available, "tag").unwrap_or_else(|| format!("v{version}")),
                 version: craft::update::parse_version(&version),
-                name: text(available, "name").unwrap_or_else(|| format!("FilmCraft {version}")),
+                name: text(available, "name").unwrap_or_else(|| format!("Cutkala {version}")),
                 html_url: text(available, "url").unwrap_or_default(),
                 ..Default::default()
             };
@@ -125,8 +125,8 @@ fn update_words() -> UpdateWords {
     }
     UpdateWords::english().localized_in(&Words::new(|word| match word.english {
         "Check for Updates" => own("Check for Updates…").map(|text| text.trim_end_matches('…').to_owned()),
-        "{app} {running} is the newest version." => own("FilmCraft {version} is currently the newest version available.")
-            .map(|text| text.replace("FilmCraft", "{app}").replace("{version}", "{running}")),
+        "{app} {running} is the newest version." => own("Cutkala {version} is currently the newest version available.")
+            .map(|text| text.replace("Cutkala", "{app}").replace("{version}", "{running}")),
         english => Some(crate::i18n::t(english).to_owned()),
     }))
 }
@@ -143,7 +143,7 @@ pub(crate) fn update_texts() -> Vec<&'static str> {
         .iter()
         .map(|word| match word.english {
             "Check for Updates" => "Check for Updates…",
-            "{app} {running} is the newest version." => "FilmCraft {version} is currently the newest version available.",
+            "{app} {running} is the newest version." => "Cutkala {version} is currently the newest version available.",
             english => english,
         })
         .collect();
@@ -164,26 +164,6 @@ impl FilmcraftApp {
     pub fn disable_updates(&mut self) {
         self.updates_rt.disabled = true;
         self.updates_rt.startup_check = false;
-    }
-}
-
-pub(crate) fn check(app: &mut FilmcraftApp) -> Result<Value, String> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        if app.updates_rt.disabled {
-            return Err("Updates are managed by ArtCraft Launcher.".into());
-        }
-        app.updates_rt.check_requested = true;
-        app.updates_rt.manual_window_open = true;
-        if let Some(ctx) = &app.updates_rt.repaint {
-            ctx.request_repaint();
-        }
-        Ok(Value::Null)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        app.updates_rt.manual_window_open = true;
-        Ok(Value::Null)
     }
 }
 
@@ -262,7 +242,7 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         use craft::ui::sections::{DialogRole, FooterButton};
 
         let mut still_open = true;
-        let shown = Prompt::new(tl!("FilmCraft Updates"), tl!("Update check is not supported in the web browser."))
+        let shown = Prompt::new(tl!("Cutkala Updates"), tl!("Update check is not supported in the web browser."))
             .automation_key("updates.unsupported")
             .opened(Bind::bound(&mut still_open))
             .answers([FooterButton::new(tl!("OK"), DialogRole::Accept)])
@@ -488,13 +468,12 @@ mod tests {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod nightly_tests {
-    /// A Nightly build is updated by ArtCraft Launcher: the stable updater must not run, and a
-    /// manual check says so instead of offering a release from another channel.
+    /// Cutkala makes no connections of its own: with the updater off, start-up asks for nothing.
     #[test]
-    fn a_nightly_app_never_asks_the_stable_updater() {
+    fn an_app_without_updates_never_asks_for_one() {
         let mut app = crate::FilmcraftApp::new(filmcraft_engine::Session::default(), &egui::Context::default());
         app.set_startup_update_check(true);
         app.disable_updates();
-        assert!(super::check(&mut app).unwrap_err().contains("ArtCraft Launcher"));
+        assert!(app.updates_rt.disabled && !app.updates_rt.startup_check);
     }
 }

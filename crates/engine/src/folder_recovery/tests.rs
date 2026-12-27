@@ -6,7 +6,7 @@ fn fixture(dir: &Path) -> (PathBuf, ItemId) {
     let mut p = Project::new("Feature");
     let bin = p.add_bin("Cuts", None);
     let seq = p.new_sequence("Reel", Default::default(), 1, 1, Some(bin));
-    let file = dir.join("feature.fcproj");
+    let file = dir.join("feature.cutkala");
     fs::write(&file, filmcraft_format::encode(&p, false)).unwrap();
     let folder = dir.join("modular");
     storage::pack(&file, &folder, filmcraft_format::atomic_write_new).unwrap();

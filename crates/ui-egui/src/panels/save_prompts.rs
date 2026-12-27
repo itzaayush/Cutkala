@@ -266,7 +266,7 @@ fn advance(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 retry(app, ctx, prompt, Some(tl!("A file dialog is already open").into()));
                 return;
             }
-            let request = PickRequest::save("project").file_name(format!("{}.fcproj", app.session.project.name)).filter(tl!("FilmCraft Project"), &["fcproj"]);
+            let request = PickRequest::save("project").file_name(format!("{}.cutkala", app.session.project.name)).filter(tl!("Cutkala Project"), &["cutkala"]);
             let context = ctx.clone();
             app.save_prompt = Some(prompt);
             // In a browser, which picks no save path, this saves at once, as File ▸ Save As does.
@@ -355,7 +355,7 @@ mod tests {
         let ctx = egui::Context::default();
         crate::framework::install_headless(&ctx);
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("other.fcproj").to_string_lossy().into_owned();
+        let path = dir.path().join("other.cutkala").to_string_lossy().into_owned();
         filmcraft_engine::Session::default().execute("file.saveAs", json!({"path": path})).unwrap();
         let all = [
             After::Start("file.openDemoProject"),

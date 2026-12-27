@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn a_record_saved_again_after_its_version_was_retired_is_spared() {
         let dir = tempfile::tempdir().unwrap();
-        let (source, folder) = (dir.path().join("source.fcproj"), dir.path().join("folder"));
+        let (source, folder) = (dir.path().join("source.cutkala"), dir.path().join("folder"));
         let mut project = Project::new("Feature");
         let bin = project.add_bin("Cuts", None);
         let cut = project.new_sequence("Reel", Default::default(), 1, 1, Some(bin));
@@ -519,7 +519,7 @@ mod tests {
     #[test]
     fn a_failed_deletion_is_told_when_nothing_is_due_any_more() {
         let dir = tempfile::tempdir().unwrap();
-        let (source, folder) = (dir.path().join("source.fcproj"), dir.path().join("folder"));
+        let (source, folder) = (dir.path().join("source.cutkala"), dir.path().join("folder"));
         let mut project = Project::new("Feature");
         let cut = project.new_sequence("Reel", Default::default(), 1, 1, None);
         fs::write(&source, crate::encode(&project, false)).unwrap();

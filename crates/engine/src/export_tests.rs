@@ -1748,7 +1748,7 @@ fn default_output_folder_persists_and_explicit_export_paths_take_precedence() {
     let project = dir.path("Project");
     let explicit = dir.path("Explicit");
     std::fs::create_dir(&preferred).unwrap();
-    s.path = Some(Path::new(&project).join("edit.fcproj").to_string_lossy().into_owned());
+    s.path = Some(Path::new(&project).join("edit.cutkala").to_string_lossy().into_owned());
     let prefs_path = dir.0.join("preferences.json");
     s.prefs_path = Some(prefs_path.clone());
     let key = "general.defaultOutputFolder";
@@ -1774,7 +1774,7 @@ fn default_output_folder_persists_and_explicit_export_paths_take_precedence() {
 
 #[test]
 fn relative_default_output_folder_is_ignored() {
-    let mut s = Session { path: Some("/projects/show/edit.fcproj".into()), ..Default::default() };
+    let mut s = Session { path: Some("/projects/show/edit.cutkala".into()), ..Default::default() };
     for value in ["renders", "./renders", "~renders"] {
         s.execute("prefs.set", json!({"key": "general.defaultOutputFolder", "value": value})).unwrap();
         assert_eq!(crate::export_tools::configured_export_dir(&s), None, "{value}");
@@ -1830,7 +1830,7 @@ fn default_export_dir_never_needs_a_real_filesystem() {
     // the shared temp-dir helper is what every former `std::env::temp_dir()` call goes through
     assert!(!crate::temp_dir().as_os_str().is_empty());
     // a saved project exports next to itself
-    let s = Session { path: Some("/projects/show/edit.fcproj".into()), ..Default::default() };
+    let s = Session { path: Some("/projects/show/edit.cutkala".into()), ..Default::default() };
     assert_eq!(crate::export_tools::default_export_dir(&s), std::path::PathBuf::from("/projects/show"));
 }
 

@@ -149,7 +149,7 @@ fn future_schema_is_refused_with_a_clear_error() {
     v["version"] = 99.into();
     let e = decode(&serde_json::to_vec(&v).unwrap()).unwrap_err();
     assert!(matches!(e, FormatError::TooNew { found: 99, .. }), "{e}");
-    assert!(e.to_string().contains("Update FilmCraft"));
+    assert!(filmcraft_format::describe(&e).contains("Update Cutkala"));
 }
 
 /// Build a project with `n` clips (half video, half linked audio) on 4+4 tracks.
@@ -223,7 +223,7 @@ fn large_project_roundtrip_and_timing() {
     let t0 = std::time::Instant::now();
     let dir = std::env::temp_dir().join(format!("filmcraft-big-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    filmcraft_format::atomic_write(&dir.join("big.fcproj"), &compact).unwrap();
+    filmcraft_format::atomic_write(&dir.join("big.cutkala"), &compact).unwrap();
     let write_ms = t0.elapsed().as_secs_f64() * 1000.0;
     std::fs::remove_dir_all(&dir).unwrap();
     println!(

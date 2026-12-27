@@ -36,8 +36,8 @@ fn importing_a_project_keeps_source_relative_media_across_undo_redo_and_reopen()
         std::fs::create_dir(dir).unwrap();
         std::fs::write(dir.join("dialogue.wav"), filmcraft_media::wav::write_wav16(&vec![0.25; frames], 1, 48_000)).unwrap();
     }
-    let source_path = source_dir.join("Source.FCPROJ");
-    let target_path = target_dir.join("Destination.fcproj");
+    let source_path = source_dir.join("Source.CUTKALA");
+    let target_path = target_dir.join("Destination.cutkala");
     let mut source = Session::default();
     let source_media = source.execute("file.import", json!({"path":source_dir.join("dialogue.wav")})).unwrap();
     let source_media = result_ids(&source_media["items"])[0];
@@ -101,7 +101,7 @@ fn importing_a_project_keeps_source_relative_media_across_undo_redo_and_reopen()
 #[test]
 fn importing_a_project_remaps_the_editable_relationships_between_sequences_and_assets() {
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("cut.fcproj");
+    let path = temp.path().join("cut.cutkala");
     let mut source = Project::new("Source");
     source.notes = "Source notes".into();
     let bin = source.add_bin("Reusable edits", None);
@@ -260,7 +260,7 @@ fn importing_a_project_remaps_the_editable_relationships_between_sequences_and_a
 #[test]
 fn a_missing_clip_source_never_binds_to_an_unrelated_destination_item() {
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("deleted-source.fcproj");
+    let path = temp.path().join("deleted-source.cutkala");
     let mut target = Session::default();
     let unrelated = target.execute("file.newSequence", json!({"name":"Unrelated edit"})).unwrap()["sequence"].as_u64().unwrap();
     let mut source = Project::new("Source");
@@ -289,7 +289,7 @@ fn a_missing_clip_source_never_binds_to_an_unrelated_destination_item() {
 #[test]
 fn a_project_file_imports_as_a_project_when_image_sequence_import_is_requested() {
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("Cut.fcproj");
+    let path = temp.path().join("Cut.cutkala");
     let mut source = Project::new("Source");
     source.new_sequence("Imported cut", Default::default(), 1, 0, None);
     std::fs::write(&path, filmcraft_format::encode(&source, false)).unwrap();
@@ -304,7 +304,7 @@ fn a_project_file_imports_as_a_project_when_image_sequence_import_is_requested()
 #[test]
 fn an_invalid_native_project_reports_the_file_and_leaves_the_current_project_alone() {
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("invalid.fcproj");
+    let path = temp.path().join("invalid.cutkala");
     let mut future: Value = serde_json::from_slice(&filmcraft_format::encode(&Project::new("Source"), false)).unwrap();
     future["schema_version"] = json!(filmcraft_format::SCHEMA_VERSION + 1);
     std::fs::write(&path, serde_json::to_vec(&future).unwrap()).unwrap();
@@ -313,7 +313,7 @@ fn an_invalid_native_project_reports_the_file_and_leaves_the_current_project_alo
     let original = target.project.clone();
     let revision = target.revision;
     let error = target.execute("file.import", json!({"paths":[path]})).unwrap_err().to_string();
-    assert!(error.contains("invalid.fcproj") && error.contains("newer version of FilmCraft"), "{error}");
+    assert!(error.contains("invalid.cutkala") && error.contains("newer version of Cutkala"), "{error}");
     assert_eq!(*target.project, *original);
     assert_eq!(target.revision, revision);
 }
@@ -321,7 +321,7 @@ fn an_invalid_native_project_reports_the_file_and_leaves_the_current_project_alo
 #[test]
 fn importing_from_the_media_browser_menu_refreshes_missing_media_on_undo_and_redo() {
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("MediaBrowser.fcproj");
+    let path = tmp.path().join("MediaBrowser.cutkala");
     let mut source = Project::new("Source");
     source.add_item("Missing", Label::Iris, file_media("missing.wav"), None);
     std::fs::write(&path, filmcraft_format::encode(&source, false)).unwrap();
@@ -338,7 +338,7 @@ fn importing_from_the_media_browser_menu_refreshes_missing_media_on_undo_and_red
 #[test]
 fn media_only_commands_leave_the_current_project_alone_when_given_a_project_file() {
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("Other.fcproj");
+    let path = tmp.path().join("Other.cutkala");
     let mut source = Project::new("Source");
     source.new_sequence("Other edit", Default::default(), 1, 0, None);
     std::fs::write(&path, filmcraft_format::encode(&source, false)).unwrap();
@@ -352,14 +352,14 @@ fn media_only_commands_leave_the_current_project_alone_when_given_a_project_file
     ] {
         let result = target.execute(command, params);
         assert_eq!(*target.project, *original, "{command} changed the current project");
-        assert!(result.unwrap_err().to_string().contains("Other.fcproj"));
+        assert!(result.unwrap_err().to_string().contains("Other.cutkala"));
     }
 }
 
 #[test]
 fn importing_a_project_refuses_a_media_path_with_conflicting_provenance() {
     let tmp = tempfile::tempdir().unwrap();
-    let project_path = tmp.path().join("Other.fcproj");
+    let project_path = tmp.path().join("Other.cutkala");
     // The destination reference simulates a path supplied by its host. The incoming reference
     // is a document-supplied URL and cannot use the destination's access policy.
     let path = "https://example.invalid/dialogue.wav";
@@ -404,7 +404,7 @@ fn file_media(path: &str) -> ItemKind {
 #[test]
 fn a_media_browser_drag_with_a_folder_imports_its_media_without_merging_its_project() {
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("Other.fcproj");
+    let path = tmp.path().join("Other.cutkala");
     let mut source = Project::new("Source");
     source.new_sequence("Other edit", Default::default(), 1, 0, None);
     std::fs::write(&path, filmcraft_format::encode(&source, false)).unwrap();

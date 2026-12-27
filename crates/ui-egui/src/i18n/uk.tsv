@@ -5,7 +5,7 @@
 # Core menu coverage; other interface strings fall back to English.
 @id	language.name	Українська
 
-	About FilmCraft	Про FilmCraft
+	About Cutkala	Про Cutkala
 	Add Audio Submix Track	Додати доріжку підміксу аудіо
 	Add Caption at Playhead	Додати субтитр у позиції курсора відтворення
 	Add Chapter Marker…	Додати маркер розділу…
@@ -31,7 +31,6 @@
 	Apply Default Transitions to Selection	Застосувати типові переходи до виділення
 	Apply Video Transition	Застосувати відеоперехід
 	Arrange	Упорядкувати
-	ArtCraft Website	Вебсайт ArtCraft
 	Assembly	Компонування
 	Attach Proxies…	Приєднати проксі…
 	Audio	Аудіо
@@ -127,9 +126,9 @@
 	File	Файл
 	File…	Файл…
 	Fill frame	Заповнити кадр
-	FilmCraft Help…	Довідка FilmCraft…
-	FilmCraft on GitHub	FilmCraft на GitHub
-	FilmCraft on getartcraft.com	FilmCraft на getartcraft.com
+	Cutkala Help…	Довідка Cutkala…
+	Cutkala on GitHub	Cutkala на GitHub
+	Cutkala on getartcraft.com	Cutkala на getartcraft.com
 	Find Next	Знайти далі
 	Find…	Знайти…
 	Fit	Умістити
@@ -173,7 +172,6 @@
 	Insert Frame Hold Segment	Вставити сегмент стоп-кадру
 	Install Motion Graphics Template…	Установити шаблон анімаційної графіки…
 	Interpret Footage…	Інтерпретувати матеріал…
-	Join the ArtCraft Discord…	Приєднатися до Discord ArtCraft…
 	Keyboard Shortcuts…	Клавіатурні скорочення…
 	Label	Мітка
 	Labels…	Мітки…
@@ -300,7 +298,7 @@
 	Select Previous Graphic	Вибрати попередній графічний елемент
 	Select Previous Layer	Вибрати попередній шар
 	Selection Follows Playhead	Виділення слідує за курсором відтворення
-	Selection as FilmCraft Project…	Виділення як проєкт FilmCraft…
+	Selection as Cutkala Project…	Виділення як проєкт Cutkala…
 	Selection…	Виділення…
 	Send Backward	Перемістити назад
 	Send to Back	На задній план

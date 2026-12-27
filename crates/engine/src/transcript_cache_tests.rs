@@ -93,7 +93,7 @@ fn another_project_reuses_the_transcript_without_running_the_recogniser() {
     assert_eq!(second.project.transcripts[&item2], first.project.transcripts[&item]);
     assert_eq!(r["items"][0]["source"], "whisper-base", "the result still names the model");
     // It is an ordinary transcript of the second project: saved, reopened, one undo step.
-    let path = dir.join("b").join("Second.fcproj");
+    let path = dir.join("b").join("Second.cutkala");
     second.execute("file.saveAs", json!({"path": path.to_string_lossy()})).unwrap();
     let mut reopened = Session::default();
     reopened.execute("file.open", json!({"path": path.to_string_lossy()})).unwrap();

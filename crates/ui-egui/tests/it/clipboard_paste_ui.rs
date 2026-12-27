@@ -50,7 +50,7 @@ impl Driver {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut session = demo_session();
-        session.path = Some(dir.join("film.fcproj").to_string_lossy().into_owned());
+        session.path = Some(dir.join("film.cutkala").to_string_lossy().into_owned());
         let (tx, rx) = channel();
         let clipboard = Arc::new(Mutex::new(MemoryClipboard::default()));
         let services = HostServices { clipboard: Clipboard::new(SharedClipboard(clipboard.clone())), ..HostServices::headless() };

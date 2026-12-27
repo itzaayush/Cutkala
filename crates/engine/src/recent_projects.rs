@@ -94,8 +94,8 @@ mod tests {
         }
         fn file_entry(&self, path: &str) -> Option<std::io::Result<DirEntry>> {
             Some(match path {
-                "/work/cut.fcproj" => Ok(DirEntry { name: "cut.fcproj".into(), is_dir: false, size: Some(2048), modified: Some(1_700_000_000) }),
-                "/work/folder.fcproj" => Ok(DirEntry { name: "folder.fcproj".into(), is_dir: true, size: None, modified: Some(1) }),
+                "/work/cut.cutkala" => Ok(DirEntry { name: "cut.cutkala".into(), is_dir: false, size: Some(2048), modified: Some(1_700_000_000) }),
+                "/work/folder.cutkala" => Ok(DirEntry { name: "folder.cutkala".into(), is_dir: true, size: None, modified: Some(1) }),
                 _ => Err(std::io::ErrorKind::NotFound.into()),
             })
         }
@@ -103,12 +103,12 @@ mod tests {
 
     #[test]
     fn recent_projects_carry_what_the_host_knows_of_each_file() {
-        let paths = ["/work/cut.fcproj", "/gone/old.FCPROJ", "/work/folder.fcproj"].map(String::from);
+        let paths = ["/work/cut.cutkala", "/gone/old.CUTKALA", "/work/folder.cutkala"].map(String::from);
         let rows = recent_projects(&paths, &Files);
         assert_eq!(rows.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), paths, "in the list's order");
         assert_eq!((rows[0].exists, rows[0].size, rows[0].modified), (Some(true), Some(2048), Some(1_700_000_000)));
-        assert_eq!((rows[0].name.as_str(), rows[0].folder.as_str()), ("cut.fcproj", "/work"));
-        assert_eq!((rows[1].exists, rows[1].size, rows[1].extension.as_str()), (Some(false), None, "fcproj"), "a missing file is marked, its type still read");
+        assert_eq!((rows[0].name.as_str(), rows[0].folder.as_str()), ("cut.cutkala", "/work"));
+        assert_eq!((rows[1].exists, rows[1].size, rows[1].extension.as_str()), (Some(false), None, "cutkala"), "a missing file is marked, its type still read");
         assert_eq!((rows[2].exists, rows[2].modified), (Some(false), None), "a folder at the path is not the project");
     }
 
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn a_host_that_cannot_tell_leaves_the_details_unknown() {
-        let rows = recent_projects(&["/work/cut.fcproj".into()], &Blind);
+        let rows = recent_projects(&["/work/cut.cutkala".into()], &Blind);
         assert_eq!((rows[0].exists, rows[0].size, rows[0].modified), (None, None, None));
     }
 }

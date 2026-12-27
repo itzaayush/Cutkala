@@ -63,7 +63,7 @@ fn a_premiere_project_imports_with_its_media_linked_and_the_saved_project_opens_
     assert_eq!((a.start, a.duration, a.source_in), (Tick(3 * TICKS_PER_SECOND), Tick(2 * TICKS_PER_SECOND), Tick(TICKS_PER_SECOND)));
     assert_eq!(q.markers.iter().map(|m| m.rgb()).collect::<Vec<_>>(), [MARKER_RGB], "the marker keeps Premiere's colour");
     // the saved file opens again and holds the same project
-    let path = d.join("p.fcproj").to_string_lossy().to_string();
+    let path = d.join("p.cutkala").to_string_lossy().to_string();
     s.execute("file.saveAs", json!({"path": path})).unwrap();
     let mut t = Session::default();
     t.execute("file.open", json!({"path": path})).unwrap();

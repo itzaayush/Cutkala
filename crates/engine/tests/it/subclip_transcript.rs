@@ -142,7 +142,7 @@ fn subclip_words_survive_save_and_reopen() {
     let before = inspect_words(&mut x.s);
     assert!(!before.is_empty());
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("subclip-transcript.fcproj").to_string_lossy().to_string();
+    let path = dir.path().join("subclip-transcript.cutkala").to_string_lossy().to_string();
     x.s.execute("file.saveAs", json!({"path": path})).unwrap();
 
     let mut t = Session::default();

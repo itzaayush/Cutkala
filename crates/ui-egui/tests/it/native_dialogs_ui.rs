@@ -180,14 +180,14 @@ fn closed_settings(d: &mut Driver) {
 
 fn save_as(d: &mut Driver) {
     let dir = fresh_dir("save-as");
-    let path = dir.path().join("project.fcproj");
+    let path = dir.path().join("project.cutkala");
     assert_eq!(d.ok("ui.menu.invoke", json!({"id": "file.saveAs"})), json!({"dialog": "open"}));
     d.frames(2);
     let requests = d.files.requests();
     let request = requests.last().unwrap();
     assert_eq!(request.kind, PickKind::Save);
-    assert_eq!(request.suggested_extension.as_deref(), Some("fcproj"));
-    assert!(request.filters.iter().any(|f| f.extensions.iter().any(|e| e == "fcproj")));
+    assert_eq!(request.suggested_extension.as_deref(), Some("cutkala"));
+    assert!(request.filters.iter().any(|f| f.extensions.iter().any(|e| e == "cutkala")));
     d.answer(Picked::Saved { path: path.clone(), file_type: None });
     assert!(path.is_file());
     assert_eq!(d.app().session.path.as_deref(), Some(s(&path).as_str()));
@@ -197,7 +197,7 @@ fn save_as(d: &mut Driver) {
 
 fn open(d: &mut Driver) {
     let dir = fresh_dir("open");
-    let path = dir.path().join("project.fcproj");
+    let path = dir.path().join("project.cutkala");
     d.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": s(&path)}}));
     d.ok("engine.execute", json!({"command": "file.newProject", "params": {"force": true}}));
     assert_eq!(d.ok("ui.menu.invoke", json!({"id": "file.open"})), json!({"dialog": "open"}));
@@ -227,7 +227,7 @@ fn media(d: &mut Driver) {
 #[test]
 fn quit_save_waits_for_a_save_dialog_answered_later() {
     let dir = fresh_dir("quit");
-    let path = dir.path().join("quit.fcproj");
+    let path = dir.path().join("quit.cutkala");
     let mut d = Driver::new();
     d.dirty();
     d.close();
@@ -256,9 +256,9 @@ fn a_late_save_answer_finishes_the_newest_prompt_and_only_for_its_project() {
         let path = if case == "failure" {
             let blocker = dir.path().join("not-a-folder");
             std::fs::write(&blocker, b"").unwrap();
-            blocker.join("late.fcproj")
+            blocker.join("late.cutkala")
         } else {
-            dir.path().join("late.fcproj")
+            dir.path().join("late.cutkala")
         };
         let mut d = Driver::new();
         crate::support::allow_host_error_text(&d.harness.ctx);

@@ -873,7 +873,7 @@ fn native_menu_quit_with_unsaved_changes_asks_to_save() {
 
 #[test]
 fn quit_save_on_a_new_project_uses_the_save_dialog_and_scripted_quit_does_not_ask() {
-    let path = std::env::temp_dir().join(format!("fc-quit-save-{}.fcproj", std::process::id()));
+    let path = std::env::temp_dir().join(format!("fc-quit-save-{}.cutkala", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let files = Arc::new(ScriptedFiles::answering([Picked::Cancelled, Picked::Saved { path: path.clone(), file_type: None }]));
     let mut d = Driver::with_files(files);
@@ -1001,7 +1001,7 @@ fn close_all_projects_asks_to_save() {
     assert!(!d.dialog_open("closeProject"));
     // nothing unsaved: no question
     d.exec("file.openDemoProject", json!({}));
-    let path = std::env::temp_dir().join(format!("fc-close-all-{}.fcproj", std::process::id()));
+    let path = std::env::temp_dir().join(format!("fc-close-all-{}.cutkala", std::process::id()));
     d.exec("file.saveAs", json!({"path": path.to_string_lossy()}));
     assert!(!d.app().session.is_dirty());
     d.menu("file.closeAllProjects");
@@ -1162,7 +1162,7 @@ impl Driver {
 fn a_dropped_project_file_opens_and_asks_about_unsaved_changes() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let (a, b) = (dir.join("A.fcproj"), dir.join("B.FCPROJ"));
+    let (a, b) = (dir.join("A.cutkala"), dir.join("B.CUTKALA"));
     let files = Arc::new(ScriptedFiles::new());
     let mut d = Driver::with_files(files.clone());
     d.exec("file.saveCopy", json!({"path": b.to_string_lossy()}));
@@ -1171,7 +1171,7 @@ fn a_dropped_project_file_opens_and_asks_about_unsaved_changes() {
     let items = d.app().session.project.items.len();
 
     // Save on a never-saved project: Save As first, then the dropped project opens
-    let saved = dir.join("saved-from-prompt.fcproj");
+    let saved = dir.join("saved-from-prompt.cutkala");
     let fresh_files = Arc::new(ScriptedFiles::new());
     fresh_files.answer_next(Picked::Saved { path: saved.clone(), file_type: None }).unwrap();
     let mut fresh = Driver::with_files(fresh_files);
@@ -1180,7 +1180,7 @@ fn a_dropped_project_file_opens_and_asks_about_unsaved_changes() {
     fresh.drop_files(&[&b]);
     fresh.answer("save");
     assert!(saved.exists(), "saved to the chosen file");
-    assert!(fresh.path().is_some_and(|p| p.ends_with("B.FCPROJ")), "opened {:?}", fresh.path());
+    assert!(fresh.path().is_some_and(|p| p.ends_with("B.CUTKALA")), "opened {:?}", fresh.path());
     assert!(!fresh.app().session.is_dirty());
 
     // unsaved changes: the prompt, and Cancel keeps the project and its changes
@@ -1194,7 +1194,7 @@ fn a_dropped_project_file_opens_and_asks_about_unsaved_changes() {
     // Don't Save: the dropped project opens; nothing was imported into either project
     d.drop_files(&[&b]);
     d.answer("dontSave");
-    assert!(d.path().is_some_and(|p| p.ends_with("B.FCPROJ")), "opened {:?}", d.path());
+    assert!(d.path().is_some_and(|p| p.ends_with("B.CUTKALA")), "opened {:?}", d.path());
     assert!(!d.app().session.is_dirty());
     assert_eq!(d.app().session.project.items.len(), items, "the project file was not imported as media");
 
@@ -1207,14 +1207,14 @@ fn a_dropped_project_file_opens_and_asks_about_unsaved_changes() {
     assert_eq!(d.app().session.project.items.len(), items);
 
     // a project file that fails to open: Don't Save keeps the open project and its changes
-    let broken = dir.join("broken.fcproj");
+    let broken = dir.join("broken.cutkala");
     std::fs::write(&broken, "not a project").unwrap();
     d.edit();
     d.drop_files(&[&broken]);
     d.answer("dontSave");
     assert_eq!(d.path().as_deref(), Some(a_path.as_str()), "still the open project");
     assert!(d.app().session.is_dirty(), "its changes are kept");
-    assert!(d.app().ui.status.contains("broken.fcproj"), "the reason is shown: {}", d.app().ui.status);
+    assert!(d.app().ui.status.contains("broken.cutkala"), "the reason is shown: {}", d.app().ui.status);
 
     // Open Recent and File ▸ Open ask the same question
     assert_eq!(d.menu("file.openRecent.1")["dialog"], "openProject");
@@ -1224,7 +1224,7 @@ fn a_dropped_project_file_opens_and_asks_about_unsaved_changes() {
     d.menu("file.open");
     assert!(d.dialog_open("openProject"), "File ▸ Open asks too");
     d.answer("dontSave");
-    assert!(d.path().is_some_and(|p| p.ends_with("B.FCPROJ")));
+    assert!(d.path().is_some_and(|p| p.ends_with("B.CUTKALA")));
 }
 
 /// Delete pressed while a clip dialog is open does not clear the timeline clip under it.

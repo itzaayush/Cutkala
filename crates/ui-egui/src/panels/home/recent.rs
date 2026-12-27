@@ -139,7 +139,7 @@ impl ItemSource<String> for Rows<'_> {}
 /// The Type column's text.
 fn kind_text(row: &RecentProject) -> String {
     match row.extension.as_str() {
-        "fcproj" => tl!("FilmCraft Project").to_string(),
+        "cutkala" | "fcproj" => tl!("Cutkala Project").to_string(),
         "" => tl!("Project").to_string(),
         ext => tlf!("{ext} Project", ext = ext.to_uppercase()),
     }
@@ -286,7 +286,7 @@ mod tests {
     /// without a break.
     #[test]
     fn details_are_kept_from_when_they_landed() {
-        let paths = vec!["/share/a.fcproj".to_string()];
+        let paths = vec!["/share/a.cutkala".to_string()];
         let started = web_time::Instant::now();
         let landed = started + REFRESH * 3;
         let mut read = Read { busy: true, ..Read::default() };

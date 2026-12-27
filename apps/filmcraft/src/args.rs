@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// `filmcraft --help`.
 pub const USAGE: &str = "\
-Usage: filmcraft [options] [project.fcproj | media files...]
+Usage: cutkala [options] [project.cutkala | media files...]
 
 Options:
   --control <port>   start the localhost JSON-lines control server
@@ -150,7 +150,7 @@ fn resolve_control_with(launch: &mut Launch, token_var: &str, resolve: impl Fn(C
 /// Whether a launch file is a FilmCraft project. The extension's case does not matter: Windows file
 /// associations and the Linux MIME glob start the app for `CUT.FCPROJ` too (#850).
 pub fn is_project(path: &str) -> bool {
-    Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("fcproj") || e.eq_ignore_ascii_case("fcmod"))
+    Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("cutkala") || e.eq_ignore_ascii_case("fcproj") || e.eq_ignore_ascii_case("fcmod"))
 }
 
 /// An experimental project must not prevent a normal launch from reopening a standard one.
@@ -258,7 +258,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("filmcraft-recent-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
         let manifest = root.join("project.FCMOD");
-        let standard = root.join("cut.fcproj");
+        let standard = root.join("cut.cutkala");
         std::fs::write(&manifest, []).unwrap();
         std::fs::write(&standard, []).unwrap();
         let paths = [manifest.to_string_lossy().into_owned(), standard.to_string_lossy().into_owned()];
@@ -283,11 +283,11 @@ mod tests {
         let startup = |project, demo, startup_flag, at_startup, recent| startup(project, false, demo, startup_flag, at_startup, recent);
         assert_eq!(startup(None, true, false, "showHome", None), Startup::Home, "Show Home is the Home screen, not the demo");
         assert_eq!(startup(None, true, false, "openMostRecent", None), Startup::Home, "nothing to reopen");
-        assert_eq!(startup(None, true, false, "openMostRecent", Some("a.fcproj")), Startup::Open("a.fcproj".into()));
-        assert_eq!(startup(None, true, false, "emptyProject", Some("a.fcproj")), Startup::Empty);
+        assert_eq!(startup(None, true, false, "openMostRecent", Some("a.cutkala")), Startup::Open("a.cutkala".into()));
+        assert_eq!(startup(None, true, false, "emptyProject", Some("a.cutkala")), Startup::Empty);
         assert_eq!(startup(None, true, true, "showHome", None), Startup::Demo, "--demo");
-        assert_eq!(startup(None, false, true, "openMostRecent", Some("a.fcproj")), Startup::Empty, "--empty");
-        assert_eq!(startup(Some("b.fcproj"), true, false, "showHome", None), Startup::Open("b.fcproj".into()));
+        assert_eq!(startup(None, false, true, "openMostRecent", Some("a.cutkala")), Startup::Empty, "--empty");
+        assert_eq!(startup(Some("b.cutkala"), true, false, "showHome", None), Startup::Open("b.cutkala".into()));
     }
 
     /// Media files given with no project go into a new project in the editor, not behind Home.
@@ -297,7 +297,7 @@ mod tests {
             assert_eq!(startup(None, true, false, false, at_startup, None), Startup::Empty, "{at_startup}");
         }
         // Open Most Recent with a project still there doesn't take the media into it.
-        assert_eq!(startup(None, true, false, false, "openMostRecent", Some("a.fcproj")), Startup::Empty);
+        assert_eq!(startup(None, true, false, false, "openMostRecent", Some("a.cutkala")), Startup::Empty);
     }
 
     /// `filmcraft --help` used to open the app with "--help" as a media file to import.
@@ -347,11 +347,11 @@ mod tests {
                 graphics: None
             }
         );
-        let l = launch(&["--control", "9886", "--empty", "--no-recover", "--data-dir", "/tmp/fc", "cut.fcproj", "a.mp4"]);
+        let l = launch(&["--control", "9886", "--empty", "--no-recover", "--data-dir", "/tmp/fc", "cut.cutkala", "a.mp4"]);
         assert_eq!(l.control.port, Some(9886));
         assert_eq!((l.demo, l.startup_flag, l.recover), (false, true, Some(false)));
         assert_eq!(l.data_dir, Some(std::path::PathBuf::from("/tmp/fc")));
-        assert_eq!(l.files, ["cut.fcproj", "a.mp4"]);
+        assert_eq!(l.files, ["cut.cutkala", "a.mp4"]);
         assert_eq!((launch(&["--demo"]).demo, launch(&["--demo"]).startup_flag, launch(&["--recover"]).recover), (true, true, Some(true)));
         // `--` ends the options; a lone `-` and macOS' process serial number are not options
         assert_eq!(launch(&["--", "--odd name.mov", "-h"]).files, ["--odd name.mov", "-h"]);
@@ -377,10 +377,10 @@ mod tests {
     /// imported as a media file instead of opened (#850).
     #[test]
     fn a_project_is_recognised_whatever_the_case_of_its_extension() {
-        for p in ["cut.fcproj", "CUT.FCPROJ", "Cut.FcProj", "/edits/a b.fcproj", r"C:\Edits\CUT.FCPROJ"] {
+        for p in ["cut.cutkala", "CUT.CUTKALA", "Cut.CutKala", "/edits/a b.cutkala", r"C:\Edits\CUT.CUTKALA"] {
             assert!(is_project(p), "{p}");
         }
-        for p in ["cut.mp4", "fcproj", ".fcproj", "a.fcproj.mov", "a.fcprojx", ""] {
+        for p in ["cut.mp4", "cutkala", ".cutkala", "a.cutkala.mov", "a.cutkalax", ""] {
             assert!(!is_project(p), "{p}");
         }
     }
@@ -392,9 +392,9 @@ mod tests {
         let cwd = std::env::current_dir().unwrap();
         let nested = Path::new("clips").join("a.mp4");
         let already = cwd.join("b.wav").to_string_lossy().into_owned();
-        let files = ["Cut.FCPROJ".to_string(), nested.to_string_lossy().into_owned(), "other.fcproj".to_string(), already.clone()];
+        let files = ["Cut.CUTKALA".to_string(), nested.to_string_lossy().into_owned(), "other.cutkala".to_string(), already.clone()];
         let (project, media) = project_and_media(&files);
-        assert_eq!(project, Some(cwd.join("Cut.FCPROJ").to_string_lossy().into_owned()));
+        assert_eq!(project, Some(cwd.join("Cut.CUTKALA").to_string_lossy().into_owned()));
         assert_eq!(media, [cwd.join(&nested).to_string_lossy().into_owned(), already]);
         for p in media.iter().chain(&project) {
             assert!(Path::new(p).is_absolute() && !p.starts_with(r"\\?\"), "{p}");

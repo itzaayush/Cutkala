@@ -133,7 +133,7 @@ fn one_channel_of_a_missing_original_is_refused_even_with_a_proxy() {
     s.execute("media.attachProxies", json!({"item": item.0, "path": proxy.to_string_lossy()})).unwrap();
     s.execute("media.toggleProxies", json!({"enabled": true})).unwrap();
     generate(&mut s, json!({"items": [item.0], "channel": 1}));
-    let path = dir.join("project.fcproj");
+    let path = dir.join("project.cutkala");
     s.execute("file.saveAs", json!({"path": path.to_string_lossy()})).unwrap();
 
     // Reopened with the original gone, only the proxy can be read.
@@ -230,7 +230,7 @@ fn merging_a_range_keeps_the_words_outside_it_in_one_undo_step_and_survives_reop
     assert!(merged.speakers.iter().any(|sp| sp.name == "Ann"), "the existing speaker keeps its name");
 
     // Saved and reopened through the app's own path, the merged transcript is unchanged.
-    let path = dir.join("merged.fcproj");
+    let path = dir.join("merged.cutkala");
     s.execute("file.saveAs", json!({"path": path.to_string_lossy()})).unwrap();
     let mut reopened = Session::default();
     reopened.execute("file.open", json!({"path": path.to_string_lossy()})).unwrap();

@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn unc_links_survive_a_local_archive_roundtrip() {
-        let edit = Path::new(r"\\server\share\edit.fcproj");
+        let edit = Path::new(r"\\server\share\edit.cutkala");
         let archive = Path::new("C:/archive/folder/project.fcmod");
         let stored = r"media\a.mov";
         let target = resolve(stored, Some(edit)).unwrap();

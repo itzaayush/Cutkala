@@ -1,11 +1,15 @@
 [package]
 name = "filmcraft"
-description = "FilmCraft desktop app"
+description = "Cutkala desktop app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-default-run = "filmcraft"
+default-run = "cutkala"
 build = "build.rs"
+
+[[bin]]
+name = "cutkala"
+path = "src/main.rs"
 
 [lints]
 workspace = true

@@ -90,7 +90,7 @@ impl Loaded {
 
 /// Writer identification stored in the envelope.
 pub fn generator() -> String {
-    format!("FilmCraft {}", env!("CARGO_PKG_VERSION"))
+    format!("Cutkala {}", env!("CARGO_PKG_VERSION"))
 }
 
 fn loaded(env: craft_fcproj_format::EnvelopeIn<Project>, schema_version: u32) -> Loaded {
@@ -109,6 +109,12 @@ pub fn encode(project: &Project, pretty: bool) -> Vec<u8> {
 /// than migrated when it cannot be read.
 pub fn encode_with_view(project: &Project, view: Option<&ProjectView>, pretty: bool) -> Vec<u8> {
     craft_fcproj_format::encode(project, view, generator(), pretty)
+}
+
+/// Why a project cannot be read, for the user: the shared format library names FilmCraft, where this
+/// app is Cutkala.
+pub fn describe(error: &FormatError) -> String {
+    error.to_string().replace("FilmCraft", "Cutkala")
 }
 
 /// Read a project file (any supported schema).
@@ -681,7 +687,7 @@ mod tests {
         v["schema_version"] = Value::from(SCHEMA_VERSION + 1);
         let e = decode(&serde_json::to_vec(&v).unwrap()).unwrap_err();
         assert!(matches!(e, FormatError::TooNew { .. }));
-        assert!(e.to_string().contains("newer version of FilmCraft"), "{e}");
+        assert!(describe(&e).contains("newer version of Cutkala"), "{e}");
     }
 
     #[test]

@@ -277,8 +277,8 @@ fn files_dropped_on_the_native_timeline_reach_the_track_once() {
 #[test]
 fn a_native_timeline_project_drop_asks_before_replacing_a_dirty_project() {
     let dir = tempfile::tempdir().unwrap();
-    let current = dir.path().join("current.fcproj");
-    let other = dir.path().join("other.fcproj");
+    let current = dir.path().join("current.cutkala");
+    let other = dir.path().join("other.cutkala");
     let mut destination = Session::default();
     destination.execute("file.newProject", json!({"name": "Drop target"})).unwrap();
     destination.execute("file.saveAs", json!({"path": other})).unwrap();
@@ -317,7 +317,7 @@ fn the_quit_prompt_blocks_native_windows() {
     ];
     for (name, ask) in prompts {
         // File ▸ Open Project picks the project first; the prompt asks once one is chosen.
-        let chosen = std::env::temp_dir().join(format!("fc-native-open-project-prompt-{}.fcproj", std::process::id()));
+        let chosen = std::env::temp_dir().join(format!("fc-native-open-project-prompt-{}.cutkala", std::process::id()));
         let files = std::sync::Arc::new(craft::host::ScriptedFiles::answering([craft::host::Picked::Paths(vec![chosen])]));
         let mut d = Driver::with_files(5, files);
         d.float("Timeline", [900.0, 120.0, 680.0, 420.0]);

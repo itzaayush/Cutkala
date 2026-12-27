@@ -127,7 +127,7 @@ fn a_read_anew_whose_thread_is_refused_fails() {
     make_movie(&proxy, DemoScene::Plasma, 80, 45, 12);
     let (mut s, items, _) = session_with(&[&a]);
     s.execute("media.attachProxies", json!({"item": items[0].0, "path": proxy.to_string_lossy()})).unwrap();
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     // dated anew since the save: the open reads the file anew
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);

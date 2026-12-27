@@ -132,7 +132,7 @@ fn image_sequence_import_rate_is_per_clip_and_survives_reopen() {
     let second = item_of(&s.execute("file.importImageSequence", json!({"path": paths[0], "fps": 59.94})).unwrap());
     let third = item_of(&s.execute("file.importImageSequence", json!({"path": paths[0]})).unwrap());
 
-    let project = dir.path().join("rates.fcproj");
+    let project = dir.path().join("rates.cutkala");
     s.execute("file.saveAs", json!({"path": project})).unwrap();
     let mut reopened = Session::default();
     reopened.execute("file.open", json!({"path": project})).unwrap();
@@ -217,7 +217,7 @@ fn numbered_avif_stills_and_sequences_keep_colour_and_alpha_after_reopen() {
         let result =
             if explicit { s.execute("file.importImageSequence", json!({"path": first})) } else { s.execute("file.import", json!({"paths": [first]})) }.unwrap();
         let id = item_of(&result);
-        let path = dir.path().join(format!("avif-{explicit}-{automatic}.fcproj"));
+        let path = dir.path().join(format!("avif-{explicit}-{automatic}.cutkala"));
         s.execute("file.saveAs", json!({"path": path})).unwrap();
         let mut reopened = Session::default();
         reopened.execute("file.open", json!({"path": path})).unwrap();
@@ -391,7 +391,7 @@ fn cinemadng_import_rate_overrides_the_tag_and_survives_reopen() {
     s.execute("clip.sourceSettings", json!({"items": [overridden.0], "exposure": -1.0})).unwrap();
     check(&s, 0.2);
 
-    let project = dir.path().join("timing.fcproj");
+    let project = dir.path().join("timing.cutkala");
     s.execute("file.saveAs", json!({"path": project})).unwrap();
     let mut reopened = Session::default();
     reopened.execute("file.open", json!({"path": project})).unwrap();
@@ -404,7 +404,7 @@ fn image_sequence_survives_save_and_reopen() {
     let mut s = demo();
     let paths = write_frames(&dir, "f", &[0, 1, 2, 3], "png");
     let id = item_of(&s.execute("file.importFromMediaBrowser", json!({"paths": [paths[0]], "imageSequence": true})).unwrap());
-    let proj = dir.join("seq.fcproj");
+    let proj = dir.join("seq.cutkala");
     s.execute("file.saveAs", json!({"path": proj.to_string_lossy()})).unwrap();
     let mut t = Session::default();
     t.execute("file.open", json!({"path": proj.to_string_lossy()})).unwrap();

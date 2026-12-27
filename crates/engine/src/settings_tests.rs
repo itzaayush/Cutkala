@@ -347,7 +347,7 @@ fn prefs_set_validates_and_reset_works_per_category() {
     set(&mut s, "labels.defaults.movie", json!("Rose"));
     set(&mut s, "timeline.autoScroll", json!("smoothScroll"));
     set(&mut s, "general.showToolTips", json!(false));
-    s.prefs.general.recent_projects = vec!["/a.fcproj".into()];
+    s.prefs.general.recent_projects = vec!["/a.cutkala".into()];
     s.execute("home.hideDemoProject", json!({})).unwrap();
     s.prefs.general.new_project_folder = "/projects".into();
     // reset one category
@@ -356,7 +356,7 @@ fn prefs_set_validates_and_reset_works_per_category() {
     assert_eq!(s.prefs.labels.defaults.movie, Label::Rose, "other categories keep their values");
     s.execute("prefs.reset", json!({"category": "general"})).unwrap();
     assert!(s.prefs.general.show_tool_tips);
-    assert_eq!(s.prefs.general.recent_projects, ["/a.fcproj"], "recent projects survive a reset");
+    assert_eq!(s.prefs.general.recent_projects, ["/a.cutkala"], "recent projects survive a reset");
     assert!(s.prefs.general.hide_demo_project, "so does Home's hidden demo card");
     assert_eq!(s.prefs.general.new_project_folder, "/projects", "so does New Project's folder");
     assert!(s.execute("prefs.reset", json!({"category": "nope"})).is_err());
@@ -537,8 +537,8 @@ fn default_media_scaling() {
 fn recent_projects_are_remembered() {
     let dir = tmp_dir("prefs-recent");
     let mut s = demo();
-    let a = dir.join("a.fcproj").to_string_lossy().into_owned();
-    let b = dir.join("b.fcproj").to_string_lossy().into_owned();
+    let a = dir.join("a.cutkala").to_string_lossy().into_owned();
+    let b = dir.join("b.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": a})).unwrap();
     s.execute("file.saveAs", json!({"path": b})).unwrap();
     s.execute("file.open", json!({"path": a})).unwrap();
@@ -919,7 +919,7 @@ fn auto_transcribe_sequence_clips_do_not_change_opened_documents() {
     let (mut s, _, calls) = sequence_transcription_session(&dir, "ok", 200);
     s.execute("source.insert", json!({})).unwrap();
     let saved = s.project.to_json();
-    let path = dir.join("project.fcproj");
+    let path = dir.join("project.cutkala");
     std::fs::write(&path, &saved).unwrap();
     s.execute("file.newProject", json!({"force": true})).unwrap();
     set(&mut s, "mediaAnalysis.autoTranscribe", json!(true));

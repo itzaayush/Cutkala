@@ -153,7 +153,7 @@ mod tests {
     /// its paths are spelt and whatever it saves.
     #[test]
     fn a_missing_project_stops_the_run_before_anything_opens_it() {
-        let name = format!("fc-cli-gone-{}.fcproj", std::process::id());
+        let name = format!("fc-cli-gone-{}.cutkala", std::process::id());
         let gone = std::env::temp_dir().join(&name);
         let gone = gone.to_str().unwrap();
         let alias = std::env::temp_dir().join(".").join(&name);
@@ -161,9 +161,9 @@ mod tests {
         let dotted = format!("./{name}");
         // in a folder that doesn't exist either, so no part of either spelling can be resolved
         let new_dir = std::env::temp_dir().join(format!("fc-cli-new-dir-{}", std::process::id()));
-        let in_new_dir = new_dir.join("p.fcproj");
+        let in_new_dir = new_dir.join("p.cutkala");
         let in_new_dir = in_new_dir.to_str().unwrap();
-        let in_new_dir_alias = new_dir.join(".").join("p.fcproj");
+        let in_new_dir_alias = new_dir.join(".").join("p.cutkala");
         let in_new_dir_alias = in_new_dir_alias.to_str().unwrap();
         for list in [
             &["--project", gone, "--save", "exec"][..],
@@ -171,7 +171,7 @@ mod tests {
             &["--project", gone, "--save-as", alias, "exec"],
             &["--project", &name, "--save-as", &dotted, "exec"],
             &["--project", in_new_dir, "--save-as", in_new_dir_alias, "exec"],
-            &["--project", gone, "--save-as", "other.fcproj", "exec"],
+            &["--project", gone, "--save-as", "other.cutkala", "exec"],
             &["--project", gone, "exec"],
         ] {
             let error = saved_in_place(&args(list)).unwrap_err();
@@ -187,11 +187,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fc-cli-lock-names-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("links")).unwrap();
-        let real = dir.join("p.fcproj");
+        let real = dir.join("p.cutkala");
         std::fs::write(&real, b"{}").unwrap();
-        let link = dir.join("links/link.fcproj");
-        std::os::unix::fs::symlink("../p.fcproj", &link).unwrap();
-        let chained = dir.join("chained.fcproj");
+        let link = dir.join("links/link.cutkala");
+        std::os::unix::fs::symlink("../p.cutkala", &link).unwrap();
+        let chained = dir.join("chained.cutkala");
         std::os::unix::fs::symlink(&link, &chained).unwrap();
         let real_name = std::fs::canonicalize(&real).unwrap();
         assert_eq!(lock_names(&real), std::slice::from_ref(&real));
@@ -252,8 +252,8 @@ mod tests {
 
     #[test]
     fn the_lock_sits_next_to_the_project() {
-        assert_eq!(lock_path(Path::new("/a/b/p.fcproj")), Path::new("/a/b/.p.fcproj.lock"));
-        assert_eq!(lock_path(Path::new("p.fcproj")), Path::new(".p.fcproj.lock"));
+        assert_eq!(lock_path(Path::new("/a/b/p.cutkala")), Path::new("/a/b/.p.cutkala.lock"));
+        assert_eq!(lock_path(Path::new("p.cutkala")), Path::new(".p.cutkala.lock"));
     }
 
     #[test]

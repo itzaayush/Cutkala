@@ -721,7 +721,7 @@ fn file_dialog_import_uses_shown_bin_unless_explicit() {
 #[test]
 fn choosing_a_project_in_the_import_dialog_adds_its_sequence_to_the_current_bin() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("Reusable.fcproj");
+    let path = dir.path().join("Reusable.cutkala");
     let mut source = Session::default();
     source.execute("file.newSequence", json!({"name":"Reusable cut"})).unwrap();
     source.execute("file.saveAs", json!({"path":path})).unwrap();
@@ -736,7 +736,7 @@ fn choosing_a_project_in_the_import_dialog_adds_its_sequence_to_the_current_bin(
     d.ok("ui.menu.invoke", json!({"id": "file.import", "params": {}}));
     d.wait_until("import picker", |_| files.requests().len() > requests);
     let request = files.requests().last().cloned().unwrap();
-    assert!(request.filters.iter().any(|filter| filter.extensions.iter().any(|ext| ext == "fcproj")), "the import picker offers projects");
+    assert!(request.filters.iter().any(|filter| filter.extensions.iter().any(|ext| ext == "cutkala")), "the import picker offers projects");
     files.answer_next(Picked::Paths(vec![path])).unwrap();
     d.wait_until("imported sequence", |d| d.app().session.project.sequences().any(|sequence| sequence.name == "Reusable cut"));
     let app = d.app();
@@ -749,7 +749,7 @@ fn choosing_a_project_in_the_import_dialog_adds_its_sequence_to_the_current_bin(
 #[test]
 fn media_browser_project_menu_imports_into_the_shown_project_bin() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("Reusable.fcproj");
+    let path = dir.path().join("Reusable.cutkala");
     let mut source = Session::default();
     source.execute("file.newSequence", json!({"name":"Reusable cut"})).unwrap();
     source.execute("file.saveAs", json!({"path":path})).unwrap();
@@ -759,8 +759,8 @@ fn media_browser_project_menu_imports_into_the_shown_project_bin() {
     d.ok("ui.menu.invoke", json!({"id": "projectPanel.openBin", "params": {"bin": bin, "how": "inPlace"}}));
     d.ok("ui.panel.show", json!({"panel":"MediaBrowser"}));
     d.exec("mediaBrowser.navigate", json!({"path":dir.path()}));
-    d.wait_for("mediaBrowser.entry.Reusable.fcproj");
-    d.click("mediaBrowser.entry.Reusable.fcproj");
+    d.wait_for("mediaBrowser.entry.Reusable.cutkala");
+    d.click("mediaBrowser.entry.Reusable.cutkala");
     d.click("panel.menu.MediaBrowser");
     d.frames(4);
     d.click("mediaBrowser.menu.import");
@@ -772,7 +772,7 @@ fn media_browser_project_menu_imports_into_the_shown_project_bin() {
 #[test]
 fn dragging_a_project_file_from_the_media_browser_leaves_the_project_alone() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("Reusable.fcproj");
+    let path = dir.path().join("Reusable.cutkala");
     let mut source = Session::default();
     source.execute("file.newSequence", json!({"name":"Reusable cut"})).unwrap();
     source.execute("file.saveAs", json!({"path":path})).unwrap();
@@ -780,9 +780,9 @@ fn dragging_a_project_file_from_the_media_browser_leaves_the_project_alone() {
     d.ok("ui.set", json!({"workspace":"Editing"}));
     d.ok("ui.panel.show", json!({"panel":"MediaBrowser"}));
     d.exec("mediaBrowser.navigate", json!({"path":dir.path()}));
-    d.wait_for("mediaBrowser.entry.Reusable.fcproj");
+    d.wait_for("mediaBrowser.entry.Reusable.cutkala");
     let before = d.app().session.project.items.len();
-    let entry = d.rect("mediaBrowser.entry.Reusable.fcproj");
+    let entry = d.rect("mediaBrowser.entry.Reusable.cutkala");
     let timeline = d.rect("panel.Timeline");
     d.ok(
         "ui.drag",

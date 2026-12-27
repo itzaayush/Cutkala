@@ -1,0 +1,8 @@
+asset:        cutkala-256.png
+title:        Cutkala app icon, 256 px render
+author:       Ayush Sharma (Cutkala owner), for the Cutkala project
+source:       original work (geometric SVG drawn for this project)
+license:      MIT OR Apache-2.0
+license-file: assets/app-icon/LICENSE.txt
+added:        2026-12-27 by Copilot (agent) for Ayush Sharma
+notes:        Rendered from cutkala.svg.

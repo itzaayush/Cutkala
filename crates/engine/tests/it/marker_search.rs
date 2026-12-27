@@ -153,7 +153,7 @@ fn check(s: &mut Session, f: &Fixture) {
 #[test]
 fn markers_are_found_and_reached_across_the_project_before_and_after_reopening() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("markers.fcproj");
+    let path = dir.path().join("markers.cutkala");
     let mut s = Session::default();
     let f = fixture(&mut s);
     check(&mut s, &f);

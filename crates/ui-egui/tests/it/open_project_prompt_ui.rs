@@ -105,8 +105,8 @@ fn projects(d: &mut Driver, test: &str) -> (PathBuf, String, String) {
     let dir = std::env::temp_dir().join(format!("fc-open-project-prompt-{}-{test}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let current = dir.join("current.fcproj").to_string_lossy().into_owned();
-    let other = dir.join("other.fcproj").to_string_lossy().into_owned();
+    let current = dir.join("current.cutkala").to_string_lossy().into_owned();
+    let other = dir.join("other.cutkala").to_string_lossy().into_owned();
     d.exec("file.saveAs", json!({"path": other}));
     d.exec("file.saveAs", json!({"path": current}));
     assert!(!d.app().session.is_dirty());
@@ -136,7 +136,7 @@ fn open_project_failed_save_keeps_the_prompt_and_chosen_project() {
     let (dir, _, other) = projects(&mut d, "failedSave");
     let folder = dir.join("current-folder");
     std::fs::create_dir(&folder).unwrap();
-    let current = folder.join("current.fcproj").to_string_lossy().into_owned();
+    let current = folder.join("current.cutkala").to_string_lossy().into_owned();
     d.exec("file.saveAs", json!({"path": current}));
     let clip = d.edit();
     std::fs::remove_dir_all(&folder).unwrap();
@@ -164,7 +164,7 @@ fn close_project_and_quit_failed_save_keep_the_prompt() {
         let (dir, _, _) = projects(&mut d, prompt);
         let folder = dir.join("current-folder");
         std::fs::create_dir(&folder).unwrap();
-        let current = folder.join("current.fcproj").to_string_lossy().into_owned();
+        let current = folder.join("current.cutkala").to_string_lossy().into_owned();
         d.exec("file.saveAs", json!({"path": current}));
         let clip = d.edit();
         std::fs::remove_dir_all(&folder).unwrap();
@@ -223,7 +223,7 @@ fn home_recent_save_on_a_never_saved_project_switches_to_edit_once_it_opens() {
     let (dir, _, other) = projects(&mut d, "homeNeverSaved");
     d.app().session.path = None;
     d.edit();
-    let saved = dir.join("saved.fcproj").to_string_lossy().into_owned();
+    let saved = dir.join("saved.cutkala").to_string_lossy().into_owned();
     d.click("header.home");
     let label = d.recent(&other);
     d.click_recent(&label);
@@ -260,7 +260,7 @@ fn open_project_save_waits_for_a_save_dialog_answered_later() {
     let (dir, _, other) = projects(&mut d, "saveLater");
     d.app().session.path = None;
     let clip = d.edit();
-    let saved = dir.join("saved.fcproj").to_string_lossy().into_owned();
+    let saved = dir.join("saved.cutkala").to_string_lossy().into_owned();
     d.menu("file.open");
     assert_eq!(d.files.requests().last().unwrap().kind, PickKind::Open);
     d.answer(Picked::Paths(vec![other.clone().into()]));
@@ -274,7 +274,7 @@ fn open_project_save_waits_for_a_save_dialog_answered_later() {
     let blocker = dir.join("not-a-folder");
     std::fs::write(&blocker, b"").unwrap();
     d.confirm("save");
-    d.answer(Picked::Saved { path: blocker.join("saved.fcproj"), file_type: None });
+    d.answer(Picked::Saved { path: blocker.join("saved.cutkala"), file_type: None });
     assert!(d.prompt());
     assert!(!d.app().ui.status.is_empty());
     assert_eq!(d.path(), None);
@@ -290,7 +290,7 @@ fn open_project_save_waits_for_a_save_dialog_answered_later() {
     d.exec("file.open", json!({"path": saved}));
     assert_eq!(d.label(clip), Label::Yellow, "the change was saved");
     // a new project changed while the Save dialog is open: the late answer saves and opens nothing
-    let late = dir.join("late.fcproj").to_string_lossy().into_owned();
+    let late = dir.join("late.cutkala").to_string_lossy().into_owned();
     d.app().session.path = None;
     d.exec("file.newBin", json!({"name": "Late"}));
     assert!(d.app().session.is_dirty());
@@ -317,7 +317,7 @@ fn open_project_save_waits_for_a_save_dialog_answered_later() {
     d.harness.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
     d.frames(3);
     assert!(d.prompt_keyed("quit"), "the Quit prompt replaces the Open Project prompt");
-    let late = dir.join("superseded.fcproj");
+    let late = dir.join("superseded.cutkala");
     d.answer(Picked::Saved { path: late.clone(), file_type: None });
     assert!(late.is_file(), "the late answer saves the project");
     assert!(d.app().quit_confirmed, "and finishes the Quit prompt");
@@ -372,7 +372,7 @@ fn save_is_blocked_while_a_save_as_pick_is_pending() {
     let dialogs = d.ok("ui.inspect", json!({}))["dialogs"].clone();
     assert!(dialogs.as_array().unwrap().iter().any(|dialog| dialog["fields"].get("choice").is_some() && dialog["fields"].get("saveBlocked").is_none()));
     d.confirm("save");
-    let saved = dir.join("saved.fcproj");
+    let saved = dir.join("saved.cutkala");
     d.answer(Picked::Saved { path: saved.clone(), file_type: None });
     assert!(saved.exists());
     assert!(!d.prompt_keyed("closeProject"), "the Close Project prompt closes once saved");

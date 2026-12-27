@@ -100,10 +100,10 @@ fn checkbox_edits_apply_on_ok_and_not_on_cancel() {
     assert_eq!(d.pref("playback.stepManyFrames"), 9, "other pages untouched");
 
     // the recent-projects list and Home's hidden Demo project card outlive a reset of General
-    d.app().session.prefs.general.recent_projects = vec!["/projects/Interview.fcproj".into()];
+    d.app().session.prefs.general.recent_projects = vec!["/projects/Interview.cutkala".into()];
     d.menu("app.settings.general");
     let recent = d.draft()["values"]["general"]["recentProjects"].clone();
-    assert_eq!(recent, json!(["/projects/Interview.fcproj"]), "the premise: a recent project to keep");
+    assert_eq!(recent, json!(["/projects/Interview.cutkala"]), "the premise: a recent project to keep");
     // hidden with the dialog open: its draft still says shown
     d.exec("home.hideDemoProject", json!({}));
     d.shot("general");

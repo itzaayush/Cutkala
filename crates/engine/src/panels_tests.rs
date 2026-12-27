@@ -283,7 +283,7 @@ fn batch_log_fields_validate_before_edit_and_survive_reopen() {
     }
     s.execute("edit.redo", json!({})).unwrap();
     let dir = crate::media_test_util::tmp_dir("batch-log");
-    let path = dir.join("logged.fcproj");
+    let path = dir.join("logged.cutkala");
     s.execute("file.saveAs", json!({"path":path})).unwrap();
     let mut reopened = Session::default();
     reopened.execute("file.open", json!({"path":path})).unwrap();

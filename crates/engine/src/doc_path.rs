@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn relative_paths_are_taken_from_the_document_folder() {
         let dir = std::env::temp_dir().join("films");
-        let doc = dir.join("cut.fcproj");
+        let doc = dir.join("cut.cutkala");
         assert_eq!(resolve("clip.mp4", Some(&doc)), Ok(dir.join("clip.mp4").to_string_lossy().into_owned()));
         assert_eq!(resolve("clip.mp4", None), Err(NotFollowed::NoDocumentFolder));
         assert_eq!(resolve(r"\\192.0.2.1\share\x.mp4", Some(&doc)), Err(NotFollowed::Refused(Refused::Network)));
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn store_writes_paths_relative_to_the_document() {
         let dir = std::env::temp_dir().join("films");
-        let doc = dir.join("cut.fcproj");
+        let doc = dir.join("cut.cutkala");
         let dir = dir.to_string_lossy().replace('\\', "/");
         // beside, inside and above the document's folder: relative forms resolve back
         assert_eq!(store(&format!("{dir}/a.mp4"), &doc, as_given), "a.mp4");
@@ -369,7 +369,7 @@ mod tests {
             assert_eq!(store(&m, &doc, as_given), "../m.mp4");
         }
         // a stored relative path from an older document is rebased onto the new one
-        let old = std::env::temp_dir().join("old").join("cut.fcproj");
+        let old = std::env::temp_dir().join("old").join("cut.cutkala");
         let follow = |p: &str| resolve(p, Some(&old));
         let rel = store("media/a.mp4", &doc, follow);
         assert_eq!(resolve(&rel, Some(&doc)), resolve("media/a.mp4", Some(&old)));
@@ -382,12 +382,12 @@ mod tests {
     fn store_keeps_a_path_that_cannot_go_relative() {
         // another drive has no relative form (Windows; on Unix every path shares the one root)
         if cfg!(windows) {
-            assert_eq!(store(r"D:\m\a.mp4", Path::new(r"C:\p\c.fcproj"), as_given), r"D:\m\a.mp4");
+            assert_eq!(store(r"D:\m\a.mp4", Path::new(r"C:\p\c.cutkala"), as_given), r"D:\m\a.mp4");
         } else {
-            assert_eq!(store("/m/a.mp4", Path::new("/p/c.fcproj"), as_given), "../m/a.mp4");
+            assert_eq!(store("/m/a.mp4", Path::new("/p/c.cutkala"), as_given), "../m/a.mp4");
         }
         // a network path stays as given: it is only allowed on the document's own share
-        let doc = Path::new(if cfg!(windows) { r"\\srv\share\p\c.fcproj" } else { "/p/c.fcproj" });
+        let doc = Path::new(if cfg!(windows) { r"\\srv\share\p\c.cutkala" } else { "/p/c.cutkala" });
         assert_eq!(store(r"\\other\share\a.mp4", doc, as_given), r"\\other\share\a.mp4");
     }
 
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn open_path_tries_both_saved_paths_in_the_chosen_order() {
         let dir = std::env::temp_dir().join("films");
-        let doc = dir.join("copy").join("cut.fcproj");
+        let doc = dir.join("copy").join("cut.cutkala");
         let beside = resolve("media/a.mp4", Some(&doc)).unwrap();
         let saved = dir.join("templates").join("media").join("a.mp4").to_string_lossy().into_owned();
         let both = |_: &str| true;
@@ -455,7 +455,7 @@ mod tests {
         );
         let original = original.to_string_lossy().into_owned();
         p.saved_media_paths.insert(id, SavedMediaPaths { media: Some(original.clone()), proxy: None });
-        absolutize(&mut p, copy.join("cut.fcproj").to_str(), FindMedia::RelativeFirst);
+        absolutize(&mut p, copy.join("cut.cutkala").to_str(), FindMedia::RelativeFirst);
         assert_eq!(p.item(id).and_then(|i| i.as_media()).map(|m| &m.media), Some(&MediaRef::File { path: original }));
         assert!(p.saved_media_paths.is_empty());
     }
@@ -464,7 +464,7 @@ mod tests {
     #[test]
     fn store_keeps_the_absolute_path_of_a_relative_one() {
         let dir = std::env::temp_dir().join("films");
-        let doc = dir.join("cut.fcproj");
+        let doc = dir.join("cut.cutkala");
         let file = dir.join("media").join("a.mp4").to_string_lossy().into_owned();
         let (stored, saved) = store_with_absolute(&file, &doc, as_given);
         assert!(!Path::new(&stored).is_absolute());
@@ -475,7 +475,7 @@ mod tests {
     #[test]
     fn project_for_document_rewrites_media_and_proxy_paths() {
         let dir = std::env::temp_dir().join("films");
-        let doc = dir.join("cut.fcproj");
+        let doc = dir.join("cut.cutkala");
         let mut p = Project::new("t");
         let info = filmcraft_media::MediaInfo {
             name: "a.mp4".into(),

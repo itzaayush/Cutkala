@@ -77,6 +77,21 @@ fn feature_labels_do_not_repeat_another_label() {
     }
 }
 
+/// Cutkala is a renamed FilmCraft: its interface names FilmCraft only to credit it, in every language.
+/// Command and variable names (`filmcraft-cli`, `FILMCRAFT_…`) stay as they are typed.
+#[test]
+fn the_app_never_calls_itself_filmcraft() {
+    let _english = English::hold();
+    let old_name = |text: &str| ["FilmCraft", "ArtCraft", "Filmcraft", ".fcproj"].iter().any(|name| text.contains(name));
+    let shown: Vec<String> = interface_strings().into_iter().filter(|text| old_name(text) && text != "Based on FilmCraft").collect();
+    assert!(shown.is_empty(), "{shown:#?}");
+    for (code, _) in translated() {
+        for (_, source, translation) in raw_rows(catalog_text(code)) {
+            assert!(source == "Based on FilmCraft" || !old_name(source) && !old_name(translation), "{code}: {source:?} → {translation:?}");
+        }
+    }
+}
+
 /// `tl!` and `tlf!` take plain string literals: the catalog scan (`tl_literals`) reads no other kind.
 #[test]
 fn tl_literals_are_plain_strings() {

@@ -7,12 +7,12 @@ use serde_json::{Value, json};
 use crate::{EngineError, MediaPool, Result, Services, Session};
 
 pub(crate) fn is_project_file(path: &str) -> bool {
-    std::path::Path::new(path).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("fcproj"))
+    std::path::Path::new(path).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("cutkala") || ext.eq_ignore_ascii_case("fcproj"))
 }
 
 pub(crate) fn read(services: &dyn Services, path: &str) -> Result<filmcraft_format::Loaded> {
     let bytes = services.read_file_bounded(path, filmcraft_format::MAX_PROJECT_BYTES).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
-    filmcraft_format::decode(&bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))
+    filmcraft_format::decode(&bytes).map_err(|e| EngineError::Other(format!("{path}: {}", filmcraft_format::describe(&e))))
 }
 
 pub(crate) fn import(s: &mut Session, path: &str, bin: Option<BinId>) -> Result<Value> {
@@ -55,7 +55,7 @@ pub(crate) fn import(s: &mut Session, path: &str, bin: Option<BinId>) -> Result<
     s.media.add_stored_paths(stored, Some(path));
     let missing = crate::relink::scan_items(s.project.items.range(first..).map(|(_, item)| item), &s.media, &*s.services);
     Ok(
-        json!({"format": "FilmCraft Project", "path": path, "items": items, "sequences": sequences.iter().map(|id| id.0).collect::<Vec<_>>(), "missingMedia": missing}),
+        json!({"format": "Cutkala Project", "path": path, "items": items, "sequences": sequences.iter().map(|id| id.0).collect::<Vec<_>>(), "missingMedia": missing}),
     )
 }
 

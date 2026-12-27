@@ -7,7 +7,7 @@ driver! { Driver; const CLICK_SETTLE: usize = 3; }
 #[test]
 fn folder_recovery_ui_restores_a_copy_and_limits_do_not_delete_backups() {
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("Feature.fcproj");
+    let path = tmp.path().join("Feature.cutkala");
     let folder = tmp.path().join("Feature");
     let mut project = filmcraft_project::Project::new("Feature");
     let bin = project.add_bin("Cuts", None);

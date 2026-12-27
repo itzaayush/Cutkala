@@ -20,7 +20,7 @@ fn temp_dir(tag: &str) -> std::path::PathBuf {
 #[test]
 fn saved_file_is_versioned_and_save_copy_keeps_state() {
     let d = temp_dir("schema");
-    let path = d.join("p.fcproj").to_string_lossy().to_string();
+    let path = d.join("p.cutkala").to_string_lossy().to_string();
     let mut s = demo();
     s.execute("file.saveAs", json!({"path": path})).unwrap();
     let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -28,7 +28,7 @@ fn saved_file_is_versioned_and_save_copy_keeps_state() {
     assert_eq!(v["format"], "filmcraft.project");
     s.execute("sequence.addEdit", json!({"seconds": 1.0})).unwrap();
     assert!(s.is_dirty());
-    let copy = d.join("copy.fcproj").to_string_lossy().to_string();
+    let copy = d.join("copy.cutkala").to_string_lossy().to_string();
     s.execute("file.saveCopy", json!({"path": copy})).unwrap();
     assert!(s.is_dirty(), "Save a Copy leaves the project unsaved");
     assert_eq!(s.path.as_deref(), Some(path.as_str()));
@@ -50,7 +50,7 @@ fn saved_file_is_versioned_and_save_copy_keeps_state() {
 fn legacy_project_opens_and_first_save_keeps_a_backup() {
     let d = temp_dir("legacy");
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../format/tests/fixtures/v1-edit.fcproj");
-    let path = d.join("old.fcproj");
+    let path = d.join("old.cutkala");
     std::fs::copy(&fixture, &path).unwrap();
     let p = path.to_string_lossy().to_string();
     let mut s = Session::default();
@@ -61,7 +61,7 @@ fn legacy_project_opens_and_first_save_keeps_a_backup() {
     assert!(s.drain_events().iter().any(|e| matches!(e, Event::Toast { message, .. } if message.contains("Upgraded"))));
     let r = s.execute("file.save", json!({})).unwrap();
     let backup = r["backup"].as_str().unwrap().to_string();
-    assert!(backup.ends_with("old (schema v1 backup).fcproj"), "{backup}");
+    assert!(backup.ends_with("old (schema v1 backup).cutkala"), "{backup}");
     assert_eq!(std::fs::read(&backup).unwrap(), std::fs::read(&fixture).unwrap());
     let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(v["schema_version"], filmcraft_format::SCHEMA_VERSION);
@@ -72,7 +72,29 @@ fn legacy_project_opens_and_first_save_keeps_a_backup() {
     v["schema_version"] = json!(filmcraft_format::SCHEMA_VERSION + 1);
     std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
     let e = Session::default().execute("file.open", json!({"path": p})).unwrap_err().to_string();
-    assert!(e.contains("newer version of FilmCraft"), "{e}");
+    assert!(e.contains("newer version of Cutkala"), "{e}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// FilmCraft projects have the older `.fcproj` ending: they open and import, and Save As makes a
+/// Cutkala project without touching the original.
+#[test]
+fn a_filmcraft_project_opens_and_saves_as_cutkala() {
+    let d = temp_dir("filmcraft-project");
+    let old = d.join("cut.fcproj").to_string_lossy().to_string();
+    demo().execute("file.saveAs", json!({"path": old})).unwrap();
+    let original = std::fs::read(&old).unwrap();
+    assert!(crate::project_import::is_project_file(&old), "it imports as a project, not as media");
+    let mut s = Session::default();
+    s.execute("file.open", json!({"path": old})).unwrap();
+    s.execute("sequence.addEdit", json!({"seconds": 1.0})).unwrap();
+    let new = d.join("cut.cutkala").to_string_lossy().to_string();
+    s.execute("file.saveAs", json!({"path": new})).unwrap();
+    assert_eq!(s.path.as_deref(), Some(new.as_str()), "later saves go to the Cutkala file");
+    let mut t = Session::default();
+    t.execute("file.open", json!({"path": new})).unwrap();
+    assert_eq!(*t.project, *s.project);
+    assert_eq!(std::fs::read(&old).unwrap(), original, "the FilmCraft file is unchanged");
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -80,13 +102,13 @@ fn legacy_project_opens_and_first_save_keeps_a_backup() {
 fn project_is_named_after_its_file() {
     let d = temp_dir("name");
     let mut s = demo();
-    let a = d.join("Apollo 11 - Tranquility.fcproj").to_string_lossy().to_string();
+    let a = d.join("Apollo 11 - Tranquility.cutkala").to_string_lossy().to_string();
     s.execute("file.saveAs", json!({"path": a})).unwrap();
     assert_eq!(s.project.name, "Apollo 11 - Tranquility");
     assert_eq!(s.project.root.name, "Apollo 11 - Tranquility");
     assert!(!s.is_dirty(), "renaming on Save As is not an edit");
     // Save a Copy keeps the current name.
-    let c = d.join("Backup copy.fcproj").to_string_lossy().to_string();
+    let c = d.join("Backup copy.cutkala").to_string_lossy().to_string();
     s.execute("file.saveCopy", json!({"path": c})).unwrap();
     assert_eq!(s.project.name, "Apollo 11 - Tranquility");
     s.execute("file.open", json!({"path": c})).unwrap();
@@ -100,7 +122,7 @@ fn failed_save_as_keeps_the_project_name() {
     let d = temp_dir("name-failed");
     let mut s = demo();
     let (name, root) = (s.project.name.clone(), s.project.root.name.clone());
-    let missing = d.join("no such folder").join("Renamed.fcproj").to_string_lossy().to_string();
+    let missing = d.join("no such folder").join("Renamed.cutkala").to_string_lossy().to_string();
     assert!(s.execute("file.saveAs", json!({"path": missing})).is_err());
     assert_eq!(s.project.name, name);
     assert_eq!(s.project.root.name, root);
@@ -112,7 +134,7 @@ fn failed_save_as_keeps_the_project_name() {
 #[test]
 fn bounded_read_refuses_a_file_over_the_limit() {
     let d = temp_dir("bounded-read");
-    let path = d.join("p.fcproj");
+    let path = d.join("p.cutkala");
     std::fs::write(&path, b"12345").unwrap();
     let path = path.to_string_lossy().to_string();
     assert_eq!(FsServices.read_file_bounded(&path, 5).unwrap(), b"12345");
@@ -139,7 +161,7 @@ fn new_project_answers_with_its_name_and_revision() {
 #[test]
 fn new_project_with_a_path_starts_saved() {
     let d = temp_dir("new-path");
-    let path = d.join("Trailer v1.2.fcproj").to_string_lossy().to_string();
+    let path = d.join("Trailer v1.2.cutkala").to_string_lossy().to_string();
     let mut s = demo();
     let r = s.execute("file.newProject", json!({"path": path, "name": "Ignored"})).unwrap();
     assert_eq!((&r["name"], &r["path"]), (&json!("Trailer v1.2"), &json!(path)), "named after its file");
@@ -164,11 +186,11 @@ fn new_project_at_a_path_it_cannot_use_changes_nothing() {
     let (mut s, d) = snapshot_session("new-refused");
     s.execute("file.openDemoProject", json!({})).unwrap();
     s.execute("sequence.addEdit", json!({"seconds": 1.0})).unwrap();
-    let taken = d.join("taken.fcproj");
+    let taken = d.join("taken.cutkala");
     std::fs::write(&taken, b"keep me").unwrap();
-    std::fs::create_dir_all(d.join("folder.fcproj")).unwrap();
+    std::fs::create_dir_all(d.join("folder.cutkala")).unwrap();
     let before = (s.document_epoch, s.revision);
-    for (path, why) in [(taken.clone(), "already exists"), (d.join("folder.fcproj"), "already exists"), (d.join("missing/new.fcproj"), "no folder")] {
+    for (path, why) in [(taken.clone(), "already exists"), (d.join("folder.cutkala"), "already exists"), (d.join("missing/new.cutkala"), "no folder")] {
         for force in [false, true] {
             let e = s.execute("file.newProject", json!({"path": path, "force": force})).unwrap_err().to_string();
             assert!(e.contains(why), "{e}");
@@ -218,7 +240,7 @@ fn new_project_in_a_folder_that_just_went_changes_nothing() {
     let mut s = Session::new(std::sync::Arc::new(GoneOnceListed(folder.clone())));
     s.execute("file.openDemoProject", json!({})).unwrap();
     let before = (s.document_epoch, s.revision);
-    let e = s.execute("file.newProject", json!({"path": folder.join("new.fcproj"), "force": true})).unwrap_err().to_string();
+    let e = s.execute("file.newProject", json!({"path": folder.join("new.cutkala"), "force": true})).unwrap_err().to_string();
     assert!(e.contains("no folder") && e.contains("card"), "{e}");
     assert_eq!(((s.document_epoch, s.revision), s.project.name.as_str()), (before, DEMO));
     assert!(s.path.is_none() && !folder.exists(), "no folder is made");
@@ -234,7 +256,7 @@ fn new_project_with_a_path_leaves_the_old_previews() {
     let name = "0123456789abcdef0123456789abcdef-0-10.mov";
     std::fs::write(old.join(name), b"preview").unwrap();
     s.previews.set_dir(Some(old.clone()));
-    s.execute("file.newProject", json!({"path": d.join("new.fcproj")})).unwrap();
+    s.execute("file.newProject", json!({"path": d.join("new.cutkala")})).unwrap();
     assert_ne!(s.previews.dir().unwrap(), old);
     assert!(old.join(name).exists() && !s.previews.dir().unwrap().join(name).exists());
     let _ = std::fs::remove_dir_all(&d);
@@ -254,7 +276,7 @@ fn media_paths_are_stored_relative_to_the_project_file() {
     let r = s.execute("file.import", json!({"paths": [clip.to_string_lossy()]})).unwrap();
     assert_eq!(r["errors"], json!([]), "{r}");
     let item = filmcraft_project::ItemId(r["items"][0].as_u64().unwrap());
-    let proj = d.join("cut.fcproj");
+    let proj = d.join("cut.cutkala");
     s.execute("file.saveAs", json!({"path": proj.to_string_lossy()})).unwrap();
     // the file holds the relative form; the session keeps the path it imported
     let loaded = filmcraft_format::decode(&std::fs::read(&proj).unwrap()).unwrap();
@@ -264,7 +286,7 @@ fn media_paths_are_stored_relative_to_the_project_file() {
         matches!(&s.project.item(item).unwrap().as_media().unwrap().media, filmcraft_project::MediaRef::File { path } if path == clip.to_string_lossy().as_ref())
     );
     // Save As to another folder rebases the stored path, it does not blindly copy it.
-    let other = d.join("nested").join("saveas.fcproj");
+    let other = d.join("nested").join("saveas.cutkala");
     std::fs::create_dir_all(other.parent().unwrap()).unwrap();
     s.execute("file.saveAs", json!({"path": other.to_string_lossy()})).unwrap();
     let loaded = filmcraft_format::decode(&std::fs::read(&other).unwrap()).unwrap();
@@ -277,14 +299,14 @@ fn media_paths_are_stored_relative_to_the_project_file() {
     std::fs::remove_dir(&moved).unwrap();
     std::fs::rename(&d, &moved).unwrap();
     let mut t = Session::default();
-    let r = t.execute("file.open", json!({"path": moved.join("cut.fcproj").to_string_lossy()})).unwrap();
+    let r = t.execute("file.open", json!({"path": moved.join("cut.cutkala").to_string_lossy()})).unwrap();
     assert_eq!(r["missingMedia"], json!(0), "{r}");
     let m = t.project.item(item).and_then(|i| i.as_media()).unwrap();
     assert_eq!(m.media, filmcraft_project::MediaRef::File { path: moved.join("media").join("clip.mov").to_string_lossy().into_owned() });
     // A file written by an older build holds absolute paths; it opens and finds its media too.
-    let mut doc: Value = serde_json::from_slice(&std::fs::read(moved.join("cut.fcproj")).unwrap()).unwrap();
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(moved.join("cut.cutkala")).unwrap()).unwrap();
     doc["project"]["items"][item.0.to_string()]["kind"]["Media"]["media"]["File"]["path"] = json!(moved.join("media").join("clip.mov").to_string_lossy());
-    let old = moved.join("old.fcproj");
+    let old = moved.join("old.cutkala");
     std::fs::write(&old, serde_json::to_vec(&doc).unwrap()).unwrap();
     let mut u = Session::default();
     let r = u.execute("file.open", json!({"path": old.to_string_lossy()})).unwrap();
@@ -319,7 +341,7 @@ fn a_project_file_copied_away_from_its_media_still_finds_it() {
     let r = s.execute("file.import", json!({"paths": [clip.to_string_lossy()]})).unwrap();
     let item = filmcraft_project::ItemId(r["items"][0].as_u64().unwrap());
     s.execute("media.attachProxies", json!({"item": item.0, "path": proxy.to_string_lossy()})).unwrap();
-    let template = template_dir.join("intro.fcproj");
+    let template = template_dir.join("intro.cutkala");
     s.execute("file.saveAs", json!({"path": template.to_string_lossy()})).unwrap();
     let in_memory = file_paths(&s.project, item);
     drop(s);
@@ -332,7 +354,7 @@ fn a_project_file_copied_away_from_its_media_still_finds_it() {
     // Copied alone into a folder with no media beside it: both files are still found.
     let episode = d.join("Videos").join("Episode 1");
     std::fs::create_dir_all(&episode).unwrap();
-    let copy = episode.join("episode.fcproj");
+    let copy = episode.join("episode.cutkala");
     std::fs::copy(&template, &copy).unwrap();
     let mut t = Session::default();
     let r = t.execute("file.open", json!({"path": copy.to_string_lossy()})).unwrap();
@@ -342,7 +364,7 @@ fn a_project_file_copied_away_from_its_media_still_finds_it() {
     // Saved again from there, the copy keeps working when copied once more.
     t.execute("file.save", json!({})).unwrap();
     drop(t);
-    let again = d.join("Videos").join("episode 2.fcproj");
+    let again = d.join("Videos").join("episode 2.cutkala");
     std::fs::copy(&copy, &again).unwrap();
     let mut t = Session::default();
     assert_eq!(t.execute("file.open", json!({"path": again.to_string_lossy()})).unwrap()["missingMedia"], json!(0));
@@ -354,11 +376,11 @@ fn a_project_file_copied_away_from_its_media_still_finds_it() {
     for name in ["logo.mov", "logo proxy.mov"] {
         std::fs::copy(template_dir.join("media").join(name), folder_copy.join("media").join(name)).unwrap();
     }
-    std::fs::copy(&template, folder_copy.join("intro.fcproj")).unwrap();
+    std::fs::copy(&template, folder_copy.join("intro.cutkala")).unwrap();
     let open = |find: &str| {
         let mut u = Session::default();
         u.execute("prefs.set", json!({"key": "media.findMedia", "value": find})).unwrap();
-        let r = u.execute("file.open", json!({"path": folder_copy.join("intro.fcproj").to_string_lossy()})).unwrap();
+        let r = u.execute("file.open", json!({"path": folder_copy.join("intro.cutkala").to_string_lossy()})).unwrap();
         assert_eq!(r["missingMedia"], json!(0), "{r}");
         file_paths(&u.project, item)
     };
@@ -369,7 +391,7 @@ fn a_project_file_copied_away_from_its_media_still_finds_it() {
     // A file written before the absolute paths (v0.21) has nothing to fall back to.
     let mut doc: Value = serde_json::from_slice(&std::fs::read(&template).unwrap()).unwrap();
     doc["project"].as_object_mut().unwrap().remove("saved_media_paths");
-    let older = episode.join("older.fcproj");
+    let older = episode.join("older.cutkala");
     std::fs::write(&older, serde_json::to_vec(&doc).unwrap()).unwrap();
     let mut w = Session::default();
     assert_ne!(w.execute("file.open", json!({"path": older.to_string_lossy()})).unwrap()["missingMedia"], json!(0));
@@ -381,7 +403,7 @@ fn a_project_file_copied_away_from_its_media_still_finds_it() {
 #[test]
 fn open_demo_project_clears_saved_path_so_save_does_not_overwrite() {
     let d = temp_dir("demo-path");
-    let original = d.join("original.fcproj").to_string_lossy().to_string();
+    let original = d.join("original.cutkala").to_string_lossy().to_string();
     let mut s = Session::default();
     s.execute("file.newProject", json!({"name": "Original"})).unwrap();
     s.execute("file.newBin", json!({"name": "ORIGINAL"})).unwrap();
@@ -394,13 +416,13 @@ fn open_demo_project_clears_saved_path_so_save_does_not_overwrite() {
     reopen.execute("file.open", json!({"path": original})).unwrap();
     assert!(
         reopen.project.root.children.iter().any(|e| matches!(e, filmcraft_project::BinEntry::Bin(b) if b.name == "ORIGINAL")),
-        "original.fcproj still has the ORIGINAL bin"
+        "original.cutkala still has the ORIGINAL bin"
     );
     let _ = std::fs::remove_dir_all(&d);
 }
 
 /// The Demo Project's name, which its auto-save versions are named after.
-const DEMO: &str = "FilmCraft – Demo Project";
+const DEMO: &str = "Cutkala – Demo Project";
 
 fn snapshot_session(tag: &str) -> (Session, std::path::PathBuf) {
     let d = std::env::temp_dir().join(format!("fc-{tag}-{}", std::process::id()));
@@ -436,7 +458,7 @@ fn new_project_and_open_write_nothing_for_a_clean_project() {
     let (mut s, d) = snapshot_session("snap-clean");
     let r = s.execute("file.newProject", json!({"name": "A"})).unwrap();
     assert!(r["snapshot"].is_null());
-    let path = d.join("p.fcproj").to_string_lossy().to_string();
+    let path = d.join("p.cutkala").to_string_lossy().to_string();
     s.execute("file.saveAs", json!({"path": path})).unwrap();
     assert!(!s.is_dirty());
     let r = s.execute("file.open", json!({"path": path})).unwrap();
@@ -447,7 +469,7 @@ fn new_project_and_open_write_nothing_for_a_clean_project() {
 #[test]
 fn open_snapshots_a_dirty_project_first() {
     let (mut s, d) = snapshot_session("snap-open");
-    let other = d.join("other.fcproj").to_string_lossy().to_string();
+    let other = d.join("other.cutkala").to_string_lossy().to_string();
     s.execute("file.saveAs", json!({"path": other})).unwrap();
     s.execute("file.openDemoProject", json!({})).unwrap();
     s.execute("sequence.addEdit", json!({"seconds": 1.0})).unwrap();
@@ -465,7 +487,7 @@ fn a_replaced_saved_project_is_listed_from_its_own_directory() {
     let (mut s, d) = snapshot_session("snap-dir");
     let elsewhere = d.join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
-    let path = elsewhere.join("film.fcproj").to_string_lossy().to_string();
+    let path = elsewhere.join("film.cutkala").to_string_lossy().to_string();
     s.execute("file.openDemoProject", json!({})).unwrap();
     s.execute("file.saveAs", json!({"path": path})).unwrap();
     s.execute("sequence.addEdit", json!({"seconds": 1.0})).unwrap();
@@ -483,7 +505,7 @@ fn a_folder_that_snapshots_keep_going_to_stays_listed() {
     let replace = |s: &mut Session, n: usize| {
         let dir = d.join(format!("folder{n}"));
         std::fs::create_dir_all(&dir).unwrap();
-        s.execute("file.saveAs", json!({"path": dir.join("film.fcproj").to_string_lossy()})).unwrap();
+        s.execute("file.saveAs", json!({"path": dir.join("film.cutkala").to_string_lossy()})).unwrap();
         s.execute("file.newBin", json!({"name": "Edit"})).unwrap();
         let r = s.execute("file.newProject", json!({"name": "Next"})).unwrap();
         std::path::PathBuf::from(r["snapshot"].as_str().unwrap()).parent().unwrap().to_path_buf()
@@ -538,7 +560,7 @@ fn opening_the_only_retained_version_is_not_rotated_away() {
     assert!(r.is_ok(), "{r:?}");
     assert_eq!(s.project.name, DEMO);
     assert!(s.is_dirty(), "the opened version was rotated away: nothing backs it, so it stays unsaved");
-    assert!(s.execute("file.open", json!({"path": "/nonexistent/x.fcproj"})).is_err());
+    assert!(s.execute("file.open", json!({"path": "/nonexistent/x.cutkala"})).is_err());
 }
 
 /// A version dated far in the future sorts as the newest, so with a one-version limit every snapshot is
@@ -551,7 +573,7 @@ fn a_snapshot_that_cannot_be_kept_refuses_the_replacement() {
     s.execute("sequence.addEdit", json!({"seconds": 1.0})).unwrap();
     let dir = d.join(filmcraft_format::autosave::AUTO_SAVE_DIR);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(format!("{DEMO}-2026-01-01_00-00-00-9223372036854775807.fcproj")), b"x").unwrap();
+    std::fs::write(dir.join(format!("{DEMO}-2026-01-01_00-00-00-9223372036854775807.cutkala")), b"x").unwrap();
     let e = s.execute("file.newProject", json!({"name": "Next"})).unwrap_err().to_string();
     assert!(e.contains("force"), "{e}");
     assert_eq!(s.project.name, DEMO, "the dirty project is kept");
@@ -572,7 +594,7 @@ fn a_dirty_project_with_nowhere_to_keep_a_copy_is_not_discarded_silently() {
     assert!(s.is_dirty());
     let d = std::env::temp_dir().join(format!("fc-nowhere-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
-    let other = d.join("o.fcproj").to_string_lossy().to_string();
+    let other = d.join("o.cutkala").to_string_lossy().to_string();
     let mut t = Session::default();
     t.execute("file.saveAs", json!({"path": other})).unwrap();
     assert!(s.execute("file.open", json!({"path": other})).unwrap_err().to_string().contains("force"));
@@ -605,7 +627,7 @@ fn a_snapshot_keeps_document_relative_media_pointing_at_the_original_files() {
     let relative = "media/clip.mp4";
     let mut p = (*s.project).clone();
     p.items.get_mut(&id).and_then(|i| i.as_media_mut()).unwrap().media = filmcraft_project::MediaRef::File { path: relative.into() };
-    let cut = films.join("cut.fcproj").to_string_lossy().to_string();
+    let cut = films.join("cut.cutkala").to_string_lossy().to_string();
     std::fs::write(&cut, filmcraft_format::encode(&p, false)).unwrap();
     s.execute("file.open", json!({"path": cut})).unwrap();
     s.execute("sequence.addEdit", json!({"seconds": 1.0})).unwrap();
@@ -660,7 +682,7 @@ fn list_auto_saves_lists_only_auto_save_folders() {
     let (mut s, d) = snapshot_session("snap-list-dir");
     let elsewhere = d.join("not-an-auto-save-folder");
     std::fs::create_dir_all(&elsewhere).unwrap();
-    std::fs::write(elsewhere.join("secret-2026-01-01_00-00-00-1767225600.fcproj"), b"x").unwrap();
+    std::fs::write(elsewhere.join("secret-2026-01-01_00-00-00-1767225600.cutkala"), b"x").unwrap();
     let e = s.execute("file.listAutoSaves", json!({"name": "secret", "dir": elsewhere})).unwrap_err().to_string();
     assert!(e.contains("auto-save folder"), "{e}");
     // the current project's own folder and the one a snapshot went to are fine
@@ -694,7 +716,7 @@ fn a_snapshot_and_an_auto_save_in_the_same_second_both_survive() {
 #[test]
 fn reopening_the_open_project_keeps_its_unsaved_edits() {
     let (mut s, d) = snapshot_session("snap-reopen");
-    let path = d.join("film.fcproj").to_string_lossy().to_string();
+    let path = d.join("film.cutkala").to_string_lossy().to_string();
     s.execute("file.openDemoProject", json!({})).unwrap();
     s.execute("file.saveAs", json!({"path": path})).unwrap();
     s.execute("sequence.addEdit", json!({"seconds": 1.0})).unwrap();
@@ -737,7 +759,7 @@ fn demo_open_lasts_until_another_project_or_a_file_replaces_the_demo() {
     s.execute("file.newProject", json!({"name": "Other"})).unwrap();
     assert!(!s.demo_open(), "a new project replaced it");
     s.execute("file.openDemoProject", json!({})).unwrap();
-    s.execute("file.saveAs", json!({"path": d.join("cut.fcproj").to_string_lossy()})).unwrap();
+    s.execute("file.saveAs", json!({"path": d.join("cut.cutkala").to_string_lossy()})).unwrap();
     assert!(!s.demo_open(), "saved, it is that file's project");
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -773,7 +795,7 @@ fn opening_a_file_at_launch_does_not_mark_the_project_edited() {
     }
     // a project opened from a file has the import only in memory: closing still asks to save
     let mut s = demo();
-    let saved = temp_dir("startup-import-saved").join("saved.fcproj").to_string_lossy().to_string();
+    let saved = temp_dir("startup-import-saved").join("saved.cutkala").to_string_lossy().to_string();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     assert!(!s.is_dirty());
     s.import_startup_media(std::slice::from_ref(&wav)).unwrap();

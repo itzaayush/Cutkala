@@ -347,7 +347,7 @@ fn the_timeline_comes_back_as_it_was_set_up() {
 #[test]
 fn a_projects_own_track_heights_win_over_the_kept_setup() {
     let data = data_dir("timeline-project");
-    let path = data.join("own.fcproj").to_string_lossy().to_string();
+    let path = data.join("own.cutkala").to_string_lossy().to_string();
     let heights = |d: &mut Driver| (d.app().ui.timeline.video_track_h, d.app().ui.timeline.audio_track_h);
     let mut d = Driver::launch(&data);
     d.ok("ui.set", json!({"timeline": {"videoTrackHeight": 96.0, "audioTrackHeight": 72.0}}));

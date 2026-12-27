@@ -13,8 +13,7 @@ mod build_channel;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../../assets/app-icon/filmcraft.ico");
-    println!("cargo:rerun-if-changed=../../assets/app-icon/filmcraft-nightly.ico");
+    println!("cargo:rerun-if-changed=../../assets/app-icon/cutkala.ico");
     println!("cargo:rerun-if-env-changed=FILMCRAFT_REQUIRE_WINRES");
     println!("cargo:rerun-if-env-changed=FILMCRAFT_BUILD_CHANNEL");
     println!("cargo:rerun-if-env-changed=FILMCRAFT_VERSION");
@@ -71,11 +70,11 @@ mod windows {
     pub fn embed_resources(nightly: bool, version: &str) {
         let mut res = winresource::WindowsResource::new();
         res.set_icon(super::build_channel::windows_icon_path(nightly))
-            .set("ProductName", if nightly { "FilmCraft Nightly" } else { "FilmCraft" })
-            .set("FileDescription", if nightly { "FilmCraft Nightly video editor" } else { "FilmCraft video editor" })
-            .set("LegalCopyright", "Copyright (c) the FilmCraft contributors. MIT OR Apache-2.0.")
-            .set("OriginalFilename", "filmcraft.exe")
-            .set("InternalName", "filmcraft");
+            .set("ProductName", if nightly { "Cutkala Nightly" } else { "Cutkala" })
+            .set("FileDescription", if nightly { "Cutkala Nightly video editor" } else { "Cutkala video editor" })
+            .set("LegalCopyright", "Copyright (c) the Cutkala contributors. MIT OR Apache-2.0.")
+            .set("OriginalFilename", "cutkala.exe")
+            .set("InternalName", "cutkala");
         if nightly {
             // The Launcher verifies the PE ProductVersion against the exact feed identity, not FileVersion.
             res.set("ProductVersion", version);

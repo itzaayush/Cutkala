@@ -780,7 +780,7 @@ mod tests {
     #[test]
     fn a_revision_is_sized_as_the_document_it_reads_as() {
         let tmp = tempfile::tempdir().unwrap();
-        let (source, folder) = (tmp.path().join("source.fcproj"), tmp.path().join("folder"));
+        let (source, folder) = (tmp.path().join("source.cutkala"), tmp.path().join("folder"));
         let mut project = Project::new("Feature");
         for n in 0..100 {
             let bin = project.add_bin(&format!("Bin {n}"), None);

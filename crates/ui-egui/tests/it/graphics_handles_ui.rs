@@ -445,7 +445,7 @@ fn new_project_without_a_sequence_clears_the_ime_edit() {
 #[test]
 fn reopening_the_project_with_the_same_ids_ends_the_text_edit() {
     let dir = tempfile::tempdir().unwrap();
-    let copy = dir.path().join("copy.fcproj");
+    let copy = dir.path().join("copy.cutkala");
     let mut d = Driver::new();
     let clip = d.start_point_text();
     d.ok("ui.type", json!({"text": "x"}));

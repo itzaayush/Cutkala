@@ -122,7 +122,7 @@ fn private_dir(prefix: &str) -> std::path::PathBuf {
 /// A project in a new folder of its own.
 fn lock_test_project(tag: &str) -> (std::path::PathBuf, String) {
     let dir = private_dir(&format!("fc-cli-lock-{tag}"));
-    let proj = dir.join("p.fcproj").to_str().unwrap().to_string();
+    let proj = dir.join("p.cutkala").to_str().unwrap().to_string();
     json_out(&cli(&["--demo", "--save-as", &proj, "exec", "file.newBin", "name=start"]));
     (dir, proj)
 }
@@ -179,7 +179,7 @@ fn parallel_saves_keep_every_edit() {
 fn a_save_in_place_waits_for_the_lock_then_edits_the_latest_project() {
     let (dir, proj) = lock_test_project("wait");
     for save in [&["--save"][..], &["--save-as", proj.as_str()]] {
-        let held = hold_lock(&dir, "p.fcproj");
+        let held = hold_lock(&dir, "p.cutkala");
         let before = std::fs::read(&proj).unwrap();
         let name = format!("name=waited-{}", save.len());
         let args = [&["--project", proj.as_str()][..], save, &["exec", "file.newBin", &name]].concat();
@@ -204,10 +204,10 @@ fn a_save_in_place_waits_for_the_lock_then_edits_the_latest_project() {
 #[test]
 fn a_symlinked_project_keeps_its_lock_after_a_save() {
     let (dir, proj) = lock_test_project("symlink");
-    let link = dir.join("link.fcproj");
+    let link = dir.join("link.cutkala");
     std::os::unix::fs::symlink(&proj, &link).unwrap();
     for name in ["name=first", "name=second"] {
-        let held = hold_lock(&dir, "p.fcproj");
+        let held = hold_lock(&dir, "p.cutkala");
         let mut child = start_waiting_run(&["--project", link.to_str().unwrap(), "--save", "exec", "file.newBin", name]);
         drop(held);
         assert!(child.wait().unwrap().success(), "{name}");
@@ -220,8 +220,8 @@ fn a_symlinked_project_keeps_its_lock_after_a_save() {
 #[test]
 fn a_save_through_a_symlink_edits_the_file_it_points_to() {
     let (dir, proj) = lock_test_project("through-link");
-    let link = dir.join("link.fcproj");
-    std::os::unix::fs::symlink("p.fcproj", &link).unwrap();
+    let link = dir.join("link.cutkala");
+    std::os::unix::fs::symlink("p.cutkala", &link).unwrap();
     let link = link.to_str().unwrap();
     json_out(&cli(&["--project", link, "--save", "exec", "file.newBin", "name=via-save"]));
     json_out(&cli(&["--project", link, "--save-as", link, "exec", "file.newBin", "name=via-save-as"]));
@@ -236,8 +236,8 @@ fn a_save_through_a_symlink_edits_the_file_it_points_to() {
 #[test]
 fn runs_that_do_not_save_in_place_ignore_the_lock() {
     let (dir, proj) = lock_test_project("ignore");
-    let other = dir.join("other.fcproj").to_str().unwrap().to_string();
-    let _held = hold_lock(&dir, "p.fcproj");
+    let other = dir.join("other.cutkala").to_str().unwrap().to_string();
+    let _held = hold_lock(&dir, "p.cutkala");
     let cases: [&[&str]; 3] = [
         &["--project", &proj, "inspect", "project"],
         &["--project", &proj, "exec", "file.newBin", "name=copy-only"],
@@ -272,14 +272,14 @@ fn a_save_through_a_symlink_waits_for_a_save_through_the_real_path() {
     let (dir, _) = lock_test_project("link-and-real");
     std::fs::create_dir_all(dir.join("links")).unwrap();
     // one run through a direct link and one through a chain of two links
-    let direct = dir.join("links/direct.fcproj");
-    symlink("../p.fcproj", &direct).unwrap();
-    let (first, chained) = (dir.join("links/first.fcproj"), dir.join("chained.fcproj"));
-    symlink("../p.fcproj", &first).unwrap();
+    let direct = dir.join("links/direct.cutkala");
+    symlink("../p.cutkala", &direct).unwrap();
+    let (first, chained) = (dir.join("links/first.cutkala"), dir.join("chained.cutkala"));
+    symlink("../p.cutkala", &first).unwrap();
     symlink(&first, &chained).unwrap();
     for (n, through) in [&direct, &chained].into_iter().enumerate() {
         // what a run through the real path holds while it edits
-        let held = hold_lock(&dir, "p.fcproj");
+        let held = hold_lock(&dir, "p.cutkala");
         let name = format!("name=through-link-{n}");
         let mut child = start_waiting_run(&["--project", through.to_str().unwrap(), "--save", "exec", "file.newBin", &name]);
         drop(held);
@@ -295,9 +295,9 @@ fn a_save_through_a_symlink_waits_for_a_save_through_the_real_path() {
 fn a_link_sharing_a_lock_file_with_its_file_does_not_wait_on_itself() {
     let (dir, _) = lock_test_project("long-names");
     let prefix = "p".repeat(200);
-    let real = dir.join(format!("{prefix}-real.fcproj"));
+    let real = dir.join(format!("{prefix}-real.cutkala"));
     json_out(&cli(&["--demo", "--save-as", real.to_str().unwrap(), "exec", "file.newBin", "name=start"]));
-    let link = dir.join(format!("{prefix}-link.fcproj"));
+    let link = dir.join(format!("{prefix}-link.cutkala"));
     std::os::unix::fs::symlink(real.file_name().unwrap(), &link).unwrap();
     let mut child = crate::filmcraft_command()
         .args(["--project", link.to_str().unwrap(), "--save", "exec", "file.newBin", "name=long"])
@@ -327,11 +327,11 @@ fn a_link_sharing_a_lock_file_with_its_file_does_not_wait_on_itself() {
 fn runs_through_two_crossed_links_do_not_wait_on_each_other() {
     let (dir, _) = lock_test_project("crossed");
     let (a, b) = ("a".repeat(200), "b".repeat(200));
-    let (target_a, target_b) = (format!("{b}-target-a.fcproj"), format!("{a}-target-b.fcproj"));
+    let (target_a, target_b) = (format!("{b}-target-a.cutkala"), format!("{a}-target-b.cutkala"));
     for target in [&target_a, &target_b] {
         json_out(&cli(&["--demo", "--save-as", dir.join(target).to_str().unwrap(), "exec", "file.newBin", "name=start"]));
     }
-    let (link_a, link_b) = (dir.join(format!("{a}-link-a.fcproj")), dir.join(format!("{b}-link-b.fcproj")));
+    let (link_a, link_b) = (dir.join(format!("{a}-link-a.cutkala")), dir.join(format!("{b}-link-b.cutkala")));
     std::os::unix::fs::symlink(&target_a, &link_a).unwrap();
     std::os::unix::fs::symlink(&target_b, &link_b).unwrap();
     let held = hold_lock(&dir, &b);
@@ -371,8 +371,8 @@ fn two_writers_through_one_link_keep_every_saved_edit() {
     use std::io::{BufRead, Read};
     use std::os::unix::fs::PermissionsExt;
     let (dir, proj) = lock_test_project("mixed-access");
-    let link = dir.join("team.fcproj");
-    std::os::unix::fs::symlink("p.fcproj", &link).unwrap();
+    let link = dir.join("team.cutkala");
+    std::os::unix::fs::symlink("p.cutkala", &link).unwrap();
     let link = link.to_str().unwrap();
     // The first writer takes the lock, reads the project and starts editing. Its results fill the
     // pipe this test doesn't read yet, so it stops there with the lock held and its edits unsaved.
@@ -390,7 +390,7 @@ fn two_writers_through_one_link_keep_every_saved_edit() {
     let mut line = String::new();
     results.read_line(&mut line).unwrap();
     assert!(line.contains("\"ok\":true"), "{line}");
-    let file_lock = dir.join(".p.fcproj.lock");
+    let file_lock = dir.join(".p.cutkala.lock");
     std::fs::set_permissions(&file_lock, std::fs::Permissions::from_mode(0o444)).unwrap();
     // root writes it anyway, and then the second writer is no different from the first
     let skip = std::fs::OpenOptions::new().write(true).open(&file_lock).is_ok();
@@ -436,7 +436,7 @@ fn two_writers_through_one_link_keep_every_saved_edit() {
 fn a_lock_file_the_run_cannot_open_stops_the_save() {
     use std::os::unix::fs::PermissionsExt;
     let (dir, proj) = lock_test_project("unreadable-lock");
-    let file_lock = dir.join(".p.fcproj.lock");
+    let file_lock = dir.join(".p.cutkala.lock");
     std::fs::write(&file_lock, b"").unwrap();
     std::fs::set_permissions(&file_lock, std::fs::Permissions::from_mode(0o000)).unwrap();
     // root opens it anyway
@@ -456,7 +456,7 @@ fn a_lock_file_the_run_cannot_open_stops_the_save() {
 #[test]
 fn a_lock_path_that_is_a_folder_stops_the_save() {
     let (dir, proj) = lock_test_project("folder-lock");
-    std::fs::create_dir(dir.join(".p.fcproj.lock")).unwrap();
+    std::fs::create_dir(dir.join(".p.cutkala.lock")).unwrap();
     let out = cli(&["--project", &proj, "--save", "exec", "file.newBin", "name=unlocked"]);
     assert_eq!(out.status.code(), Some(1), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(String::from_utf8_lossy(&out.stderr).contains("nothing was saved"));
@@ -468,10 +468,10 @@ fn a_lock_path_that_is_a_folder_stops_the_save() {
 #[test]
 fn a_missing_project_gets_no_lock_file_and_keeps_its_error() {
     let (dir, _) = lock_test_project("missing");
-    let gone = dir.join("gone.fcproj").to_str().unwrap().to_string();
+    let gone = dir.join("gone.cutkala").to_str().unwrap().to_string();
     let plain = cli(&["--project", &gone, "inspect", "project"]);
     assert_eq!(plain.status.code(), Some(1));
-    let other = dir.join("other.fcproj").to_str().unwrap().to_string();
+    let other = dir.join("other.cutkala").to_str().unwrap().to_string();
     // saving in place, saving elsewhere, or not saving: the error is the one opening gives
     for save in [&["--save"][..], &["--save-as", gone.as_str()], &["--save-as", other.as_str()], &[]] {
         let args = [&["--project", gone.as_str()][..], save, &["exec", "file.newBin", "name=copy-only"]].concat();
@@ -479,8 +479,8 @@ fn a_missing_project_gets_no_lock_file_and_keeps_its_error() {
         assert_eq!(o.status.code(), Some(1), "{save:?}");
         assert_eq!(String::from_utf8_lossy(&o.stderr), String::from_utf8_lossy(&plain.stderr), "{save:?}");
     }
-    assert!(!dir.join(".gone.fcproj.lock").exists());
-    assert!(!dir.join("other.fcproj").exists());
+    assert!(!dir.join(".gone.cutkala.lock").exists());
+    assert!(!dir.join("other.cutkala").exists());
     // --project with --bridge stays a usage error.
     assert_eq!(cli(&["--bridge", "127.0.0.1:1", "--project", &gone, "--save", "exec", "file.newBin", "name=copy-only"]).status.code(), Some(2));
     let _ = std::fs::remove_dir_all(&dir);
@@ -515,11 +515,11 @@ fn a_run_that_stops_saves_nothing_and_says_so() {
     assert!(stderr.contains("line 2 failed, so the run stopped before saving to"), "{stderr}");
     assert!(!saved("stopped"));
 
-    let other = dir.join("other.fcproj").to_str().unwrap().to_string();
+    let other = dir.join("other.cutkala").to_str().unwrap().to_string();
     let (code, _, stderr) = run(&["--save-as", &other], &(bin("stopped-as") + fails));
     assert_eq!(code, Some(1));
     assert!(stderr.contains(&format!("stopped before saving to {other}.")), "{stderr}");
-    assert!(!dir.join("other.fcproj").exists());
+    assert!(!dir.join("other.cutkala").exists());
     // a line of the script saved the file already: the message mustn't call it unchanged
     let save_line = format!("{}\n", json!({"id": "file.saveAs", "params": {"path": other}}));
     let (code, _, stderr) = run(&["--save-as", &other], &(bin("saved-by-a-line") + &save_line + fails));
@@ -547,7 +547,7 @@ fn a_run_that_stops_saves_nothing_and_says_so() {
 #[test]
 fn exec_save_as_then_reopen() {
     let dir = private_dir("fc-cli");
-    let proj = dir.join("p.fcproj");
+    let proj = dir.join("p.cutkala");
     let p = proj.to_str().unwrap();
     json_out(&cli(&["--demo", "exec", "file.newBin", "name=CLI Selects", "--save-as", p]));
     let tree = json_out(&cli(&["--project", p, "inspect", "project"]));
@@ -620,7 +620,7 @@ fn run_waits_for_background_jobs() {
     assert!(o.status.success(), "{stdout}");
     assert_eq!(queue_start_item_status(&stdout), "done", "{stdout}");
     assert!(std::fs::metadata(&queued).map(|m| m.len() > 44).unwrap_or(false), "{stdout}");
-    assert!(collected.join("collected.fcproj").is_file(), "{stdout}");
+    assert!(collected.join("collected.cutkala").is_file(), "{stdout}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -678,7 +678,7 @@ fn run_and_exec_keep_an_explicit_wait_false() {
 #[test]
 fn single_frame_in_out_export_warns_in_json_and_stderr() {
     let dir = private_dir("fc-cli-single-frame");
-    let project = dir.join("marked.fcproj");
+    let project = dir.join("marked.cutkala");
     let script = dir.join("marks.jsonl");
     std::fs::write(&script, "{\"id\":\"markers.markIn\",\"params\":{\"frame\":12}}\n{\"id\":\"markers.markOut\",\"params\":{\"frame\":12}}\n").unwrap();
     let setup = cli(&["--demo", "--save-as", project.to_str().unwrap(), "run", script.to_str().unwrap()]);
@@ -950,7 +950,7 @@ fn run_with_closed_stdout(args: &[&str], script: &[u8]) -> Output {
 #[test]
 fn closed_stdout_still_runs_the_script_and_saves() {
     let dir = private_dir("fc-cli-pipe");
-    let proj = dir.join("p.fcproj");
+    let proj = dir.join("p.cutkala");
     let p = proj.to_str().unwrap();
     let script = b"{\"id\":\"file.newBin\",\"params\":{\"name\":\"Piped One\"}}\n{\"id\":\"file.newBin\",\"params\":{\"name\":\"Piped Two\"}}\n";
     let out = run_with_closed_stdout(&["--demo", "--save-as", p, "run", "-"], script);
@@ -995,7 +995,7 @@ fn render_rejects_bad_numbers() {
 fn export_with_missing_media_fails_unless_allowed() {
     let dir = private_dir("fc-cli-1054");
     let f = |n: &str| dir.join(n).to_str().unwrap().to_string();
-    let (still, proj) = (f("still.png"), f("p.fcproj"));
+    let (still, proj) = (f("still.png"), f("p.cutkala"));
     let o = cli(&["--demo", "render", "--seconds", "1", "--scale", "0.1", "--out", &still]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     json_out(&cli(&["exec", "file.newSequence", "name=s", "width=64", "height=36", "fps=24", "--save-as", &proj]));

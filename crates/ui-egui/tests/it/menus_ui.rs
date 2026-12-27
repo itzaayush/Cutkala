@@ -596,8 +596,8 @@ fn reveal_in_finder_opens_an_imported_clip() {
 fn saved_projects_are_listed_in_home_and_open_recent() {
     let dir = std::env::temp_dir().join(format!("fc-ui-recent-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let a = dir.join("first cut.fcproj").to_string_lossy().to_string();
-    let b = dir.join("second cut.fcproj").to_string_lossy().to_string();
+    let a = dir.join("first cut.cutkala").to_string_lossy().to_string();
+    let b = dir.join("second cut.cutkala").to_string_lossy().to_string();
     let mut d = Driver::new();
     d.exec("file.saveAs", json!({"path": a}));
     d.exec("file.newProject", json!({"name": "Second"}));
@@ -605,7 +605,7 @@ fn saved_projects_are_listed_in_home_and_open_recent() {
     let menus = d.ok("ui.menu.list", json!({}));
     let recent: Vec<&Value> = menus.as_array().unwrap().iter().filter(|m| m["path"] == json!(["File", "Open Recent"])).collect();
     let labels: Vec<&str> = recent.iter().map(|m| m["label"].as_str().unwrap()).collect();
-    assert_eq!(labels, ["second cut.fcproj", "first cut.fcproj", "Clear Recent Files"]);
+    assert_eq!(labels, ["second cut.cutkala", "first cut.cutkala", "Clear Recent Files"]);
     assert_eq!(recent[0]["id"], "file.openRecent.0");
     // File ▸ Open Recent reopens the older one, which moves to the top
     d.menu("file.openRecent.1");
@@ -638,7 +638,7 @@ fn saved_projects_are_listed_in_home_and_open_recent() {
             .position(|row| row["role"] == "ListItem" && row["name"].as_str().is_some_and(|name| name.starts_with(file)))
             .unwrap_or_else(|| panic!("a Home row for {file}"))
     };
-    let (first, second) = (row_of("first cut.fcproj"), row_of("second cut.fcproj"));
+    let (first, second) = (row_of("first cut.cutkala"), row_of("second cut.cutkala"));
     assert!(first < second, "most recent project appears first");
     let second_id = reading[second]["id"].clone();
     d.ok("ui.click", json!({"id": second_id}));
@@ -660,7 +660,7 @@ fn saving_the_project_says_where_in_the_status_bar() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut d = Driver::new();
     let status = |d: &mut Driver| d.app().ui.status.clone();
-    let first = dir.join("first.fcproj").to_string_lossy().to_string();
+    let first = dir.join("first.cutkala").to_string_lossy().to_string();
     d.ok("ui.menu.invoke", json!({"id": "file.saveAs", "params": {"path": first}}));
     assert!(status(&mut d).contains(&first));
     d.app().ui.status.clear();
@@ -669,7 +669,7 @@ fn saving_the_project_says_where_in_the_status_bar() {
     d.app().ui.status.clear();
     d.menu("file.saveAll");
     assert!(status(&mut d).contains(&first));
-    let copy = dir.join("copy.fcproj").to_string_lossy().to_string();
+    let copy = dir.join("copy.cutkala").to_string_lossy().to_string();
     d.ok("ui.menu.invoke", json!({"id": "file.saveCopy", "params": {"path": copy}}));
     assert!(status(&mut d).contains(&copy));
     let _ = std::fs::remove_dir_all(&dir);
@@ -686,7 +686,7 @@ fn the_menus_follow_the_mode_tabs_and_the_title_sits_between_them_and_the_end() 
     let export = egui_rect(d.expect_rect("header.mode.export"));
     let file = egui_rect(d.expect_rect("menu.File"));
     let help = egui_rect(d.expect_rect("menu.Help"));
-    let discord = egui_rect(d.expect_rect("header.discord"));
+    let end = egui_rect(d.expect_rect("header.workspaceName"));
     assert!(file.left() >= export.right(), "File {file:?} comes after Export {export:?}");
     assert!(file.left() - export.right() < file.width(), "File {file:?} follows Export {export:?} with no room between");
     let name = d.app().session.project.name.clone();
@@ -699,7 +699,7 @@ fn the_menus_follow_the_mode_tabs_and_the_title_sits_between_them_and_the_end() 
         .map(|node| node.rect())
         .min_by(|a, b| a.width().total_cmp(&b.width()))
         .unwrap_or_else(|| panic!("the title {shown} shows apart from the bar"));
-    assert!(title.left() >= help.right() && title.right() <= discord.left(), "the title {title:?} lies between Help {help:?} and Discord {discord:?}");
+    assert!(title.left() >= help.right() && title.right() <= end.left(), "the title {title:?} lies between Help {help:?} and the end controls {end:?}");
 }
 
 /// Undo and Copy invoked as menu commands while a text field has the keyboard (the Project search) go to the field,

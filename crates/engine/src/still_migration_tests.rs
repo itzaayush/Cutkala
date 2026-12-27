@@ -112,7 +112,7 @@ fn legacy_built(dir: &Path, o: u16) -> (Session, ItemId) {
 
 fn legacy_project(dir: &Path, o: u16) -> (Session, ItemId) {
     let (mut s, item) = legacy_built(dir, o);
-    let proj = dir.join("legacy.fcproj");
+    let proj = dir.join("legacy.cutkala");
     s.execute("file.save", json!({"path": proj.to_string_lossy()})).unwrap();
     (reopen(&proj), item)
 }
@@ -281,13 +281,13 @@ fn a_legacy_portrait_still_is_migrated_on_open() {
         let want_pos = placed_motion_param(&s, item, "position");
         let want_scale = placed_motion_param(&s, item, "scale");
         let want_rot = placed_motion_param(&s, item, "rotation");
-        let mut s = save_and_reopen(&mut s, &dir.join("legacy.fcproj"));
+        let mut s = save_and_reopen(&mut s, &dir.join("legacy.cutkala"));
         assert_eq!(stored_size(&s, item), (20, 40), "orientation {o}: the stored size is swapped to the oriented one");
         assert_eq!(placed_anchor(&s, item), (10.0, 20.0), "orientation {o}: the anchor turns with the size");
         assert_eq!(placed_motion_param(&s, item, "position"), want_pos, "orientation {o}: position is unchanged");
         assert_eq!(placed_motion_param(&s, item, "scale"), want_scale, "orientation {o}: scale is unchanged");
         assert_eq!(placed_motion_param(&s, item, "rotation"), want_rot, "orientation {o}: rotation is unchanged");
-        let s = save_and_reopen(&mut s, &dir.join("migrated.fcproj"));
+        let s = save_and_reopen(&mut s, &dir.join("migrated.cutkala"));
         assert_eq!(stored_size(&s, item), (20, 40), "orientation {o}: second reopen keeps stored size");
         assert_eq!(placed_anchor(&s, item), (10.0, 20.0), "orientation {o}: second reopen keeps anchor without drift");
         let _ = std::fs::remove_dir_all(&dir);
@@ -300,7 +300,7 @@ fn a_current_project_opens_unchanged() {
     let png = dir.join("photo.png");
     oriented_png(&png, 40, 20, 6);
     let mut s = Session::default();
-    let proj = dir.join("current.fcproj");
+    let proj = dir.join("current.cutkala");
     let item = import_place_save(&mut s, &png, &proj);
     assert_eq!(placed_anchor(&s, item), (10.0, 20.0), "a fresh placement anchors at the oriented centre");
     let s = reopen(&proj);
@@ -317,7 +317,7 @@ fn an_unturned_still_and_a_movie_are_not_migrated() {
     let png = dir.join("flat.png");
     oriented_png(&png, 40, 20, 1);
     let mut s = Session::default();
-    let proj = dir.join("flat.fcproj");
+    let proj = dir.join("flat.cutkala");
     let item = import_place_save(&mut s, &png, &proj);
     let s = reopen(&proj);
     assert_eq!(stored_size(&s, item), (40, 20));
@@ -335,7 +335,7 @@ fn an_unturned_still_and_a_movie_are_not_migrated() {
         Ok(())
     })
     .unwrap();
-    let proj = dir.join("movie.fcproj");
+    let proj = dir.join("movie.cutkala");
     s.execute("file.save", json!({"path": proj.to_string_lossy()})).unwrap();
     let s = reopen(&proj);
     assert_eq!(stored_size(&s, movie), (20, 40), "movies keep their stored size");
@@ -353,12 +353,12 @@ fn a_legacy_noncentre_anchor_turns_with_the_orientation() {
         set_anchor(&mut s, item, 4.0, 6.0, 30.0, 15.0);
         set_position(&mut s, item, 320.0, 180.0);
         let want_pos = placed_motion_param(&s, item, "position");
-        let mut s = save_and_reopen(&mut s, &dir.join("legacy.fcproj"));
+        let mut s = save_and_reopen(&mut s, &dir.join("legacy.cutkala"));
         assert_eq!(stored_size(&s, item), (20, 40), "orientation {o}: the stored size is swapped to the oriented one");
         assert_eq!(placed_anchor(&s, item), turned_anchor(o, 4.0, 6.0), "orientation {o}: a noncentre anchor turns with the picture");
         assert_eq!(placed_anchor_keyframes(&s, item), vec![turned_anchor(o, 30.0, 15.0)], "orientation {o}: a keyframed anchor turns too");
         assert_eq!(placed_motion_param(&s, item, "position"), want_pos, "orientation {o}: position is unchanged");
-        let s = save_and_reopen(&mut s, &dir.join("migrated.fcproj"));
+        let s = save_and_reopen(&mut s, &dir.join("migrated.cutkala"));
         assert_eq!(stored_size(&s, item), (20, 40), "orientation {o}: second reopen keeps size");
         assert_eq!(placed_anchor(&s, item), turned_anchor(o, 4.0, 6.0), "orientation {o}: second reopen keeps anchor");
         assert_eq!(placed_anchor_keyframes(&s, item), vec![turned_anchor(o, 30.0, 15.0)], "orientation {o}: second reopen keeps keyframes");
@@ -382,12 +382,12 @@ fn a_clip_placed_from_a_subclip_is_migrated_too() {
         set_anchor(&mut s, sub, 4.0, 6.0, 30.0, 15.0);
         set_position(&mut s, sub, 111.0, 222.0);
         let want_pos = placed_motion_param(&s, sub, "position");
-        let mut s = save_and_reopen(&mut s, &dir.join("legacy.fcproj"));
+        let mut s = save_and_reopen(&mut s, &dir.join("legacy.cutkala"));
         assert_eq!(stored_size(&s, item), (20, 40));
         assert_eq!(placed_anchor(&s, sub), turned_anchor(o, 4.0, 6.0), "orientation {o}: subclip anchor turns");
         assert_eq!(placed_anchor_keyframes(&s, sub), vec![turned_anchor(o, 30.0, 15.0)]);
         assert_eq!(placed_motion_param(&s, sub, "position"), want_pos, "orientation {o}: subclip position unchanged");
-        let s = save_and_reopen(&mut s, &dir.join("migrated.fcproj"));
+        let s = save_and_reopen(&mut s, &dir.join("migrated.cutkala"));
         assert_eq!(placed_anchor(&s, sub), turned_anchor(o, 4.0, 6.0), "orientation {o}: subclip second reopen keeps anchor");
         assert_eq!(placed_anchor_keyframes(&s, sub), vec![turned_anchor(o, 30.0, 15.0)]);
         let _ = std::fs::remove_dir_all(&dir);
@@ -415,12 +415,12 @@ fn a_subclip_saved_with_the_fallback_anchor_is_recentred() {
         set_anchor_value(&mut s, sub, 960.0, 540.0);
         set_position(&mut s, sub, 400.0, 300.0);
         let want_pos = placed_motion_param(&s, sub, "position");
-        let mut s = save_and_reopen(&mut s, &dir.join("legacy.fcproj"));
+        let mut s = save_and_reopen(&mut s, &dir.join("legacy.cutkala"));
         assert_eq!(stored_size(&s, item), (20, 40));
         assert_eq!(placed_anchor(&s, sub), (10.0, 20.0), "orientation {o}: fallback centre migrates to upright centre");
         assert_eq!(placed_motion_param(&s, sub, "position"), want_pos, "orientation {o}: position unchanged");
         // Idempotent: the migrated project, saved and reopened, changes nothing.
-        let s = save_and_reopen(&mut s, &dir.join("migrated.fcproj"));
+        let s = save_and_reopen(&mut s, &dir.join("migrated.cutkala"));
         assert_eq!(stored_size(&s, item), (20, 40));
         assert_eq!(placed_anchor(&s, sub), (10.0, 20.0), "orientation {o}: second reopen leaves anchor unchanged");
         assert_eq!(placed_motion_param(&s, sub, "position"), want_pos);
@@ -437,10 +437,10 @@ fn a_copied_clip_and_controls_migrate_without_drift() {
         s.execute("timeline.place", json!({"item": item.0, "track": "V1", "seconds": 5.0})).unwrap();
         set_anchor(&mut s, item, 4.0, 6.0, 30.0, 15.0);
         set_position(&mut s, item, 250.0, 140.0);
-        let mut s = save_and_reopen(&mut s, &dir.join("legacy.fcproj"));
+        let mut s = save_and_reopen(&mut s, &dir.join("legacy.cutkala"));
         assert_eq!(stored_size(&s, item), (20, 40));
         assert_eq!(placed_anchors_all(&s, item), vec![turned_anchor(o, 4.0, 6.0), turned_anchor(o, 4.0, 6.0)]);
-        let s = save_and_reopen(&mut s, &dir.join("migrated.fcproj"));
+        let s = save_and_reopen(&mut s, &dir.join("migrated.cutkala"));
         assert_eq!(placed_anchors_all(&s, item), vec![turned_anchor(o, 4.0, 6.0), turned_anchor(o, 4.0, 6.0)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -454,7 +454,7 @@ fn opening_a_project_probes_stills_without_caching_a_source() {
     let png = dir.join("photo.png");
     oriented_png(&png, 40, 20, 6);
     let mut s = Session::default();
-    let proj = dir.join("current.fcproj");
+    let proj = dir.join("current.cutkala");
     let item = import_place_save(&mut s, &png, &proj);
     let s = reopen(&proj);
     assert!(s.media.cached(item).is_none(), "opening a current project cached a decoded source for its still");
@@ -499,7 +499,7 @@ fn a_dng_with_an_orientation_tag_is_not_migrated() {
     let dng = dir.join("frame.dng");
     std::fs::write(&dng, dng_with_orientation(6)).unwrap();
     let mut s = Session::default();
-    let proj = dir.join("dng.fcproj");
+    let proj = dir.join("dng.cutkala");
     let item = import_place_save(&mut s, &dng, &proj);
     assert_eq!(stored_size(&s, item), (16, 12), "a DNG import stores the raw size, whatever its Orientation tag says");
     assert_eq!(placed_anchor(&s, item), (8.0, 6.0));
@@ -640,7 +640,7 @@ fn large_tiff_and_bounded_header_read_do_not_decode_full_pixels() {
     s.execute("timeline.place", json!({"item": item.0, "track": "V1", "seconds": 0.0})).unwrap();
     set_position(&mut s, item, 150.0, 250.0);
     let want_pos = placed_motion_param(&s, item, "position");
-    let proj = dir.join("legacy.fcproj");
+    let proj = dir.join("legacy.cutkala");
     s.execute("file.save", json!({"path": proj.to_string_lossy()})).unwrap();
 
     let bytes_read = Arc::new(AtomicU64::new(0));
@@ -660,7 +660,7 @@ fn large_tiff_and_bounded_header_read_do_not_decode_full_pixels() {
     );
     assert!(s.media.cached(item).is_none(), "migration must not decode or cache full raster pixels");
 
-    let proj2 = dir.join("migrated.fcproj");
+    let proj2 = dir.join("migrated.cutkala");
     s.execute("file.save", json!({"path": proj2.to_string_lossy()})).unwrap();
     let mut s2 = Session::new(spy);
     s2.execute("file.open", json!({"path": proj2.to_string_lossy()})).unwrap();
@@ -684,7 +684,7 @@ fn replacing_still_with_normal_orientation_swapped_dimensions_does_not_migrate_m
     set_anchor(&mut s, item, 7.0, 9.0, 12.0, 16.0);
     set_position(&mut s, item, 310.0, 220.0);
     let want_pos = placed_motion_param(&s, item, "position");
-    let proj = dir.join("project.fcproj");
+    let proj = dir.join("project.cutkala");
     s.execute("file.save", json!({"path": proj.to_string_lossy()})).unwrap();
 
     // Replace the file at the same path with a normal-orientation (1) still whose
@@ -697,7 +697,7 @@ fn replacing_still_with_normal_orientation_swapped_dimensions_does_not_migrate_m
     assert_eq!(placed_anchor_keyframes(&s, item), vec![(12.0, 16.0)], "normal-orientation replacement must preserve keyframed anchor");
     assert_eq!(placed_motion_param(&s, item, "position"), want_pos, "normal-orientation replacement must preserve position");
 
-    let s = save_and_reopen(&mut s, &dir.join("resaved.fcproj"));
+    let s = save_and_reopen(&mut s, &dir.join("resaved.cutkala"));
     assert_eq!(stored_size(&s, item), (40, 20));
     assert_eq!(placed_anchor(&s, item), (7.0, 9.0));
     assert_eq!(placed_anchor_keyframes(&s, item), vec![(12.0, 16.0)]);
@@ -712,7 +712,7 @@ fn folder_save_publishes_legacy_still_size_and_edited_anchor_together() {
     let temp = tempfile::tempdir().unwrap();
     let (mut original, item) = legacy_built(temp.path(), 6);
     set_anchor(&mut original, item, 4.0, 6.0, 30.0, 15.0);
-    let source = temp.path().join("legacy.fcproj");
+    let source = temp.path().join("legacy.cutkala");
     original.execute("file.save", json!({"path":source})).unwrap();
     let folder = temp.path().join("folder");
     pack(&source, &folder, filmcraft_format::atomic_write_new).unwrap();

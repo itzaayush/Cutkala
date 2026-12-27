@@ -102,7 +102,7 @@ impl Driver {
     fn assert_no_project(&mut self) {
         assert!(!self.app().project_open(), "no project open");
         assert_eq!(self.app().ui.mode, Mode::Home);
-        assert_eq!(self.app().document_title(), "FilmCraft");
+        assert_eq!(self.app().document_title(), "Cutkala");
         assert!(self.header_disabled().contains(&"header.mode.edit"), "the tabs wait for a project");
         assert_eq!(self.menu_enabled("file.save"), Some(false), "the project's commands wait for one");
     }
@@ -118,7 +118,7 @@ fn projects(d: &mut Driver, test: &str) -> (PathBuf, String, String, String) {
     let dir = std::env::temp_dir().join(format!("fc-import-home-{}-{test}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let [a, b, gone] = ["a.fcproj", "b.fcproj", "gone.fcproj"].map(|name| dir.join(name).to_string_lossy().into_owned());
+    let [a, b, gone] = ["a.cutkala", "b.cutkala", "gone.cutkala"].map(|name| dir.join(name).to_string_lossy().into_owned());
     d.exec("file.saveAs", json!({"path": a}));
     d.exec("file.saveAs", json!({"path": b}));
     d.app().session.prefs.general.recent_projects.push(gone.clone());
@@ -171,15 +171,15 @@ fn recent_projects_list_their_details_and_open_on_a_click() {
     assert!(!d.has("home.recent.empty"));
     // One row per recent project, named by its file name, newest (the list's first) at the top.
     let rows = d.names("ListItem");
-    for name in ["a.fcproj", "b.fcproj", "gone.fcproj"] {
+    for name in ["a.cutkala", "b.cutkala", "gone.cutkala"] {
         assert!(rows.iter().any(|r| r.starts_with(name)), "{name} in {rows:?}");
     }
     let tops: Vec<f64> = (0..3).map(|i| d.expect_rect(&format!("home.recent.{i}"))[1]).collect();
     assert!(tops.windows(2).all(|w| w[0] < w[1]), "the rows follow the list's order: {tops:?}");
-    // The community links stand in a footer under the list, never over it.
+    // The project links stand in a footer under the list, never over it.
     let last = d.expect_rect("home.recent.2");
-    let discord = d.expect_rect("home.link.discord");
-    assert!(discord[1] >= last[1] + last[3], "the footer {discord:?} is under the last row {last:?}");
+    let link = d.expect_rect("home.link.github");
+    assert!(link[1] >= last[1] + last[3], "the footer {link:?} is under the last row {last:?}");
     // The columns: the type, the size, the folder, and a missing file said in words. The files' details are read off
     // the UI thread, so they land a few passes after the names.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -188,7 +188,7 @@ fn recent_projects_list_their_details_and_open_on_a_click() {
         d.frames(1);
     }
     let texts = d.texts();
-    assert!(texts.contains("FilmCraft Project"), "the type column: {texts}");
+    assert!(texts.contains("Cutkala Project"), "the type column: {texts}");
     assert!(texts.contains(&dir.to_string_lossy().into_owned()), "the location column");
     assert!(texts.contains("Missing"), "a missing project is marked in words");
     let size = std::fs::metadata(&a).unwrap().len();
@@ -226,12 +226,11 @@ fn file_recent_projects_gives_the_page_details_to_automation() {
 }
 
 /// The header's controls that are there.
-const HEADER: [&str; 12] = [
+const HEADER: [&str; 11] = [
     "header.home",
     "header.mode.import",
     "header.mode.edit",
     "header.mode.export",
-    "header.discord",
     "header.workspaceName",
     "header.appearance",
     "header.quickExport",
@@ -262,7 +261,7 @@ impl Driver {
 #[test]
 fn with_no_project_open_home_has_the_app_s_header_and_project_commands_wait_for_a_project() {
     let mut d = Driver::demo();
-    d.app().session.prefs.general.recent_projects = vec![std::env::temp_dir().join("fc-home-recent.fcproj").to_string_lossy().into_owned()];
+    d.app().session.prefs.general.recent_projects = vec![std::env::temp_dir().join("fc-home-recent.cutkala").to_string_lossy().into_owned()];
     // Closing the project leaves no project open, on Home.
     d.exec("file.closeProject", json!({"force": true}));
     d.frames(3);
@@ -280,7 +279,7 @@ fn with_no_project_open_home_has_the_app_s_header_and_project_commands_wait_for_
     assert_eq!(d.app().ui.mode, Mode::Home, "a disabled tab keeps Home");
     d.click("header.search");
     assert_eq!(d.app().ui.mode, Mode::Home, "Search waits for a project");
-    assert_eq!(d.app().document_title(), "FilmCraft", "the window names the app, not the empty project");
+    assert_eq!(d.app().document_title(), "Cutkala", "the window names the app, not the empty project");
     let status = d.find_element("status.text").and_then(|e| e["label"].as_str().map(str::to_owned)).unwrap_or_default();
     assert!(!status.contains("marquee"), "no timeline hint: {status}");
     // The menus' project commands are off; starting or opening one, and the app's settings, are on.
@@ -305,10 +304,10 @@ fn with_no_project_open_home_has_the_app_s_header_and_project_commands_wait_for_
     assert!(d.app().project_open());
     assert_eq!(d.app().ui.mode, Mode::Edit);
     let header = d.header();
-    for id in ["header.mode.import", "header.mode.edit", "header.discord", "header.workspaceName", "header.quickExport", "header.search"] {
+    for id in ["header.mode.import", "header.mode.edit", "header.workspaceName", "header.quickExport", "header.search"] {
         assert!(header.contains(&id), "{id} is back: {header:?}");
     }
-    assert_ne!(d.app().document_title(), "FilmCraft");
+    assert_ne!(d.app().document_title(), "Cutkala");
 }
 
 #[test]
@@ -503,13 +502,13 @@ fn the_open_project_s_recent_row_closes_it_and_stays_listed() {
     d.home();
     let recent = d.recent();
     let [open_row, other_row] = [&b, &a].map(|path| format!("home.recent.{}", recent.iter().position(|p| p == path).unwrap()));
-    assert!(d.row_cells("b.fcproj").iter().any(|c| c == "Open"), "the row says it is the open one: {:?}", d.row_cells("b.fcproj"));
-    assert!(!d.row_cells("a.fcproj").iter().any(|c| c == "Open"));
+    assert!(d.row_cells("b.cutkala").iter().any(|c| c == "Open"), "the row says it is the open one: {:?}", d.row_cells("b.cutkala"));
+    assert!(!d.row_cells("a.cutkala").iter().any(|c| c == "Open"));
     // "Open" stands in the date's place, not over it, and the date is in its tip. The files' details are read off the UI
     // thread, so they land a few passes after the names.
     let size = filmcraft_engine::media_browser::format_size(std::fs::metadata(&a).unwrap().len());
-    d.wait_until("the files' details", |d| d.row_cells("a.fcproj").contains(&size));
-    assert_eq!(d.row_cells("b.fcproj").len(), d.row_cells("a.fcproj").len(), "one text to a column: {:?}", d.row_cells("b.fcproj"));
+    d.wait_until("the files' details", |d| d.row_cells("a.cutkala").contains(&size));
+    assert_eq!(d.row_cells("b.cutkala").len(), d.row_cells("a.cutkala").len(), "one text to a column: {:?}", d.row_cells("b.cutkala"));
     let dated = |tip: String| tip.strip_prefix("This project is open. Saved: ").is_some_and(|date| !date.is_empty());
     let tips = d.harness.query_all(by().predicate(move |node| node.description().is_some_and(dated))).count();
     assert_eq!(tips, 1, "the open row's tip has the date");
@@ -547,7 +546,7 @@ fn a_recent_row_s_minus_sign_takes_the_project_off_the_list() {
     let (dir, a, b, gone) = projects(&mut d, "removeRow");
     // A project that exists and opens, in the slot that comes under the pointer when `a` is gone: opening it would
     // be seen.
-    let next = dir.join("next.fcproj").to_string_lossy().into_owned();
+    let next = dir.join("next.cutkala").to_string_lossy().into_owned();
     std::fs::copy(&a, &next).unwrap();
     d.app().session.prefs.general.recent_projects.insert(2, next.clone());
     d.home();
@@ -580,7 +579,7 @@ fn a_recent_row_s_minus_sign_takes_the_project_off_the_list() {
         d.frames(2);
     }
     let on_box = |d: &Driver| {
-        let mut named = d.harness.query_all_by_label("Remove gone.fcproj from Recent Files");
+        let mut named = d.harness.query_all_by_label("Remove gone.cutkala from Recent Files");
         named.any(|node| node.accesskit_node().is_focused())
     };
     // Past the column headings.
@@ -595,7 +594,7 @@ fn a_recent_row_s_minus_sign_takes_the_project_off_the_list() {
     d.ok("ui.key", json!({"key": "Enter"}));
     d.frames(3);
     assert_eq!(d.recent(), [b]);
-    assert!(d.texts().contains("gone.fcproj removed from Recent Files"), "it says so");
+    assert!(d.texts().contains("gone.cutkala removed from Recent Files"), "it says so");
     assert!(d.has("home.recent.close"), "the keyboard's place moves to the row before it");
     let _ = std::fs::remove_dir_all(&dir);
 }

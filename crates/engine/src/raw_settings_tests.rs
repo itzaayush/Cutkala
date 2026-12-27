@@ -274,7 +274,7 @@ fn settings_are_saved_with_the_project() {
         }
     );
     let bright = rgb(&s, id, 1);
-    let path = dir.join("raw.fcproj").to_string_lossy().to_string();
+    let path = dir.join("raw.cutkala").to_string_lossy().to_string();
     s.execute("file.saveAs", json!({"path": path})).unwrap();
     let mut t = Session::default();
     t.execute("file.open", json!({"path": path})).unwrap();
@@ -300,7 +300,7 @@ fn saving_current_and_legacy_projects_preserves_raw_settings_and_scripts() {
     let script_before = source.execute("script.inspect", script_params.clone()).unwrap();
 
     for schema in [18, filmcraft_format::SCHEMA_VERSION] {
-        let path = dir.join(format!("raw-script-v{schema}.fcproj"));
+        let path = dir.join(format!("raw-script-v{schema}.cutkala"));
         source.execute("file.saveCopy", json!({"path": path})).unwrap();
         if schema < filmcraft_format::SCHEMA_VERSION {
             // An older schema-18 pin could already write Script items.

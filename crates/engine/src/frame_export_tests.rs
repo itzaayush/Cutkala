@@ -29,7 +29,7 @@ fn frame_export_uses_the_preference_when_no_path_is_given() {
     let project = dir.join("project");
     std::fs::create_dir_all(&preferred).unwrap();
     std::fs::create_dir_all(&project).unwrap();
-    s.path = Some(project.join("edit.fcproj").to_string_lossy().into_owned());
+    s.path = Some(project.join("edit.cutkala").to_string_lossy().into_owned());
     s.execute("prefs.set", json!({"key": "general.defaultOutputFolder", "value": preferred})).unwrap();
     let still = s.execute("file.exportFrame", json!({})).unwrap();
     let path = std::path::Path::new(still["path"].as_str().unwrap());

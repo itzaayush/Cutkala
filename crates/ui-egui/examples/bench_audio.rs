@@ -155,7 +155,7 @@ fn main() {
         }
     }
     let Some(project) = project else {
-        eprintln!("usage: bench_audio <project.fcproj> [--seconds N] [--sequence NAME] [--mode direct|ahead|both] [--json PATH] [--wav DIR]");
+        eprintln!("usage: bench_audio <project.cutkala> [--seconds N] [--sequence NAME] [--mode direct|ahead|both] [--json PATH] [--wav DIR]");
         std::process::exit(2);
     };
     let mut s = Session::default();

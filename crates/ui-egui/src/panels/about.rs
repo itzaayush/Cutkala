@@ -1,5 +1,5 @@
-//! Help ▸ About FilmCraft: the framework's About dialog over FilmCraft's name, version, ArtCraft
-//! links and the contributor and model credits baked in at build time (`build.rs`). The dialog
+//! Help ▸ About Cutkala: the framework's About dialog over Cutkala's name, version, links and
+//! FilmCraft's contributor and model credits baked in at build time (`build.rs`). The dialog
 //! opens its own links (`Cx::open_url`); its automation ids are `AboutDialog`'s.
 
 use std::sync::LazyLock;
@@ -77,7 +77,7 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) -> bool {
     let credits = if app.holds.credits_empty { &*NO_CREDITS } else { credits() };
     let mut open = true;
     let out = AboutDialog::new(&info, credits)
-        // production's About: a narrow column from the start edge, the Discord button across it, the links one to a line
+        // a narrow column from the start edge, the links one to a line
         .layout(AboutLayout::Column)
         .column(AboutColumn::Start)
         // the dialog opens a link itself (`Cx::open_url`'s route), as production's About did
@@ -87,30 +87,24 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) -> bool {
     open && out.closed.is_none()
 }
 
-/// The ArtCraft wordmark, black on a light interface and white on a dark one: the one source of
-/// it, for the About dialog and the Import screen.
+/// Cutkala's mark, for the About dialog and the Home screen.
 pub(crate) fn wordmark() -> AboutImage {
-    AboutImage::svg("ArtCraft", include_bytes!("../../../../docs/brand/artcraft-logo.svg"))
-        .dark(include_bytes!("../../../../docs/brand/artcraft-logo-white.svg"))
+    AboutImage::svg("Cutkala", include_bytes!("../../../../assets/app-icon/cutkala.svg"))
 }
 
-/// The name, version and links the dialog shows: the ArtCraft Discord first and accented, then
-/// the websites and the source links, then the licence line.
+/// The name, version and links the dialog shows, then the licence line.
 pub(crate) fn info() -> AboutInfo {
-    let globe = || IconId::new("globe");
     let code = || IconId::new("code");
     AboutInfo::new(
         crate::os_window::name(),
-        tl!("A clean-room, pure-Rust non-linear video editor. Part of the ArtCraft family.").to_owned(),
+        tl!("A fast, private video editor for Apple Silicon Macs.").to_owned(),
         crate::os_window::display_version(),
     )
     .mark(wordmark())
-    .community(AboutLink::new(tl!("Join the ArtCraft Discord").to_owned(), links::DISCORD).icon(IconId::new("chat")))
     .links([
-        AboutLink::new("getartcraft.com", links::WEBSITE).icon(globe()),
-        AboutLink::new(tl!("FilmCraft on getartcraft.com").to_owned(), links::APP_PAGE).icon(globe()),
         AboutLink::new(tl!("Source code on GitHub").to_owned(), links::GITHUB).icon(code()),
         AboutLink::new(tl!("Report an issue").to_owned(), links::ISSUES).icon(code()),
+        AboutLink::new(tl!("Based on FilmCraft").to_owned(), links::FILMCRAFT).icon(code()),
     ])
     .built_with(tl!("MIT OR Apache-2.0. Fonts: Inter, Noto Serif and JetBrains Mono (SIL OFL 1.1).").to_owned())
 }

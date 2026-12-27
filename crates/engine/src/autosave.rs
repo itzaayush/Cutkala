@@ -614,12 +614,12 @@ pub fn default_data_dir() -> Option<PathBuf> {
         return Some(d);
     }
     if cfg!(target_os = "macos") {
-        return env("HOME").map(|h| h.join("Library/Application Support/FilmCraft"));
+        return env("HOME").map(|h| h.join("Library/Application Support/Cutkala"));
     }
     if cfg!(windows) {
-        return env("APPDATA").map(|h| h.join("FilmCraft"));
+        return env("APPDATA").map(|h| h.join("Cutkala"));
     }
-    env("XDG_DATA_HOME").map(|d| d.join("filmcraft")).or_else(|| env("HOME").map(|h| h.join(".local/share/filmcraft")))
+    env("XDG_DATA_HOME").map(|d| d.join("cutkala")).or_else(|| env("HOME").map(|h| h.join(".local/share/cutkala")))
 }
 
 fn log_io<T>(what: &str, r: io::Result<T>) {
@@ -681,7 +681,7 @@ pub struct RecoveryCandidate {
     pub meta: JournalMeta,
 }
 
-const SNAPSHOT: &str = "snapshot.fcproj";
+const SNAPSHOT: &str = "snapshot.cutkala";
 const META: &str = "session.json";
 const LOCK: &str = "lock";
 
@@ -738,7 +738,7 @@ pub fn scan_candidates(data_dir: &Path, skip: Option<&Path>) -> Vec<RecoveryCand
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-const CHECKPOINT: &[u8] = b"FilmCraft checkpoint 1\n";
+const CHECKPOINT: &[u8] = b"Cutkala checkpoint 1\n";
 
 #[cfg(not(target_arch = "wasm32"))]
 fn publish_pointer(path: &Path, pointer: &[u8], confirm: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
@@ -778,7 +778,7 @@ pub fn load_candidate(c: &RecoveryCandidate) -> Result<filmcraft_format::Loaded,
         let checkpoint = serde_json::from_slice(pointer).map_err(|e| e.to_string())?;
         return filmcraft_format::project_folder::load_checkpoint(&c.dir, &checkpoint).map_err(|e| e.to_string());
     }
-    filmcraft_format::decode(&b).map_err(|e| e.to_string())
+    filmcraft_format::decode(&b).map_err(|e| filmcraft_format::describe(&e))
 }
 
 pub fn discard_candidate(c: &RecoveryCandidate) -> io::Result<()> {
@@ -1448,7 +1448,7 @@ mod worker_failure_tests {
         s.poll_persistence();
         s.poll_persistence();
         assert_eq!(failure_toasts(s), 0, "later handoffs must not repeat the failure");
-        let path = dir.join("manual.fcproj");
+        let path = dir.join("manual.cutkala");
         s.execute("file.saveAs", json!({"path": path.to_string_lossy()})).unwrap();
         assert!(!s.is_dirty());
         let loaded = filmcraft_format::decode(&fs::read(&path).unwrap()).unwrap();
@@ -1485,7 +1485,7 @@ mod worker_failure_tests {
                 s.execute("sequence.addEdit", json!({"seconds": 2.0})).unwrap();
             }
             "clean" => {
-                s.execute("file.saveAs", json!({"path": dir.join("initial.fcproj").to_string_lossy()})).unwrap();
+                s.execute("file.saveAs", json!({"path": dir.join("initial.cutkala").to_string_lossy()})).unwrap();
             }
             "prefs" => {
                 s.execute("prefs.set", json!({"key": "autoSave.maxVersions", "value": 3})).unwrap();

@@ -9,7 +9,7 @@
 use std::sync::{Arc, LazyLock};
 
 use craft::theme::{AppDefaults, AppSizes, ComponentSet, ContrastChoice, Mode, ModeChoice, MotionChoice, Rgba, Size, ThemeId, ThemePair};
-use craft::theme_store::{Accepted, SelectionChange, StoreOptions, SuiteClient, SuiteDir, SuiteWatch};
+use craft::theme_store::{Accepted, DirSource, SelectionChange, StoreOptions, SuiteClient, SuiteDir, SuiteWatch};
 use craft::timeline::ui::{HeaderLayout, Letterbox, MarkerNames, MarkerPlacement, SwitchFaces};
 use craft::ui::bars::BreadcrumbLook;
 use craft::ui::buttons::{ActiveLook, LinkLook, PushButtonLook, SwitchTones, TextToggleLook};
@@ -36,7 +36,8 @@ use serde::Deserialize as _;
 
 use crate::FilmcraftApp;
 
-/// FilmCraft's id in a theme's per-app pins (`apps.filmcraft`).
+/// The id of this interface in a theme's per-app pins (`apps.filmcraft`): Cutkala keeps FilmCraft's
+/// colours, which the suite themes pin under that name. Never shown.
 pub const APP_ID: &str = "filmcraft";
 
 /// The suite theme FilmCraft's Darkest look pins: FilmCraft Dark.
@@ -487,7 +488,17 @@ fn saved_accepted(saved: &serde_json::Value) -> Accepted {
 pub fn open_store(saved: &serde_json::Value, ctx: &egui::Context, isolated: bool) -> SuiteClient {
     let options = StoreOptions::new(concat!("filmcraft ", env!("CARGO_PKG_VERSION"))).last_accepted(saved_accepted(saved));
     let ctx = ctx.clone();
-    SuiteClient::new(SuiteWatch::open(&SuiteDir::resolve(isolated), options, move || ctx.request_repaint()))
+    SuiteClient::new(SuiteWatch::open(&theme_dir(SuiteDir::resolve(isolated)), options, move || ctx.request_repaint()))
+}
+
+/// Cutkala's own theme folder instead of the one FilmCraft shares with its sister apps, so neither
+/// changes the other's look.
+fn theme_dir(suite: SuiteDir) -> SuiteDir {
+    match suite.path().and_then(|themes| themes.parent()?.parent()) {
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(base) if suite.source() == DirSource::Platform => SuiteDir::at(base.join("Cutkala").join("themes")),
+        _ => suite,
+    }
 }
 
 /// Takes a change of the `appearanceMode` preference that came after the start (a script's `prefs.set`) to the
@@ -852,7 +863,7 @@ mod tests {
     /// The tokens of `theme` in `mode` with FilmCraft's pins, resolved as the window resolves them.
     fn tokens(theme: &str, mode: Mode) -> craft::theme::Tokens {
         use craft::theme::{AppId, Appearance, Contrast, TextSize, builtins, resolve};
-        let app = AppId::parse(APP_ID).expect("FilmCraft's app id has the id form");
+        let app = AppId::parse(APP_ID).expect("the app id has the id form");
         let themes = builtins();
         let system = craft::ui::runtime::env::system_appearance(&egui::Context::default());
         let env = root_env(&chosen(theme, mode), &system, DEFAULT_HIGHLIGHT);

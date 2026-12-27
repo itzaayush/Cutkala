@@ -82,7 +82,7 @@ fn run() -> io::Result<()> {
     }
     Err(io::Error::new(
         io::ErrorKind::InvalidInput,
-        "usage: project_folder inspect FOLDER | pack SOURCE.fcproj NEW_FOLDER | unpack FOLDER NEW_FILE.fcproj | checkout FOLDER NEW_FILE.fcproj | save FOLDER BASE_REVISION EDITED.fcproj | history FOLDER | move-backups FOLDER | clean-up FOLDER | restore-copy FOLDER BASE_REVISION HISTORICAL_REVISION SEQUENCE_ID | rescue FOLDER REVISION SEQUENCE_ID NEW_FILE.fcproj",
+        "usage: project_folder inspect FOLDER | pack SOURCE.cutkala NEW_FOLDER | unpack FOLDER NEW_FILE.cutkala | checkout FOLDER NEW_FILE.cutkala | save FOLDER BASE_REVISION EDITED.cutkala | history FOLDER | move-backups FOLDER | clean-up FOLDER | restore-copy FOLDER BASE_REVISION HISTORICAL_REVISION SEQUENCE_ID | rescue FOLDER REVISION SEQUENCE_ID NEW_FILE.cutkala",
     ))
 }
 

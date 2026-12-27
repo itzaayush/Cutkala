@@ -44,7 +44,7 @@ fn members(folder: &Path) -> Vec<String> {
 /// A folder packed from the document `doc`.
 fn packed(doc: &Value) -> (TempDir, PathBuf) {
     let tmp = tempdir().unwrap();
-    let (source, folder) = (tmp.path().join("source.fcproj"), tmp.path().join("folder"));
+    let (source, folder) = (tmp.path().join("source.cutkala"), tmp.path().join("folder"));
     write_doc(&source, doc);
     pack(&source, &folder, publish).unwrap();
     (tmp, folder)
@@ -53,7 +53,7 @@ fn packed(doc: &Value) -> (TempDir, PathBuf) {
 #[test]
 fn a_legacy_project_is_edited_saved_and_reopened() {
     let tmp = tempdir().unwrap();
-    let (source, folder) = (tmp.path().join("legacy.fcproj"), tmp.path().join("folder"));
+    let (source, folder) = (tmp.path().join("legacy.cutkala"), tmp.path().join("folder"));
     fs::write(&source, fixture("v1-edit.fcproj")).unwrap();
     pack(&source, &folder, publish).unwrap();
     let first = manifest(&folder);
@@ -93,7 +93,7 @@ fn a_legacy_project_is_edited_saved_and_reopened() {
     assert_eq!(opened(&folder), relinked);
 
     // A standard project made of the folder, unedited, is nothing new to it.
-    let checked_out = tmp.path().join("out.fcproj");
+    let checked_out = tmp.path().join("out.cutkala");
     let revision = checkout(&folder, &checked_out).unwrap();
     assert_eq!(revision, session.revision());
     assert_eq!(save(&folder, &revision, &checked_out).unwrap(), revision);
@@ -115,7 +115,7 @@ fn fields_this_build_does_not_know_survive_an_edit_beside_them() {
     session.save(&project, &view, &edited, &view).unwrap();
     assert_eq!(opened(&folder), edited);
 
-    let out = tmp.path().join("out.fcproj");
+    let out = tmp.path().join("out.cutkala");
     unpack(&folder, &out).unwrap();
     doc["project"]["notes"] = json!("Deliver Friday");
     doc["project"]["items"]["73"]["kind"]["Sequence"]["start_timecode"] = json!(24);
@@ -141,9 +141,9 @@ fn a_save_that_cannot_finish_leaves_the_folder_and_the_session_as_they_were() {
     edited.sequence_mut(ItemId(73)).unwrap().start_timecode = 24;
 
     // only a folder's manifest opens
-    fs::copy(folder.join(ROOT), folder.join("copy.fcproj")).unwrap();
-    assert!(FolderSnapshot::open(&folder.join("copy.fcproj")).is_err());
-    fs::remove_file(folder.join("copy.fcproj")).unwrap();
+    fs::copy(folder.join(ROOT), folder.join("copy.cutkala")).unwrap();
+    assert!(FolderSnapshot::open(&folder.join("copy.cutkala")).is_err());
+    fs::remove_file(folder.join("copy.cutkala")).unwrap();
     // a sequence that wouldn't open again
     let mut bad = edited.clone();
     bad.sequence_mut(ItemId(21)).unwrap().settings.width = 0;
@@ -350,7 +350,7 @@ fn the_cut_a_move_keeps_has_its_media_fallbacks() {
         let departure = Departure { sequence: cut, source: BinId(0), destination: BinId(1), saved_source: &revision, cut: DepartureCut::Working(&left) };
         let transfers = TransferSave { departures: vec![departure], ..Default::default() };
         let snapshot = session.save_transfers(&before, &view, &after, &view, &transfers).unwrap().move_backups.remove(0).snapshot;
-        let out = tmp.path().join(format!("rescued-{n}.fcproj"));
+        let out = tmp.path().join(format!("rescued-{n}.cutkala"));
         rescue(&folder, &snapshot, cut.0, &out).unwrap();
         let rescued = filmcraft_format::decode(&fs::read(out).unwrap()).unwrap().project;
         assert_eq!((frame(&rescued, cut), fallbacks(&rescued)), (7, vec![(5, !relink, true)]), "of the media it plays");
@@ -378,7 +378,7 @@ fn a_cut_whose_media_was_found_elsewhere_is_kept_with_the_new_fallback() {
         let transfers = TransferSave { departures: vec![departure], ..Default::default() };
         let snapshot = session.save_transfers(&project, &view, &after, &view, &transfers).unwrap().move_backups.remove(0).snapshot;
         assert_eq!(snapshot != live, plays);
-        let out = tmp.path().join(format!("rescued-{n}.fcproj"));
+        let out = tmp.path().join(format!("rescued-{n}.cutkala"));
         rescue(&folder, &snapshot, cut.0, &out).unwrap();
         let rescued = filmcraft_format::decode(&fs::read(out).unwrap()).unwrap().project;
         let saved = &rescued.saved_media_paths[&ItemId(5)];
@@ -526,11 +526,11 @@ fn saving_a_moves_destination_alone_keeps_the_source_bin_as_stored() {
     assert!(saved["revision"]["bin_edits"].get(f.cuts.0.to_string()).is_none());
 
     // A standard project made of the folder has both, and is nothing new to it.
-    let out = f.folder.with_file_name("out.fcproj");
+    let out = f.folder.with_file_name("out.cutkala");
     let revision = checkout(&f.folder, &out).unwrap();
     assert_eq!(filmcraft_format::decode(&fs::read(&out).unwrap()).unwrap().project, disk);
     assert_eq!(save(&f.folder, &revision, &out).unwrap(), revision);
-    let rescued = f.folder.with_file_name("rescued.fcproj");
+    let rescued = f.folder.with_file_name("rescued.cutkala");
     rescue(&f.folder, &revision, kept.0, &rescued).unwrap();
     assert_eq!(frame(&filmcraft_format::decode(&fs::read(rescued).unwrap()).unwrap().project, kept), 0);
 
@@ -711,7 +711,7 @@ fn saving_a_moves_source_alone_keeps_the_cut_that_left() {
     assert_eq!(listed(), [(1, snapshot.clone())]);
     // Both the cut as it left and the one saved before that can be rescued.
     for (n, (revision, expected)) in [(&snapshot, 2), (&original, 0)].into_iter().enumerate() {
-        let out = folder.with_file_name(format!("rescued-{n}.fcproj"));
+        let out = folder.with_file_name(format!("rescued-{n}.cutkala"));
         rescue(&folder, revision, cut.0, &out).unwrap();
         assert_eq!(frame(&filmcraft_format::decode(&fs::read(out).unwrap()).unwrap().project, cut), expected);
     }
@@ -774,7 +774,7 @@ fn a_cut_that_left_as_it_was_saved_is_the_revision_that_has_it() {
             vec![Departure { sequence: f.master, source: root, destination: f.selects, saved_source: &revision, cut: DepartureCut::Working(&left) }];
         let snapshot = f.save(&named, &TransferSave { departures, ..Default::default() }).move_backups.remove(0).snapshot;
         assert_ne!(snapshot, revision);
-        let out = f.folder.with_file_name("rescued.fcproj");
+        let out = f.folder.with_file_name("rescued.cutkala");
         rescue(&f.folder, &snapshot, f.master.0, &out).unwrap();
         let rescued = filmcraft_format::decode(&fs::read(out).unwrap()).unwrap().project;
         assert_eq!((frame(&rescued, f.master), rescued.item(f.cut).is_some()), (7, !dangling));
@@ -793,7 +793,7 @@ fn a_cut_whose_deleted_source_came_back_is_not_restored_to_play_it() {
     let error = restore_copy(&f.folder, f.session.revision(), &offline, f.master.0).unwrap_err().to_string();
     assert!(error.contains(&format!("dependency item {}", f.cut.0)), "{error}");
     assert_eq!(manifest(&f.folder), live);
-    rescue(&f.folder, &offline, f.master.0, &f.folder.with_file_name("rescued.fcproj")).unwrap();
+    rescue(&f.folder, &offline, f.master.0, &f.folder.with_file_name("rescued.cutkala")).unwrap();
 
     // Deleted again, the cut is as it was.
     f.save(&deleted, &TransferSave::default());
@@ -831,7 +831,7 @@ fn direct_read_matches_normal_repairs_and_retains_unfiled_items_after_edit() {
     doc["view"] = json!({"open_sequences": "bad"});
     let (_tmp, folder) = packed(&doc);
     let (mut session, loaded) = open(&folder);
-    let copy = folder.join("standard.fcproj");
+    let copy = folder.join("standard.cutkala");
     unpack(&folder, &copy).unwrap();
     let expected = filmcraft_format::decode(&fs::read(copy).unwrap()).unwrap();
     assert!(loaded.view.is_none());
@@ -869,7 +869,7 @@ fn unavailable_item_allows_rescue_but_never_gives_a_partial_writer() {
         assert_eq!(unavailable.keys().map(|id| id.0).collect::<Vec<_>>(), [74]);
         let error = FolderSnapshot::open(&root).err().unwrap().to_string();
         assert!(error.contains("item 74"), "{error}");
-        let out = tmp.path().join("rescued.fcproj");
+        let out = tmp.path().join("rescued.cutkala");
         rescue(&folder, &revision, 73, &out).unwrap();
         let recovered = filmcraft_format::decode(&fs::read(&out).unwrap()).unwrap();
         assert!(recovered.project.item(ItemId(73)).is_some());

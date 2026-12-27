@@ -303,11 +303,11 @@ mod tests {
     #[test]
     fn long_file_name_still_saves() {
         let d = tmpdir("longname");
-        let p = d.join(format!("{}.fcproj", "a".repeat(245)));
+        let p = d.join(format!("{}.cutkala", "a".repeat(245)));
         fs::write(&p, b"old").unwrap();
         atomic_write(&p, b"new").unwrap();
         assert_eq!(fs::read(&p).unwrap(), b"new");
-        let multi = d.join(format!("{}.fcproj", "é".repeat(120)));
+        let multi = d.join(format!("{}.cutkala", "é".repeat(120)));
         assert!(temp_path(&multi).file_name().unwrap().len() <= 255);
         fs::remove_dir_all(&d).unwrap();
     }
@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn replaces_and_leaves_no_temp_files() {
         let d = tmpdir("replace");
-        let p = d.join("a.fcproj");
+        let p = d.join("a.cutkala");
         atomic_write(&p, b"one").unwrap();
         atomic_write(&p, b"two").unwrap();
         assert_eq!(fs::read(&p).unwrap(), b"two");
@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn failed_write_keeps_old_file() {
         let d = tmpdir("fail");
-        let p = d.join("a.fcproj");
+        let p = d.join("a.cutkala");
         atomic_write(&p, b"good").unwrap();
         // Renaming a file over a non-empty directory fails: the original target must survive.
         let dir_target = d.join("sub");
@@ -361,7 +361,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let d = tmpdir("permissions");
-        let p = d.join("private.fcproj");
+        let p = d.join("private.cutkala");
         fs::write(&p, b"before").unwrap();
         fs::set_permissions(&p, fs::Permissions::from_mode(0o600)).unwrap();
         atomic_write(&p, b"after").unwrap();
@@ -386,13 +386,13 @@ mod tests {
 
         let d = tmpdir("symlink");
         fs::create_dir_all(d.join("links")).unwrap();
-        let real = d.join("real.fcproj");
+        let real = d.join("real.cutkala");
         fs::write(&real, b"before").unwrap();
         fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
         // relative and in another folder, then a chain with an absolute link at the end
-        let relative = d.join("links/relative.fcproj");
-        symlink("../real.fcproj", &relative).unwrap();
-        let chained = d.join("links/chained.fcproj");
+        let relative = d.join("links/relative.cutkala");
+        symlink("../real.cutkala", &relative).unwrap();
+        let chained = d.join("links/chained.cutkala");
         symlink(&relative, &chained).unwrap();
         for (link, data) in [(&relative, &b"one"[..]), (&chained, b"two")] {
             atomic_write(link, data).unwrap();
@@ -401,7 +401,7 @@ mod tests {
             assert_eq!(fs::read(&real).unwrap(), data, "{link:?}");
             assert_eq!(fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600, "{link:?}");
         }
-        assert_eq!(fs::read_link(&relative).unwrap(), Path::new("../real.fcproj"));
+        assert_eq!(fs::read_link(&relative).unwrap(), Path::new("../real.cutkala"));
         assert!(no_temp_files(&d));
         fs::remove_dir_all(&d).unwrap();
     }
@@ -412,12 +412,12 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let d = tmpdir("symlink-ends");
-        let dangling = d.join("dangling.fcproj");
-        symlink("new.fcproj", &dangling).unwrap();
+        let dangling = d.join("dangling.cutkala");
+        symlink("new.cutkala", &dangling).unwrap();
         assert_eq!(atomic_write(&dangling, b"new").unwrap_err().kind(), io::ErrorKind::NotFound);
         assert!(fs::symlink_metadata(&dangling).unwrap().file_type().is_symlink());
-        assert!(!d.join("new.fcproj").exists());
-        let (a, b) = (d.join("a.fcproj"), d.join("b.fcproj"));
+        assert!(!d.join("new.cutkala").exists());
+        let (a, b) = (d.join("a.cutkala"), d.join("b.cutkala"));
         symlink(&b, &a).unwrap();
         symlink(&a, &b).unwrap();
         assert!(atomic_write(&a, b"x").is_err());
@@ -431,7 +431,7 @@ mod tests {
     #[test]
     fn a_chain_of_forty_symlinks_is_followed_and_one_of_forty_one_is_not() {
         let d = tmpdir("symlink-chain");
-        let real = d.join("real.fcproj");
+        let real = d.join("real.cutkala");
         fs::write(&real, b"before").unwrap();
         // link-1 points to the file, and each next one to the one before
         let mut previous = real.clone();
@@ -526,14 +526,14 @@ mod tests {
     #[test]
     fn a_new_file_is_published_without_an_exclusive_rename_and_still_replaces_nothing() {
         let d = tmpdir("claimed");
-        let p = d.join("auto-save.fcproj");
+        let p = d.join("auto-save.cutkala");
         publish_on_exfat(&p, b"complete", |_| {}).unwrap();
         assert_eq!(fs::read(&p).unwrap(), b"complete");
         assert_eq!(publish_on_exfat(&p, b"replacement", |_| {}).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(&p).unwrap(), b"complete");
         #[cfg(unix)]
         for target in [p.clone(), d.join("missing")] {
-            let link = d.join("link.fcproj");
+            let link = d.join("link.cutkala");
             std::os::unix::fs::symlink(&target, &link).unwrap();
             assert_eq!(publish_on_exfat(&link, b"replacement", |_| {}).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
             assert_eq!(fs::read_link(&link).unwrap(), target);
@@ -547,7 +547,7 @@ mod tests {
     #[test]
     fn a_failed_publication_gives_the_claimed_name_back() {
         let d = tmpdir("claim-failed");
-        let p = d.join("auto-save.fcproj");
+        let p = d.join("auto-save.cutkala");
         // Without its staged file, the rename over the claim fails.
         let error = publish_on_exfat(&p, b"complete", |staged| fs::remove_file(staged).unwrap()).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
@@ -590,13 +590,13 @@ mod tests {
     #[test]
     fn missing_directory_is_an_error() {
         let d = tmpdir("missing");
-        assert!(atomic_write(&d.join("nope/a.fcproj"), b"x").is_err());
+        assert!(atomic_write(&d.join("nope/a.cutkala"), b"x").is_err());
         fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
     fn unsupported_file_sync_does_not_block_atomic_publication() {
-        let path = Path::new("network-share.fcproj");
+        let path = Path::new("network-share.cutkala");
         let unsupported = io::Error::from(io::ErrorKind::Unsupported);
         assert!(tolerate_unsupported_sync(Err(unsupported), path).is_ok());
     }
@@ -604,13 +604,13 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn macos_smb_enotsup_does_not_block_atomic_publication() {
-        let path = Path::new("smb-share.fcproj");
+        let path = Path::new("smb-share.cutkala");
         assert!(tolerate_unsupported_sync(Err(io::Error::from_raw_os_error(45)), path).is_ok());
     }
 
     #[test]
     fn real_file_sync_errors_still_abort_publication() {
-        let path = Path::new("full-disk.fcproj");
+        let path = Path::new("full-disk.cutkala");
         let full = io::Error::from(io::ErrorKind::StorageFull);
         assert_eq!(tolerate_unsupported_sync(Err(full), path).unwrap_err().kind(), io::ErrorKind::StorageFull);
     }

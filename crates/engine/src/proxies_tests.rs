@@ -290,7 +290,7 @@ fn attach_partial_preserves_skipped_proxies_and_reports_invalid_or_ambiguous_pic
     let copy = root.join("Dawn_Proxy 2.mov");
     std::fs::copy(&pa, &copy).unwrap();
     s.execute("media.attachProxies", pick(json!([copy, pa, pb]))).unwrap();
-    let saved = root.join("partial.fcproj");
+    let saved = root.join("partial.cutkala");
     s.execute("file.saveAs", json!({"path":saved})).unwrap();
     let mut reopened = Session::default();
     reopened.execute("file.open", json!({"path":saved})).unwrap();
@@ -378,7 +378,7 @@ fn check_ingest_collision(action: &str) {
         s.poll_persistence();
     }
     assert_eq!(std::fs::read(&existing).unwrap(), existing_bytes, "ingest must preserve existing destination files");
-    let project_path = root.join("ingested.fcproj");
+    let project_path = root.join("ingested.cutkala");
     s.execute("file.save", json!({"path": project_path.to_string_lossy()})).unwrap();
     let mut reopened = Session::default();
     reopened.execute("file.open", json!({"path": project_path.to_string_lossy()})).unwrap();
@@ -1437,7 +1437,7 @@ fn undoing_a_link_back_to_a_file_written_over_while_no_item_named_it_makes_its_p
 #[test]
 fn a_proxy_of_a_file_replaced_since_the_project_was_saved_is_stale_when_it_is_opened_again() {
     stale_after("proxy-stale-reopened", |s, item, a, b| {
-        let saved = a.with_file_name("p.fcproj").to_string_lossy().into_owned();
+        let saved = a.with_file_name("p.cutkala").to_string_lossy().into_owned();
         s.execute("file.saveAs", json!({"path": saved})).unwrap();
         replace_on_disk(s, item, a, b);
         s.execute("file.open", json!({"path": saved})).unwrap();
@@ -1560,7 +1560,7 @@ fn a_proxy_of_a_file_edited_in_place_at_its_size_is_stale_also_in_the_project_op
             s.execute("media.attachProxies", json!({"item": item.0, "path": proxy})).unwrap();
             assert!(!reported_stale(&mut s, item), "made from the file as dated now");
         }
-        let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+        let saved = root.join("p.cutkala").to_string_lossy().into_owned();
         s.execute("file.saveAs", json!({"path": saved})).unwrap();
         edit_in_place(&a, dated);
         assert_eq!(s.execute("media.refreshChanged", json!({})).unwrap()["refreshed"], json!([item.0]));
@@ -2119,7 +2119,7 @@ fn a_project_opened_takes_back_no_read_made_for_the_project_before() {
         if unread_and_missing {
             std::sync::Arc::make_mut(&mut s.project).item_mut(item).unwrap().as_media_mut().unwrap().last_read = None;
         }
-        let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+        let saved = root.join("p.cutkala").to_string_lossy().into_owned();
         s.execute("file.saveAs", json!({"path": saved})).unwrap();
         let (bytes, modified) = (std::fs::read(&a).unwrap(), std::fs::metadata(&a).unwrap().modified().unwrap());
         std::fs::write(&a, b"not a movie, read while the first project is open").unwrap();
@@ -2164,7 +2164,7 @@ fn a_proxy_of_a_moved_original_is_current_only_on_a_copy_that_kept_its_time() {
     }
     for copied in [Copied::KeptItsTime, Copied::OfAnotherDate, Copied::WrittenOver, Copied::WrittenOverAtItsSizeAndTime, Copied::WrittenOverWhileRead] {
         let Proxied { mut s, item, root, a, b, proxy, .. } = proxied_at("proxy-moved-project", 2, 48, Path::to_path_buf);
-        let saved = root.join("p.fcproj");
+        let saved = root.join("p.cutkala");
         s.execute("file.saveAs", json!({"path": saved.to_string_lossy()})).unwrap();
         let moved = temp_root("proxy-moved-project-there");
         for file in [&saved, &a, Path::new(&proxy)] {
@@ -2187,7 +2187,7 @@ fn a_proxy_of_a_moved_original_is_current_only_on_a_copy_that_kept_its_time() {
         let (release, reached) = files.hold_next_reader(copied == Copied::WrittenOverWhileRead);
         let mut t = Session::new(files.clone());
         t.execute("media.toggleProxies", json!({"enabled": true})).unwrap();
-        t.execute("file.open", json!({"path": moved.join("p.fcproj").to_string_lossy()})).unwrap();
+        t.execute("file.open", json!({"path": moved.join("p.cutkala").to_string_lossy()})).unwrap();
         reached.recv_timeout(std::time::Duration::from_secs(60)).expect("a job reads the copy");
         assert_eq!(crate::doc_path::spelled_out(&media_file(&t, item)), crate::doc_path::spelled_out(&copy.to_string_lossy()), "the item names the copy");
         // until the job's read lands, the proxy proves nothing
@@ -2474,7 +2474,7 @@ fn collect_files_takes_a_proxy_along_only_while_it_is_current() {
 fn a_file_replaced_after_its_project_opens_is_read_at_the_watchers_first_look() {
     for missing_at_open in [false, true] {
         let Proxied { mut s, item, root, a, b, proxy, .. } = proxied("proxy-first-look");
-        let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+        let saved = root.join("p.cutkala").to_string_lossy().into_owned();
         s.execute("file.saveAs", json!({"path": saved})).unwrap();
         if missing_at_open {
             std::fs::rename(&a, a.with_extension("away")).unwrap();
@@ -2502,7 +2502,7 @@ fn the_first_look_at_a_moved_projects_files_reads_none_of_them() {
     let a = root.join("a.mov");
     make_movie(&a, DemoScene::Aurora, W, H, 12);
     let (mut s, items, _) = session_with(&[&a]);
-    let saved = root.join("p.fcproj");
+    let saved = root.join("p.cutkala");
     s.execute("file.saveAs", json!({"path": saved.to_string_lossy()})).unwrap();
     let moved = temp_root("moved-first-look-there");
     for file in [&saved, &a] {
@@ -2512,7 +2512,7 @@ fn the_first_look_at_a_moved_projects_files_reads_none_of_them() {
     std::fs::File::options().write(true).open(moved.join("a.mov")).unwrap().set_modified(std::time::UNIX_EPOCH + day).unwrap();
     std::fs::rename(&a, a.with_extension("away")).unwrap();
     let mut t = Session::default();
-    t.execute("file.open", json!({"path": moved.join("p.fcproj").to_string_lossy()})).unwrap();
+    t.execute("file.open", json!({"path": moved.join("p.cutkala").to_string_lossy()})).unwrap();
     assert!(Path::new(&media_file(&t, items[0])).starts_with(&moved), "the item names the copy");
     assert_eq!(t.execute("media.refreshChanged", json!({})).unwrap()["refreshed"], json!([]));
 }
@@ -2531,7 +2531,7 @@ fn an_unfinished_read_is_read_again_when_the_project_opens() {
     assert!(reported_stale(&mut s, item), "the premise: a read without an identity");
     std::fs::write(&a, &movie).unwrap();
     std::fs::File::options().write(true).open(&a).unwrap().set_modified(later).unwrap();
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let mut t = Session::default();
     t.execute("file.open", json!({"path": saved})).unwrap();
@@ -2551,7 +2551,7 @@ fn opening_a_project_reads_only_the_files_its_proxies_need_once_each() {
     assert_ne!(twin, item, "the premise: two items on one file");
     s.execute("media.attachProxies", json!({"item": twin.0, "path": proxy})).unwrap();
     s.execute("file.import", json!({"paths": [b.to_string_lossy()]})).unwrap();
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
     for file in [&a, &b] {
@@ -2599,7 +2599,7 @@ fn only_the_newer_of_two_reads_anew_of_a_file_lands() {
     for older_finishes_first in [true, false] {
         let Proxied { mut s, item, root, a, b, proxy, .. } = proxied("proxy-reads-superseded");
         forget_identity_read(&mut s, item);
-        let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+        let saved = root.join("p.cutkala").to_string_lossy().into_owned();
         s.execute("file.saveAs", json!({"path": saved})).unwrap();
         let files = std::sync::Arc::new(TestFiles::default());
         let (release, reached) = files.hold_next_reader(true);
@@ -2646,7 +2646,7 @@ fn only_the_newer_of_two_reads_anew_of_a_file_lands() {
 fn a_proxy_made_before_its_files_read_anew_lands_attaches() {
     for wait in [true, false] {
         let Proxied { mut s, item, root, a, proxy, .. } = proxied("proxy-made-before-the-read");
-        let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+        let saved = root.join("p.cutkala").to_string_lossy().into_owned();
         s.execute("file.saveAs", json!({"path": saved})).unwrap();
         // dated anew since the save: the open reads the file anew
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
@@ -2715,7 +2715,7 @@ fn a_copy_a_queued_media_job_opens_after_a_read_anew_was_asked_for_lands_in_its_
     let Proxied { mut s, item, root, a, b, .. } = proxied("proxy-copy-queued-behind");
     let second = root.join("second.mov");
     make_movie(&second, DemoScene::OceanSunset, W / 2, H / 2, 12);
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let files = std::sync::Arc::new(TestFiles::default());
     let mut t = Session::new(files.clone());
@@ -2768,7 +2768,7 @@ fn opening_a_project_on_a_host_without_file_times_reads_each_proxied_file_anew()
                 record.stamp = None;
             }
         }
-        let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+        let saved = root.join("p.cutkala").to_string_lossy().into_owned();
         s.execute("file.saveAs", json!({"path": saved})).unwrap();
         if replaced {
             rename_over(&a, &std::fs::read(&b).unwrap());
@@ -2824,7 +2824,7 @@ fn a_copy_of_another_file_or_stamp_than_its_path_awaits_never_lands_in_its_place
         };
         let Proxied { mut s, item, root, a, proxy, .. } = proxied_at("proxy-copy-of-another", 2, 48, named);
         forget_identity_read(&mut s, item);
-        let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+        let saved = root.join("p.cutkala").to_string_lossy().into_owned();
         s.execute("file.saveAs", json!({"path": saved})).unwrap();
         let files = std::sync::Arc::new(TestFiles::default());
         let (release, reached) = files.hold_next_reader(false);
@@ -2878,7 +2878,7 @@ fn a_copy_of_another_file_or_stamp_than_its_path_awaits_never_lands_in_its_place
 #[test]
 fn a_read_anew_that_cant_read_its_file_leaves_it_awaiting_one() {
     let Proxied { mut s, item, root, a, .. } = proxied("proxy-read-cant-read");
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let files = std::sync::Arc::new(TestFiles::default());
     *files.untimed.lock().unwrap() = Some(crate::doc_path::spelled_out(&a.to_string_lossy()));
@@ -2920,7 +2920,7 @@ fn a_settled_wait_lets_the_transcodes_copy_of_the_file_the_read_couldnt_reach_ap
     assert_ne!(twin, item, "the premise: two items on one file");
     let out = root.join("b_Transcode.mov");
     make_movie(&out, DemoScene::Aurora, W, H, 12);
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
     std::fs::File::options().write(true).open(&a).unwrap().set_modified(later).unwrap(); // so the open reads the file anew
@@ -2967,7 +2967,7 @@ fn a_settled_wait_lets_the_transcodes_copy_of_the_file_the_read_couldnt_reach_ap
 #[test]
 fn a_read_left_on_its_way_by_the_project_before_holds_back_no_transcode() {
     let Proxied { mut s, root, a, .. } = proxied("transcode-after-project-replacement");
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
     std::fs::File::options().write(true).open(&a).unwrap().set_modified(later).unwrap(); // so the open reads the file anew
@@ -3012,7 +3012,7 @@ fn job_proxy_current_before_the_read(t: &mut Session, item: ItemId) {
 #[test]
 fn a_read_anew_of_a_file_replaced_after_a_jobs_copy_still_lands() {
     let Proxied { mut s, item, root, a, b, .. } = proxied("read-after-copy");
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let dated = |secs| {
         let at = std::time::SystemTime::now() + std::time::Duration::from_secs(secs);
@@ -3050,7 +3050,7 @@ fn a_proxy_made_while_a_replacements_read_is_held_carries_the_replacements_start
     let item = items[0];
     assert_eq!(s.project.item(item).unwrap().as_media().unwrap().info.start_timecode, Some(saved_start), "the project saves the original's start");
     s.execute("media.attachProxies", json!({"item": item.0, "path": px.to_string_lossy()})).unwrap();
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     // the path names the other movie now, at a newer stamp: the open reads it anew, and that read
     // is held while the proxy job opens its own copy of it
@@ -3115,7 +3115,7 @@ fn a_proxy_carries_a_start_modify_timecode_set_until_the_file_is_read_anew() {
 #[test]
 fn a_read_at_the_stats_stamp_with_another_identity_than_the_copy_still_lands() {
     let Proxied { mut s, item, root, a, .. } = proxied("read-same-stamp-after-copy");
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let stamp = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
     let dated = |at: std::time::SystemTime| {
@@ -3150,7 +3150,7 @@ fn a_read_at_the_stats_stamp_with_another_identity_than_the_copy_still_lands() {
 #[test]
 fn a_file_returning_over_a_standing_in_copy_asks_a_new_read() {
     let Proxied { mut s, item, root, a, b, proxy, .. } = proxied("proxy-return-over-copy");
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
     std::fs::File::options().write(true).open(&a).unwrap().set_modified(later).unwrap(); // so the open reads the file anew
@@ -3183,7 +3183,7 @@ fn a_file_returning_over_a_standing_in_copy_asks_a_new_read() {
 fn a_transcodes_copy_never_stands_in_for_an_awaited_read() {
     let Proxied { mut s, item, root, a, .. } = proxied("transcode-never-stands-in");
     forget_identity_read(&mut s, item);
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let out = root.join("a_transcoded.mov");
     make_movie(&out, DemoScene::Aurora, W, H, 12);
@@ -3229,7 +3229,7 @@ fn a_transcode_is_refused_while_its_path_awaits_a_read_though_another_items_copy
     assert_ne!(twin, item, "the premise: two items on one file");
     let out = root.join("b_Transcode.mov");
     make_movie(&out, DemoScene::Aurora, W, H, 12);
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
     std::fs::File::options().write(true).open(&a).unwrap().set_modified(later).unwrap(); // so the open reads the file anew
@@ -3263,7 +3263,7 @@ fn a_transcode_is_refused_while_its_path_awaits_a_read_though_another_items_copy
 #[test]
 fn two_copies_of_a_path_landing_together_both_reach_its_items() {
     let Proxied { mut s, item, root, a, .. } = proxied("two-copies-one-batch");
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let stamp = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
     std::fs::File::options().write(true).open(&a).unwrap().set_modified(stamp).unwrap(); // so the open reads the file anew
@@ -3295,7 +3295,7 @@ fn two_copies_of_a_path_landing_together_both_reach_its_items() {
 #[test]
 fn proxy_jobs_finishing_together_apply_in_the_order_they_were_queued() {
     let Proxied { mut s, item, root, a, proxy, .. } = proxied("jobs-in-queue-order");
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let stamp = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
     std::fs::File::options().write(true).open(&a).unwrap().set_modified(stamp).unwrap(); // so the open reads the file anew
@@ -3327,7 +3327,7 @@ fn proxy_jobs_finishing_together_apply_in_the_order_they_were_queued() {
 #[test]
 fn undoing_an_edit_after_a_read_landed_over_a_copy_takes_the_read_not_the_copy() {
     let Proxied { mut s, item, root, a, b, .. } = proxied("read-after-copy-undo");
-    let saved = root.join("p.fcproj").to_string_lossy().into_owned();
+    let saved = root.join("p.cutkala").to_string_lossy().into_owned();
     s.execute("file.saveAs", json!({"path": saved})).unwrap();
     let dated = |secs| {
         let at = std::time::SystemTime::now() + std::time::Duration::from_secs(secs);

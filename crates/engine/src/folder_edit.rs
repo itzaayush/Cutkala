@@ -95,7 +95,7 @@ fn editor_save_publishes_only_changed_records_and_rejects_stale_or_damaged_proje
     use std::fs;
 
     let temp = tempfile::tempdir().unwrap();
-    let source = temp.path().join("edit.fcproj");
+    let source = temp.path().join("edit.cutkala");
     let fixture = include_bytes!("../../format/tests/fixtures/v1-edit.fcproj");
     let project = filmcraft_format::decode(fixture).unwrap().project;
     fs::write(&source, filmcraft_format::encode(&project, false)).unwrap();
@@ -145,7 +145,7 @@ fn editor_save_publishes_only_changed_records_and_rejects_stale_or_damaged_proje
     assert_eq!(settings_only["bins"], saved["bins"]);
     assert_eq!(settings_only["items"], saved["items"]);
 
-    let copy = temp.path().join("reopened.fcproj");
+    let copy = temp.path().join("reopened.cutkala");
     unpack(&folder, &copy).unwrap();
     let loaded = filmcraft_format::decode(&fs::read(copy).unwrap()).unwrap();
     assert_eq!(loaded.project.settings.title_safe, (15.0, 12.0));
@@ -157,7 +157,7 @@ fn editor_save_publishes_only_changed_records_and_rejects_stale_or_damaged_proje
     assert_eq!(reopened.project.notes, "Settings-only save");
     assert_eq!(reopened.project.root.find_bin(bin).unwrap().name, "Camera originals");
     assert!(reopened.execute("file.saveCopy", json!({"path":path})).is_err());
-    let standard = temp.path().join("standard.fcproj");
+    let standard = temp.path().join("standard.cutkala");
     reopened.execute("file.saveAs", json!({"path":standard})).unwrap();
     reopened.execute("project.setNotes", json!({"text":"Independent copy"})).unwrap();
     reopened.execute("file.save", json!({})).unwrap();
@@ -180,7 +180,7 @@ fn folder_manifest_case_alias_must_identify_the_published_file() {
     use std::fs;
 
     let temp = tempfile::tempdir().unwrap();
-    let source = temp.path().join("edit.fcproj");
+    let source = temp.path().join("edit.cutkala");
     fs::write(&source, include_bytes!("../../format/tests/fixtures/v1-edit.fcproj")).unwrap();
     let folder = temp.path().join("folder");
     pack(&source, &folder, filmcraft_format::atomic_write_new).unwrap();
@@ -209,7 +209,7 @@ fn folder_autosave_keeps_the_manifest_and_recovers_a_detached_draft() {
     use std::fs;
 
     let temp = tempfile::tempdir().unwrap();
-    let source = temp.path().join("edit.fcproj");
+    let source = temp.path().join("edit.cutkala");
     fs::write(&source, include_bytes!("../../format/tests/fixtures/v1-edit.fcproj")).unwrap();
     let folder = temp.path().join("folder");
     pack(&source, &folder, filmcraft_format::atomic_write_new).unwrap();
@@ -245,7 +245,7 @@ fn folder_autosave_keeps_the_manifest_and_recovers_a_detached_draft() {
     assert!(candidate.meta.clean_exit);
     let total = fs::metadata(candidate.dir.join("checkpoint-1.bin")).unwrap().len();
     assert!(total > first && total - first < first, "a notes edit reuses unchanged items");
-    let correction = recovered.persistence.as_ref().unwrap().session_dir.join("snapshot.fcproj");
+    let correction = recovered.persistence.as_ref().unwrap().session_dir.join("snapshot.cutkala");
     fs::create_dir(&correction).unwrap();
     assert!(recovered.execute("file.recover", json!({})).is_err());
     assert!(candidate.dir.join("session.json").is_file());
@@ -258,12 +258,12 @@ fn folder_autosave_keeps_the_manifest_and_recovers_a_detached_draft() {
         let real = std::mem::replace(dir, temp.path().join("missing-session"));
         let result = recovered.execute("file.recover", json!({}));
         recovered.persistence.as_mut().unwrap().session_dir = real.clone();
-        assert!(real.join("snapshot.fcproj").is_file() && real.join("session.json").is_file());
+        assert!(real.join("snapshot.cutkala").is_file() && real.join("session.json").is_file());
         assert!(result.unwrap_err().to_string().contains("original recovery copy is retained"));
         assert_eq!(recovered.recovery_candidates().len(), 1);
         assert_eq!(crate::autosave::load_candidate(&candidate).unwrap().project.notes, "Draft survives a restart");
         assert!(recovered.is_dirty() && recovered.path.is_none());
-        let rescue = temp.path().join("rescue.fcproj");
+        let rescue = temp.path().join("rescue.cutkala");
         recovered.execute("file.saveAs", json!({"path": rescue})).unwrap();
         let mut reopened = Session::default();
         reopened.execute("file.open", json!({"path": rescue})).unwrap();
@@ -288,7 +288,7 @@ fn folder_relink_keeps_relative_paths_and_independent_fallbacks_after_a_move() {
     use filmcraft_project::{ItemId, MediaRef};
     use std::fs;
     let temp = tempfile::tempdir().unwrap();
-    let source = temp.path().join("edit.fcproj");
+    let source = temp.path().join("edit.cutkala");
     fs::write(&source, include_bytes!("../../format/tests/fixtures/v1-edit.fcproj")).unwrap();
     let folder = temp.path().join("original");
     pack(&source, &folder, filmcraft_format::atomic_write_new).unwrap();

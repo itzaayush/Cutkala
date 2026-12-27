@@ -51,10 +51,10 @@ mod tests {
     #[test]
     fn direct_nightly_launch_self_isolates_into_canonical_root_and_preserves_args() {
         let expected_root = canonical_profile_root(crate::profile_root::APP_ID).unwrap();
-        let launch = parse_startup(BuildFlavor::NightlyV1, args(&["--empty", "cut.fcproj"])).unwrap();
+        let launch = parse_startup(BuildFlavor::NightlyV1, args(&["--empty", "cut.cutkala"])).unwrap();
         assert_eq!(launch.profile, Profile::NightlyV1(expected_root));
         assert!(launch.profile.is_nightly());
-        assert_eq!(launch.passthrough_args, args(&["--empty", "cut.fcproj"]));
+        assert_eq!(launch.passthrough_args, args(&["--empty", "cut.cutkala"]));
         assert!(launch.leading_flags.is_empty());
         assert!(!launch.is_version_query());
     }
@@ -62,15 +62,15 @@ mod tests {
     #[test]
     fn internal_graphics_retry_preserves_the_nightly_root_and_literal_files() {
         let mut argv = args(&["--launch-profile", NIGHTLY_V1_CONTRACT, "--profile-root", absolute(), "--graphics", "dx12", "--"]);
-        argv.extend(args(&["project with spaces.fcproj", "--graphics", "--profile-root"]));
+        argv.extend(args(&["project with spaces.cutkala", "--graphics", "--profile-root"]));
         let launch = parse_startup(BuildFlavor::NightlyV1, argv).unwrap();
         assert_eq!(launch.profile, Profile::NightlyV1(PathBuf::from(absolute())));
-        assert_eq!(launch.passthrough_args, args(&["--graphics", "dx12", "--", "project with spaces.fcproj", "--graphics", "--profile-root"]));
+        assert_eq!(launch.passthrough_args, args(&["--graphics", "dx12", "--", "project with spaces.cutkala", "--graphics", "--profile-root"]));
     }
 
     #[test]
     fn stable_arguments_are_unchanged_and_nightly_flags_are_refused() {
-        for argv in [args(&[]), args(&["--demo", "a.fcproj"]), args(&["--", "--launch-profile", "file.fcproj"])] {
+        for argv in [args(&[]), args(&["--demo", "a.cutkala"]), args(&["--", "--launch-profile", "file.cutkala"])] {
             let launch = parse_startup(BuildFlavor::Stable, argv.clone()).unwrap();
             // field by field: the framework's Launch has private fields beside these
             assert!(!launch.has_launcher_separator());
@@ -82,10 +82,10 @@ mod tests {
     #[test]
     fn exact_version_and_root_are_parsed_without_reinterpreting_file_names() {
         let mut argv = nightly();
-        argv.extend(args(&["--profile-root", "project with spaces.fcproj"]));
+        argv.extend(args(&["--profile-root", "project with spaces.cutkala"]));
         let launch = parse_startup(BuildFlavor::NightlyV1, argv).unwrap();
         assert_eq!(launch.profile, Profile::NightlyV1(PathBuf::from(absolute())));
-        assert_eq!(launch.passthrough_args, args(&["--profile-root", "project with spaces.fcproj"]));
+        assert_eq!(launch.passthrough_args, args(&["--profile-root", "project with spaces.cutkala"]));
     }
 
     #[test]
@@ -97,7 +97,7 @@ mod tests {
             args(&["--launch-profile", NIGHTLY_V1_CONTRACT, "--launch-profile", NIGHTLY_V1_CONTRACT, "--profile-root", absolute(), "--"]),
             args(&["--launch-profile", NIGHTLY_V1_CONTRACT, "--profile-root", absolute(), "--profile-root", absolute(), "--"]),
             args(&["--launch-profile", NIGHTLY_V1_CONTRACT, "--profile-root", "", "--"]),
-            args(&["a.fcproj", "--launch-profile", NIGHTLY_V1_CONTRACT, "--profile-root", absolute()]),
+            args(&["a.cutkala", "--launch-profile", NIGHTLY_V1_CONTRACT, "--profile-root", absolute()]),
         ] {
             assert!(parse_startup(BuildFlavor::NightlyV1, argv.clone()).is_err(), "{argv:?}");
         }
@@ -129,9 +129,9 @@ mod tests {
     fn current_defaults_to_stable_and_launch_arguments_round_trip() {
         assert!(!current().is_nightly());
         assert!(current().root().is_none());
-        let encoded = launch_arguments(Path::new(absolute()), &args(&["cut.fcproj"]));
+        let encoded = launch_arguments(Path::new(absolute()), &args(&["cut.cutkala"]));
         let parsed = parse_startup(BuildFlavor::NightlyV1, encoded).unwrap();
         assert_eq!(parsed.profile, Profile::NightlyV1(PathBuf::from(absolute())));
-        assert_eq!(parsed.passthrough_args, args(&["cut.fcproj"]));
+        assert_eq!(parsed.passthrough_args, args(&["cut.cutkala"]));
     }
 }

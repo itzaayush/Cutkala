@@ -89,7 +89,7 @@ impl Driver {
 /// A folder holding `Harbour Cut.fcproj` (the demo project), `Broken.fcproj` (which no one can open) and `Room Tone.wav`.
 fn files() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let (cut, broken, wav) = (dir.path().join("Harbour Cut.fcproj"), dir.path().join("Broken.fcproj"), dir.path().join("Room Tone.wav"));
+    let (cut, broken, wav) = (dir.path().join("Harbour Cut.cutkala"), dir.path().join("Broken.cutkala"), dir.path().join("Room Tone.wav"));
     demo_session().execute("file.saveAs", json!({"path": cut.to_string_lossy()})).unwrap();
     std::fs::write(&broken, b"not a project").unwrap();
     std::fs::write(&wav, filmcraft_media::wav::write_wav16(&[0.0; 4800], 1, 48_000)).unwrap();
@@ -137,7 +137,7 @@ fn the_open_project_opened_again_from_the_os_keeps_its_unsaved_changes() {
 #[test]
 fn a_project_opened_from_the_os_asks_before_it_replaces_unsaved_changes() {
     let (dir, cut, _, wav) = files();
-    let mine = dir.path().join("Mine.fcproj");
+    let mine = dir.path().join("Mine.cutkala");
     let mut d = Driver::new(demo_session());
     d.exec("file.saveAs", json!({"path": mine.to_string_lossy()}));
     d.edit();
@@ -176,7 +176,7 @@ fn a_project_opened_from_the_os_waits_for_an_open_file_dialog() {
     d.frames(3);
     assert!(!d.prompt("openProject"));
     assert_eq!(d.path(), None, "nothing opens under the dialog");
-    let mine = dir.path().join("Mine.fcproj");
+    let mine = dir.path().join("Mine.cutkala");
     assert!(d.files.answer(Picked::Saved { path: mine.clone(), file_type: None }).is_some(), "the dialog was open");
     d.frames(3);
     assert_eq!(d.path(), Some(cut));
@@ -189,7 +189,7 @@ fn a_project_opened_from_the_os_waits_for_an_open_file_dialog() {
 #[test]
 fn a_project_from_the_os_that_fails_to_open_keeps_the_open_project() {
     let (dir, _, broken, wav) = files();
-    let missing = dir.path().join("Gone.fcproj");
+    let missing = dir.path().join("Gone.cutkala");
     for bad in [&broken, &missing] {
         let mut d = Driver::new(demo_session());
         crate::support::allow_host_error_text(&d.harness.ctx);
@@ -215,7 +215,7 @@ fn a_project_from_the_os_that_fails_to_open_keeps_the_open_project() {
 #[test]
 fn files_opened_from_the_os_wait_for_the_save_prompt() {
     let (dir, cut, _, wav) = files();
-    let next = dir.path().join("Next.fcproj");
+    let next = dir.path().join("Next.cutkala");
     std::fs::copy(&cut, &next).unwrap();
     for (together, first) in [(false, "dontSave"), (true, "dontSave"), (false, "cancel")] {
         let mut d = Driver::new(demo_session());
@@ -250,7 +250,7 @@ fn files_opened_from_the_os_wait_for_the_save_prompt() {
 #[test]
 fn media_opened_from_the_os_with_a_project_goes_to_the_top_of_that_project() {
     let (dir, cut, _, wav) = files();
-    let next = dir.path().join("Next.fcproj");
+    let next = dir.path().join("Next.cutkala");
     std::fs::copy(&cut, &next).unwrap();
     for (unsaved, with_it) in [(false, true), (true, true), (false, false), (true, false)] {
         let mut d = Driver::new(Session::default());

@@ -266,7 +266,7 @@ fn dragging_script_tabs_reorders_the_views_and_escape_restores_the_starting_posi
 #[test]
 fn reopening_a_project_restores_script_tab_order_and_focus_but_discards_practice_edits() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("Tabs.fcproj");
+    let path = dir.path().join("Tabs.cutkala");
     let mut d = Driver::new();
     d.arrange_script_panels();
     let [first, second, closed] = ["First", "Second", "Closed"].map(|name| {

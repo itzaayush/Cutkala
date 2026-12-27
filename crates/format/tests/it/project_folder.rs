@@ -16,7 +16,7 @@ fn legacy_roundtrips_match_ordinary_migration() {
     let tmp = tempdir().unwrap();
     for entry in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")).unwrap() {
         let src = entry.unwrap().path();
-        if src.extension().is_none_or(|ext| ext != "fcproj") {
+        if src.extension().is_none_or(|ext| ext != "cutkala") {
             continue;
         }
         let folder = tmp.path().join(src.file_stem().unwrap());
@@ -71,9 +71,9 @@ fn camera_raw_settings_survive_pack_and_unpack() {
     document.pointer_mut("/project/items/5/kind/Media/interpret").unwrap()["raw"] = settings.clone();
 
     for version in [18, SCHEMA_VERSION] {
-        let source = tmp.path().join(format!("source-{version}.fcproj"));
+        let source = tmp.path().join(format!("source-{version}.cutkala"));
         let folder = tmp.path().join(format!("folder-{version}"));
-        let export = tmp.path().join(format!("export-{version}.fcproj"));
+        let export = tmp.path().join(format!("export-{version}.cutkala"));
         document["schema_version"] = version.into();
         let source_bytes = serde_json::to_vec(&document).unwrap();
         fs::write(&source, &source_bytes).unwrap();
@@ -94,9 +94,9 @@ fn camera_raw_settings_survive_pack_and_unpack() {
 fn offline_sources_and_proxies_follow_the_document_and_views_and_opaque_fields_survive() {
     let tmp = tempdir().unwrap();
     let base = tmp.path();
-    let src = base.join("edit/cut.fcproj");
+    let src = base.join("edit/cut.cutkala");
     let folder = base.join("archive/day1/cut");
-    let out = base.join("delivery/restored.fcproj");
+    let out = base.join("delivery/restored.cutkala");
     for parent in [&src, &folder, &out] {
         fs::create_dir_all(parent.parent().unwrap()).unwrap();
     }
@@ -130,7 +130,7 @@ fn offline_sources_and_proxies_follow_the_document_and_views_and_opaque_fields_s
 #[test]
 fn occupied_destinations_and_write_failures_preserve_existing_data() {
     let tmp = tempdir().unwrap();
-    let src = tmp.path().join("input.fcproj");
+    let src = tmp.path().join("input.cutkala");
     let bytes = fixture("v1-edit.fcproj");
     fs::write(&src, &bytes).unwrap();
     let mut perms = fs::metadata(&src).unwrap().permissions();
@@ -226,7 +226,7 @@ fn foreign_absolute_paths_are_preserved_in_both_directions() {
 #[test]
 fn invalid_inputs_never_publish_a_destination() {
     let tmp = tempdir().unwrap();
-    let input = tmp.path().join("input.fcproj");
+    let input = tmp.path().join("input.cutkala");
     let folder = tmp.path().join("folder");
     let mut project = current();
     project["schema_version"] = json!(filmcraft_format::SCHEMA_VERSION + 1);
@@ -243,8 +243,8 @@ fn invalid_inputs_never_publish_a_destination() {
     let mut wrong_id = original.clone();
     wrong_id["items"][0][0] = json!(900000);
     let mut invalid_digest = original;
-    invalid_digest["envelope"] = json!("../input.fcproj");
-    let out = tmp.path().join("output.fcproj");
+    invalid_digest["envelope"] = json!("../input.cutkala");
+    let out = tmp.path().join("output.cutkala");
     for manifest in [repeated, wrong_id, invalid_digest] {
         fs::write(&root, serde_json::to_vec(&manifest).unwrap()).unwrap();
         assert!(unpack(&folder, &out).is_err());
@@ -255,7 +255,7 @@ fn invalid_inputs_never_publish_a_destination() {
 #[test]
 fn editing_one_sequence_changes_only_its_record() {
     let tmp = tempdir().unwrap();
-    let source = tmp.path().join("source.fcproj");
+    let source = tmp.path().join("source.cutkala");
     let mut project = current();
     let write_snapshot = |name: &str, doc: &Value| {
         fs::write(&source, serde_json::to_vec(doc).unwrap()).unwrap();
@@ -289,8 +289,8 @@ pub(super) fn write_doc(path: &Path, doc: &Value) {
 #[test]
 fn held_writer_lock_keeps_a_competing_save_from_publishing() {
     let tmp = tempdir().unwrap();
-    let source = tmp.path().join("source.fcproj");
-    let edit = tmp.path().join("edit.fcproj");
+    let source = tmp.path().join("source.cutkala");
+    let edit = tmp.path().join("edit.cutkala");
     let folder = tmp.path().join("project");
     let mut doc = current();
     write_doc(&source, &doc);
@@ -302,7 +302,7 @@ fn held_writer_lock_keeps_a_competing_save_from_publishing() {
     let lock = fs::OpenOptions::new().create_new(true).read(true).write(true).open(folder.join(".writer.lock")).unwrap();
     lock.lock().unwrap();
     assert_eq!(save(&folder, &base, &edit).unwrap_err().kind(), io::ErrorKind::WouldBlock);
-    let reopened = tmp.path().join("reopened.fcproj");
+    let reopened = tmp.path().join("reopened.cutkala");
     assert_eq!(checkout(&folder, &reopened).unwrap(), base);
     drop(lock);
     assert_ne!(save(&folder, &base, &edit).unwrap(), base);
@@ -311,9 +311,9 @@ fn held_writer_lock_keeps_a_competing_save_from_publishing() {
 #[test]
 fn checkout_refuses_an_invalid_live_revision() {
     let tmp = tempdir().unwrap();
-    let source = tmp.path().join("source.fcproj");
+    let source = tmp.path().join("source.cutkala");
     let folder = tmp.path().join("project");
-    let export = tmp.path().join("export.fcproj");
+    let export = tmp.path().join("export.cutkala");
     write_doc(&source, &current());
     pack(&source, &folder, atomic_write_new).unwrap();
     let root = folder.join(ROOT);
@@ -328,9 +328,9 @@ fn checkout_refuses_an_invalid_live_revision() {
 #[test]
 fn trim_publishes_only_its_record_and_revision_metadata_and_rejects_a_stale_editor() {
     let tmp = tempdir().unwrap();
-    let src = tmp.path().join("src.fcproj");
+    let src = tmp.path().join("src.cutkala");
     let folder = tmp.path().join("folder");
-    let edit = tmp.path().join("edit.fcproj");
+    let edit = tmp.path().join("edit.cutkala");
     let mut doc = current();
     write_doc(&src, &doc);
     pack(&src, &folder, atomic_write_new).unwrap();
@@ -379,16 +379,16 @@ fn trim_publishes_only_its_record_and_revision_metadata_and_rejects_a_stale_edit
 #[test]
 fn an_edit_saves_again_after_an_interrupted_save_left_an_empty_member() {
     let tmp = tempdir().unwrap();
-    let src = tmp.path().join("src.fcproj");
+    let src = tmp.path().join("src.cutkala");
     let mut doc = current();
     write_doc(&src, &doc);
-    let edit = tmp.path().join("edit.fcproj");
+    let edit = tmp.path().join("edit.cutkala");
     doc["project"]["items"]["21"]["name"] = json!("Another reel");
     write_doc(&edit, &doc);
     for archive in [false, true] {
         let folder = tmp.path().join(format!("folder-{archive}"));
         pack(&src, &folder, atomic_write_new).unwrap();
-        let base = checkout(&folder, &tmp.path().join(format!("base-{archive}.fcproj"))).unwrap();
+        let base = checkout(&folder, &tmp.path().join(format!("base-{archive}.cutkala"))).unwrap();
         let mut left = None;
         let interrupted = save_with(&folder, &base, records_from(&edit, &folder).unwrap(), |path, bytes| {
             if path.ends_with(&base) != archive {
@@ -400,26 +400,26 @@ fn an_edit_saves_again_after_an_interrupted_save_left_an_empty_member() {
         });
         assert_eq!(interrupted.unwrap_err().kind(), io::ErrorKind::Interrupted);
         assert_eq!(fs::read(left.unwrap()).unwrap(), b"");
-        assert_eq!(checkout(&folder, &tmp.path().join(format!("still-{archive}.fcproj"))).unwrap(), base);
+        assert_eq!(checkout(&folder, &tmp.path().join(format!("still-{archive}.cutkala"))).unwrap(), base);
 
         let saved = save(&folder, &base, &edit).unwrap();
         assert_ne!(saved, base);
-        let out = tmp.path().join(format!("out-{archive}.fcproj"));
+        let out = tmp.path().join(format!("out-{archive}.cutkala"));
         assert_eq!(checkout(&folder, &out).unwrap(), saved);
         assert_eq!(serde_json::from_slice::<Value>(&fs::read(out).unwrap()).unwrap(), doc);
         // the revision it replaced can be read too
-        rescue(&folder, &base, 73, &tmp.path().join(format!("rescued-{archive}.fcproj"))).unwrap();
+        rescue(&folder, &base, 73, &tmp.path().join(format!("rescued-{archive}.cutkala"))).unwrap();
     }
 }
 
 #[test]
 fn an_empty_record_of_the_live_revision_is_not_taken_for_an_interrupted_save() {
     let tmp = tempdir().unwrap();
-    let src = tmp.path().join("src.fcproj");
+    let src = tmp.path().join("src.cutkala");
     let folder = tmp.path().join("folder");
     write_doc(&src, &current());
     pack(&src, &folder, atomic_write_new).unwrap();
-    let base = checkout(&folder, &tmp.path().join("base.fcproj")).unwrap();
+    let base = checkout(&folder, &tmp.path().join("base.cutkala")).unwrap();
     let root = fs::read(folder.join(ROOT)).unwrap();
     let manifest: Value = serde_json::from_slice(&root).unwrap();
     let record = folder.join(manifest["envelope"].as_str().unwrap());
@@ -432,9 +432,9 @@ fn an_empty_record_of_the_live_revision_is_not_taken_for_an_interrupted_save() {
 #[test]
 fn records_in_memory_save_one_revision_after_another() {
     let tmp = tempdir().unwrap();
-    let src = tmp.path().join("src.fcproj");
+    let src = tmp.path().join("src.cutkala");
     let folder = tmp.path().join("folder");
-    let edit = tmp.path().join("edit.fcproj");
+    let edit = tmp.path().join("edit.cutkala");
     let mut doc = current();
     write_doc(&src, &doc);
     pack(&src, &folder, atomic_write_new).unwrap();
@@ -448,7 +448,7 @@ fn records_in_memory_save_one_revision_after_another() {
         assert_ne!(next, revision);
         assert!(save_records(&folder, &revision, records()).unwrap_err().to_string().contains("stale"));
         assert_eq!(save_records(&folder, &next, records()).unwrap(), next, "nothing changed");
-        let saved = tmp.path().join(format!("saved{n}.fcproj"));
+        let saved = tmp.path().join(format!("saved{n}.cutkala"));
         assert_eq!(checkout(&folder, &saved).unwrap(), next);
         assert_eq!(serde_json::from_slice::<Value>(&fs::read(saved).unwrap()).unwrap(), doc);
         revision = next;
@@ -458,11 +458,11 @@ fn records_in_memory_save_one_revision_after_another() {
 #[test]
 fn too_many_records_in_memory_are_refused_before_anything_is_written() {
     let tmp = tempdir().unwrap();
-    let src = tmp.path().join("src.fcproj");
+    let src = tmp.path().join("src.cutkala");
     let folder = tmp.path().join("folder");
     write_doc(&src, &current());
     pack(&src, &folder, atomic_write_new).unwrap();
-    let base = checkout(&folder, &tmp.path().join("edit.fcproj")).unwrap();
+    let base = checkout(&folder, &tmp.path().join("edit.cutkala")).unwrap();
     let names = || {
         let mut names: Vec<_> = fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name()).collect();
         names.sort();
@@ -657,7 +657,7 @@ fn rescue_recovers_nested_sources_despite_unrelated_damage_but_refuses_missing_r
     fs::remove_file(path_for("items", 74)).unwrap();
     fs::remove_file(path_for("bins", 88)).unwrap();
     assert!(unpack(&folder, &tmp.path().join("all")).is_err());
-    let out = tmp.path().join("rescue.fcproj");
+    let out = tmp.path().join("rescue.cutkala");
     rescue(&folder, &base, 73, &out).unwrap();
     let bytes = fs::read(&out).unwrap();
     let loaded = filmcraft_format::decode(&bytes).unwrap();
@@ -709,16 +709,16 @@ fn a_deleted_sequence_recovers_into_the_root_and_corrupt_history_cannot_be_used(
 fn a_legacy_project_saved_by_the_editor_restores_against_its_unchanged_sources() {
     let tmp = tempdir().unwrap();
     let folder = tmp.path().join("project");
-    let legacy = tmp.path().join("legacy.fcproj");
+    let legacy = tmp.path().join("legacy.cutkala");
     fs::write(&legacy, fixture("v1-edit.fcproj")).unwrap();
     pack(&legacy, &folder, atomic_write_new).unwrap();
-    let checked_out = tmp.path().join("base.fcproj");
+    let checked_out = tmp.path().join("base.cutkala");
     let base = checkout(&folder, &checked_out).unwrap();
     let packed: Value = serde_json::from_slice(&fs::read(&checked_out).unwrap()).unwrap();
     // Save from the editor: read and write the project as the app does, changing only the cut.
     let mut project = filmcraft_format::decode(&fs::read(&checked_out).unwrap()).unwrap().project;
     project.item_mut(ItemId(21)).unwrap().name = "Today's cut".into();
-    let saved = tmp.path().join("saved.fcproj");
+    let saved = tmp.path().join("saved.cutkala");
     fs::write(&saved, filmcraft_format::encode(&project, false)).unwrap();
     let today = save(&folder, &base, &saved).unwrap();
     let written: Value = serde_json::from_slice(&fs::read(&saved).unwrap()).unwrap();

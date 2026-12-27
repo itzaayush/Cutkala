@@ -24,7 +24,7 @@ fn versions(folder: &Path) -> Vec<String> {
 
 /// The start of `sequence` in the version `revision`.
 fn rescued(f: &Feature, revision: &str, sequence: ItemId) -> io::Result<i64> {
-    let out = f.folder.with_file_name("rescued.fcproj");
+    let out = f.folder.with_file_name("rescued.cutkala");
     rescue(&f.folder, revision, sequence.0, &out)?;
     let project = filmcraft_format::decode(&fs::read(&out)?).unwrap().project;
     fs::remove_file(out)?;

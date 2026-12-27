@@ -143,7 +143,7 @@ fn prepare_launch() -> Option<Vec<std::ffi::OsString>> {
     // Bare version queries do not resolve a profile or depend on HOME/LOCALAPPDATA.
     if build_flavor::COMPILED == build_flavor::BuildFlavor::NightlyV1 && matches!(argv.as_slice(), [arg] if arg == "--version" || arg == "-V") {
         use std::io::Write as _;
-        let _ = writeln!(std::io::stdout(), "FilmCraft {}", build_flavor::version(build_flavor::COMPILED, version_text()));
+        let _ = writeln!(std::io::stdout(), "Cutkala {}", build_flavor::version(build_flavor::COMPILED, version_text()));
         return None;
     }
     // The graphics test child is an internal re-entry of this same program
@@ -159,7 +159,7 @@ fn prepare_launch() -> Option<Vec<std::ffi::OsString>> {
     // --version`: answered before process identity, logging or any window.
     if build_flavor::COMPILED == build_flavor::BuildFlavor::NightlyV1 && !internal && early.is_version_query() {
         use std::io::Write as _;
-        let _ = writeln!(std::io::stdout(), "FilmCraft {}", build_flavor::version(build_flavor::COMPILED, version_text()));
+        let _ = writeln!(std::io::stdout(), "Cutkala {}", build_flavor::version(build_flavor::COMPILED, version_text()));
         return None;
     }
     if let Err(error) = initialize_nightly_process_identity() {
@@ -220,7 +220,7 @@ fn nightly_cli_override_error(nightly: bool, launch: &Launch) -> Option<&'static
         return None;
     }
     if launch.control.port.is_some() || launch.control_input_only {
-        return Some("filmcraft: a nightly-v1 start does not start the stable control server; drive FilmCraft Nightly through ArtCraft Launcher");
+        return Some("filmcraft: a nightly-v1 start does not start the stable control server; drive Cutkala Nightly through ArtCraft Launcher");
     }
     if launch.data_dir.is_some() {
         return Some("filmcraft: nightly-v1 cannot be combined with --data-dir; use --launch-profile nightly-v1 --profile-root <dir>");
@@ -258,7 +258,7 @@ fn main() -> eframe::Result {
         std::process::exit(code);
     }
     // First, so the panic hook and every start-up record are logged.
-    let logger = craft::platform::logs::install(craft::platform::logs::LogNames::new("filmcraft"));
+    let logger = install_logger();
     // A Nightly start inherits no stable control server: the Launcher protocol has no per-launch
     // options, and a nightly must never share stable's socket or port.
     let mut launch = match args::parse(arguments.clone()) {
@@ -268,17 +268,17 @@ fn main() -> eframe::Result {
             return Ok(());
         }
         Ok(Cli::Version) => {
-            tell(&format!("filmcraft {}\n", version_text()), false);
+            tell(&format!("cutkala {}\n", version_text()), false);
             return Ok(());
         }
         Err(e) => {
-            tell(&format!("filmcraft: {e}\n\n{}", args::USAGE), true);
+            tell(&format!("cutkala: {e}\n\n{}", args::USAGE), true);
             std::process::exit(2);
         }
     };
     reject_nightly_cli_overrides(nightly, &launch);
     if !nightly && let Err(e) = args::resolve_control(&mut launch) {
-        tell(&format!("filmcraft: {e}\n\n{}", args::USAGE), true);
+        tell(&format!("cutkala: {e}\n\n{}", args::USAGE), true);
         std::process::exit(2);
     }
     let data_root = launch.data_dir.clone().or_else(default_data_dir);
@@ -309,7 +309,7 @@ fn main() -> eframe::Result {
     }
     // Panics anywhere go to <data dir>/Logs/crash-<day>.log with a backtrace; the UI pass and
     // frame workers catch them and keep running.
-    craft::platform::logs::crash::install("filmcraft", version_text(), log_dir);
+    craft::platform::logs::crash::install("cutkala", version_text(), log_dir);
     // OS hardware video decoders (VideoToolbox on macOS) in front of our own; Settings ▸ Playback ▸
     // Hardware decoding switches them off. Unsupported streams and failures use our decoders.
     register_hardware_decoders();
@@ -331,7 +331,7 @@ fn main() -> eframe::Result {
         log::error!("{msg}");
         craft::platform::logs::crash::record(&msg);
         graphics.abandon();
-        let _ = rfd::MessageDialog::new().set_title("FilmCraft").set_description(&msg).set_level(rfd::MessageLevel::Error).show();
+        let _ = rfd::MessageDialog::new().set_title("Cutkala").set_description(&msg).set_level(rfd::MessageLevel::Error).show();
         std::process::exit(1);
     }
     // The GPU export renderer creates its own wgpu instance with every backend; after a start
@@ -451,9 +451,22 @@ fn main() -> eframe::Result {
         }
         log::error!("{msg}");
         craft::platform::logs::crash::record(&msg);
-        let _ = rfd::MessageDialog::new().set_title("FilmCraft").set_description(&msg).set_level(rfd::MessageLevel::Error).show();
+        let _ = rfd::MessageDialog::new().set_title("Cutkala").set_description(&msg).set_level(rfd::MessageLevel::Error).show();
     }
     started
+}
+
+/// [`craft::platform::logs::install`] for an app whose crates carry two names: `cutkala` for this
+/// one, `filmcraft_*` for the libraries. Its default filter would keep only the first.
+fn install_logger() -> Option<&'static craft::platform::logs::AppLogger> {
+    use craft::platform::logs::{AppLogger, Filter, LogNames};
+    let spec = std::env::var("RUST_LOG").ok().filter(|spec| !spec.trim().is_empty());
+    let filter = Filter::parse(spec.as_deref().unwrap_or("warn,cutkala*=info,filmcraft*=info"));
+    let max = filter.max();
+    let logger: &'static AppLogger = Box::leak(Box::new(AppLogger::new(LogNames::new("cutkala"), filter, true)));
+    log::set_logger(logger).ok()?;
+    log::set_max_level(max);
+    Some(logger)
 }
 
 /// The message for the status bar (and the log) when a start-up step failed; the launch goes on
@@ -497,11 +510,11 @@ fn apply_graphics(setup: &mut eframe::egui_wgpu::WgpuSetupCreateNew, mode: Mode)
 fn native_options(agent: bool) -> eframe::NativeOptions {
     #[cfg(target_os = "macos")]
     let (stable, nightly): (&[u8], &[u8]) =
-        (include_bytes!("../../../assets/app-icon/filmcraft-macos-512.png"), include_bytes!("../../../assets/app-icon/filmcraft-nightly-macos-512.png"));
+        (include_bytes!("../../../assets/app-icon/cutkala-512.png"), include_bytes!("../../../assets/app-icon/cutkala-512.png"));
     #[cfg(not(target_os = "macos"))]
     let (stable, nightly): (&[u8], &[u8]) = (
-        include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.filmcraft.png"),
-        include_bytes!("../../../assets/app-icon/filmcraft-nightly.png"),
+        include_bytes!("../../../assets/app-icon/cutkala-256.png"),
+        include_bytes!("../../../assets/app-icon/cutkala-256.png"),
     );
     let png = if build_flavor::COMPILED == build_flavor::BuildFlavor::NightlyV1 { nightly } else { stable };
     let defaults = craft::behavior::placement::Defaults::new([1600.0, 980.0], [900.0, 560.0]);
@@ -700,15 +713,14 @@ fn app_creator(
             // A project opened at launch shows in the editor, whatever page the last session left.
             app.ui.mode = filmcraft_ui_egui::state::Mode::Edit;
         }
-        app.set_startup_update_check(session_notice.is_none());
+        // Cutkala never contacts the internet on its own, so the updater stays off.
+        app.disable_updates();
         if let Some(health) = session_notice {
-            // Updated by ArtCraft Launcher, never by the stable updater.
-            app.disable_updates();
             if health.previous_unclean || health.warning {
                 let message = if health.previous_unclean {
-                    "The previous FilmCraft Nightly session did not finish normally. You can report a problem from About. No diagnostics have been sent."
+                    "The previous Cutkala Nightly session did not finish normally. You can report a problem from About. No diagnostics have been sent."
                 } else {
-                    "FilmCraft Nightly could not record session health in its private profile. You can still edit, but abnormal-exit detection is unavailable."
+                    "Cutkala Nightly could not record session health in its private profile. You can still edit, but abnormal-exit detection is unavailable."
                 };
                 let mut notice = filmcraft_ui_egui::notices::Notice::new(filmcraft_ui_egui::os_window::name(), vec![message.to_owned()]);
                 // Cleared only once a kept pass drew the notice: closing before that keeps the
@@ -786,7 +798,7 @@ fn agents(control_port: Option<u16>, data_dir: Option<std::path::PathBuf>, ctx: 
     let switch = AgentSwitch::watch(profile_root::APP_ID, move || wake.request_repaint());
     match control_port {
         Some(port) => filmcraft_ui_egui::agents::Agents::managed_by_launch(port, switch),
-        None => filmcraft_ui_egui::agents::Agents::new(AgentLink::new(data_dir, format!("FilmCraft {}", version_text())), switch),
+        None => filmcraft_ui_egui::agents::Agents::new(AgentLink::new(data_dir, format!("Cutkala {}", version_text())), switch),
     }
 }
 
@@ -895,7 +907,7 @@ mod tests {
             (vec!["--", "--version"], vec!["--version"]),
             (vec!["--", "-V", "clip with spaces.mp4"], vec!["-V", "clip with spaces.mp4"]),
             (vec!["--", "--", "--demo"], vec!["--", "--demo"]),
-            (vec!["cut.fcproj", "--", "other.mp4"], vec!["cut.fcproj", "other.mp4"]),
+            (vec!["cut.cutkala", "--", "other.mp4"], vec!["cut.cutkala", "other.mp4"]),
             (vec!["--"], vec![]),
         ] {
             let files = args.into_iter().map(OsString::from).collect::<Vec<_>>();
@@ -918,15 +930,15 @@ mod tests {
     #[test]
     fn a_bundled_app_leaves_the_dock_icon_to_the_bundle() {
         use std::path::Path;
-        assert!(super::leaves_icon_to_bundle(Some(Path::new("/Applications/FilmCraft.app/Contents/MacOS/FilmCraft"))));
-        assert!(super::leaves_icon_to_bundle(Some(Path::new("/Users/x/Apps/My Film.APP/Contents/MacOS/FilmCraft"))));
+        assert!(super::leaves_icon_to_bundle(Some(Path::new("/Applications/Cutkala.app/Contents/MacOS/Cutkala"))));
+        assert!(super::leaves_icon_to_bundle(Some(Path::new("/Users/x/Apps/My Film.APP/Contents/MacOS/Cutkala"))));
         // unbundled (a development build, Linux, Windows, or no executable path): the app's own icon
-        for exe in [Some(Path::new("/Users/x/filmcraft/target/release/filmcraft")), Some(Path::new("/usr/bin/filmcraft")), Some(Path::new("FilmCraft")), None] {
+        for exe in [Some(Path::new("/Users/x/filmcraft/target/release/filmcraft")), Some(Path::new("/usr/bin/filmcraft")), Some(Path::new("Cutkala")), None] {
             assert!(!super::leaves_icon_to_bundle(exe), "{exe:?}");
         }
         // only the bundle layout counts
-        assert!(!super::leaves_icon_to_bundle(Some(Path::new("/x/FilmCraft.app/MacOS/FilmCraft"))));
-        assert!(!super::leaves_icon_to_bundle(Some(Path::new("/x/FilmCraft/Contents/MacOS/FilmCraft"))));
+        assert!(!super::leaves_icon_to_bundle(Some(Path::new("/x/Cutkala.app/MacOS/Cutkala"))));
+        assert!(!super::leaves_icon_to_bundle(Some(Path::new("/x/Cutkala/Contents/MacOS/Cutkala"))));
     }
 
     /// The repository's Linux wrappers forward the user's arguments behind their own `--`:
@@ -951,14 +963,14 @@ mod tests {
         let launcher = std::path::Path::new(if cfg!(windows) { r"C:\NightlyData\profiles\filmcraft" } else { "/nightly-data/profiles/filmcraft" });
         // The wrappers are Linux's; elsewhere every root keeps the launcher's separator.
         for wrapper in [tar.as_path(), packaged].into_iter().filter(|_| cfg!(target_os = "linux")) {
-            let l = run(wrapper, &["--graphics", "software", "--demo", "cut.fcproj"]);
+            let l = run(wrapper, &["--graphics", "software", "--demo", "cut.cutkala"]);
             assert!(l.demo && l.graphics.is_some(), "{wrapper:?}");
-            assert_eq!(l.files, ["cut.fcproj"], "{wrapper:?}");
-            assert!(run(wrapper, &["--empty", "cut.fcproj"]).startup_flag, "{wrapper:?}");
+            assert_eq!(l.files, ["cut.cutkala"], "{wrapper:?}");
+            assert!(run(wrapper, &["--empty", "cut.cutkala"]).startup_flag, "{wrapper:?}");
         }
-        let l = run(launcher, &["--graphics", "software", "--demo", "cut.fcproj"]);
+        let l = run(launcher, &["--graphics", "software", "--demo", "cut.cutkala"]);
         assert!(!l.demo && l.graphics.is_none());
-        assert_eq!(l.files, ["--graphics", "software", "--demo", "cut.fcproj"]);
+        assert_eq!(l.files, ["--graphics", "software", "--demo", "cut.cutkala"]);
         // A first file named `--` survives the Launcher's own separator.
         assert_eq!(run(launcher, &["--"]).files, ["--"]);
     }
@@ -969,12 +981,12 @@ mod tests {
     fn a_nightly_launch_parses_the_prepared_tail_and_not_the_launcher_protocol() {
         let os = |v: &[&str]| v.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
         let root = if cfg!(windows) { r"C:\NightlyData\profiles\filmcraft" } else { "/nightly-data/profiles/filmcraft" };
-        let argv = os(&["--launch-profile", "nightly-v1", "--profile-root", root, "--", "cut.fcproj", "clip with spaces.mp4"]);
+        let argv = os(&["--launch-profile", "nightly-v1", "--profile-root", root, "--", "cut.cutkala", "clip with spaces.mp4"]);
         let launch = crate::launch_profile::parse_startup(crate::build_flavor::BuildFlavor::NightlyV1, argv.clone()).unwrap();
         let tail = super::runnable_argv(false, argv.clone(), &launch);
-        assert_eq!(tail, os(&["--", "cut.fcproj", "clip with spaces.mp4"]));
+        assert_eq!(tail, os(&["--", "cut.cutkala", "clip with spaces.mp4"]));
         match crate::args::parse(tail) {
-            Ok(crate::args::Cli::Run(l)) => assert_eq!(l.files, ["cut.fcproj", "clip with spaces.mp4"]),
+            Ok(crate::args::Cli::Run(l)) => assert_eq!(l.files, ["cut.cutkala", "clip with spaces.mp4"]),
             other => panic!("a nightly launch should start the app, got {other:?}"),
         }
         // Launcher version queries are handled before startup; a direct `-- --version` stays a file name.
@@ -996,7 +1008,7 @@ mod tests {
         let child = os(&["--test-graphics-start", "default", "--launch-profile", "nightly-v1", "--profile-root", root, "--"]);
         let launch = crate::launch_profile::parse_startup(crate::build_flavor::BuildFlavor::NightlyV1, child[2..].to_vec()).unwrap();
         assert_eq!(super::runnable_argv(true, child.clone(), &launch), child);
-        assert!(crate::args::parse(argv).is_err(), "the raw Launcher line is not a FilmCraft command line");
+        assert!(crate::args::parse(argv).is_err(), "the raw Launcher line is not a Cutkala command line");
     }
 
     /// The double-click that launches the app comes before its window: its files are the launch's, and a Quit that came
@@ -1006,7 +1018,7 @@ mod tests {
         use craft::platform::open::Intake;
         let requests = super::OsRequests::new();
         let sender = requests.intake.sender();
-        let cut = std::env::current_dir().unwrap().join("Cut.fcproj");
+        let cut = std::env::current_dir().unwrap().join("Cut.cutkala");
         sender.open(vec![cut.clone()]);
         sender.quit();
         let ctx = egui::Context::default();
