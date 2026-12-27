@@ -132,12 +132,12 @@ Cutkala is built on FilmCraft, an open-source editor. We keep its timeline, repl
 | Setting | Reel | Story |
 |---|---|---|
 | Frame size | 1080×1920, with 1440×2560 as a "Max" option | 1080×1920 |
-| File | MP4, index at the start, no edit lists | Same |
+| File | MP4, index at the start, no edit lists (the first 21 ms of sound fades in) | Same |
 | Video codec | H.264 High (H.265 for Max) | H.264 High |
 | Picture format | Progressive, closed GOP, 4:2:0, Rec.709 | Same |
 | Frame rate | 30 fps default, 23 to 60 allowed, warning below 30 | Same |
 | Video bitrate | 20 Mbps average, 25 Mbps peak | Same, lowered to fit the size limit |
-| Audio | AAC stereo, 48 kHz, 128 kbps | Same |
+| Audio | AAC stereo, 48 kHz, 128 kbps, −14 LUFS, peaks at most −1 dBTP | Same |
 | Length | 3 seconds to 15 minutes | 3 to 60 seconds |
 | File size limit | 300 MB | 100 MB |
 
@@ -412,11 +412,11 @@ FilmCraft had 1,795 open issues on 27 December 2026. Of these, 544 are labelled 
 |---|---|---|
 | [1335](https://github.com/storytold/filmcraft/issues/1335) | Every export freezes on macOS Golden Gate (one user, no details) | Look for it in the MacBook check after Phase 1 |
 | [1531](https://github.com/storytold/filmcraft/issues/1531) | GPU export of 4K ProRes stops at a random frame on an M3 Max | Test in Phase 6 |
-| [371](https://github.com/storytold/filmcraft/issues/371) | A 40 Mbps export came out at 6.1 Mbps on an M4 Pro | A milder form appeared in Phase 0. Fix in Phase 3 |
+| [371](https://github.com/storytold/filmcraft/issues/371) | A 40 Mbps export came out at 6.1 Mbps on an M4 Pro | The finished file's real bitrate is now shown and checked. Test on the M2 |
 | [1677](https://github.com/storytold/filmcraft/issues/1677) | 4K with a LUT and green screen plays at about 2 fps on an M1 Max | The LUT slowdown appeared in Phase 0. Fix that part in Phase 1 |
 | [2058](https://github.com/storytold/filmcraft/issues/2058) | DJI 4K48 footage stutters even at low preview quality, on Windows | Similar stutter appeared in Phase 0. Fix in Phase 1 |
 | [2307](https://github.com/storytold/filmcraft/issues/2307) | DJI 4K60 footage plays for half a second, then stops | Similar collapse appeared in Phase 0. Fix in Phase 1 |
-| [1125](https://github.com/storytold/filmcraft/issues/1125) | "Exporting" stays on screen after the export finishes | Fix in Phase 3 |
+| [1125](https://github.com/storytold/filmcraft/issues/1125) | "Exporting" stays on screen after the export finishes | Likely cause fixed in Phase 3 |
 
 Some fixes already exist as unmerged proposals: [LUTs on the GPU](https://github.com/storytold/filmcraft/pull/3253), [frames without copying](https://github.com/storytold/filmcraft/pull/2657), [`.LRF` proxies](https://github.com/storytold/filmcraft/pull/5456) and [360 reframing controls](https://github.com/storytold/filmcraft/pull/5195). We review and adapt them instead of starting from nothing.
 
@@ -513,17 +513,17 @@ Each phase starts only when you say go. The times are the AI assistant's working
 
   - The results are in 8.4. The decision is to continue with FilmCraft and replace its playback engine.
 
-- **Phase 1**: Smooth 4K with LUTs (30 to 55 minutes)
+- **Phase 1**: Smooth 4K with LUTs (built on 27 December 2026, M2 check to do)
 
   - The rename, then the new playback engine from 8.3 with LUTs on the GPU.
   - Two-step scrubbing, a larger cache, light copies, H.265 phone clips, natural HDR conversion, D-Log M detection and Lightroom looks.
   - Needs Rust and Microsoft's C++ build tools on Windows, approved on 27 December 2026. The MacBook needs no tools.
 
-- **Phase 2**: Simple Reels workspace (25 to 45 minutes)
+- **Phase 2**: Simple Reels workspace (built on 27 December 2026, M2 check to do)
 
   - Mockups you approve first, then the new layout, on-picture controls and safe zones.
 
-- **Phase 3**: Instagram export (10 to 20 minutes)
+- **Phase 3**: Instagram export (built on 27 December 2026, M2 check and two-size upload test to do)
 
   - Presets, bitrate rule, sharper shrinking, dithering, file check and the two-size upload test.
 

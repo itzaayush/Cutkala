@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/macOS%2011%2B-Apple%20Silicon-111?logo=apple" alt="macOS 11 or later on Apple Silicon">
   <img src="https://img.shields.io/badge/Rust-2024-b7410e?logo=rust" alt="Rust 2024">
   <img src="https://img.shields.io/badge/licence-MIT%20or%20Apache--2.0-2ea44f" alt="Licence: MIT or Apache-2.0">
-  <img src="https://img.shields.io/badge/status-Phase%202%20in%20progress-f59e0b" alt="Status: Phase 2 in progress">
+  <img src="https://img.shields.io/badge/status-Phase%204%20in%20progress-f59e0b" alt="Status: Phase 4 in progress">
 </p>
 
 <p align="center">
@@ -51,7 +51,7 @@
 | Colour | `.cube` and `.3dl` LUTs, a LUT library with previews on your own footage, Lightroom profiles and presets (`.xmp`), a LUT remembered for each camera, natural skin in HDR clips, curves, wheels, scopes | |
 | Formats | H.264, H.265, ProRes, 10-bit, Dolby Vision 8.4, DJI `.LRF` light copies | DJI 360 `.OSV` |
 | Titles and motion | Text typed on the picture, move, scale and turn a clip by dragging it, keyframes, transitions, blend modes, a hint when Instagram would cover a title | |
-| Export | H.264, H.265 and ProRes, on the graphics chip and hardware encoder by default | One-click Reel and Story presets with a file check |
+| Export | H.264, H.265 and ProRes, on the graphics chip and hardware encoder by default. One click for a Reel, Reel Max or Story: long Stories are trimmed or split, and every finished file is checked against Instagram's limits | |
 
 ## Performance
 
@@ -105,13 +105,13 @@ On a Mac, `bash packaging/macos/cutkala-app.sh` builds `dist/Cutkala.dmg`.
 | 0 | Measure and choose the base | Done |
 | 1 | Smooth 4K with LUTs | Built, to be tested on the MacBook |
 | 2 | Simple Reels workspace | Built, to be tested on the MacBook |
-| 3 | Instagram export | In progress |
-| 4 | Text, motion and audio | Planned |
+| 3 | Instagram export | Built, to be tested on the MacBook |
+| 4 | Text, motion and audio | Mostly there, in progress |
 | 5 | Advanced colour and reliability | Planned |
 | 6 | Full test, then version 1 | Planned |
 | 7 and 8 | DJI 360 reframing and stitching | After version 1 |
 
-Details are in the [product plan](docs/cutkala/PRD.md) and the [Phase 1 plan](docs/cutkala/plans/2026-12-27-phase-1-smooth-4k.md).
+Details are in the [product plan](docs/cutkala/PRD.md), the [MacBook checklist](docs/cutkala/macbook-checklist.md) and the [Phase 1 plan](docs/cutkala/plans/2026-12-27-phase-1-smooth-4k.md).
 
 ## How it is built
 
