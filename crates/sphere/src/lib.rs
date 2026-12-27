@@ -19,6 +19,8 @@ pub mod osv;
 pub mod sample;
 pub mod steady;
 pub mod stitch;
+#[cfg(test)]
+mod testing;
 pub mod view;
 
 use std::sync::{Arc, RwLock};
