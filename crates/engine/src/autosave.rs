@@ -20,6 +20,7 @@
 //! engine already keeps for undo) — a pointer copy and a channel send. Serialization and all file
 //! I/O happen on the worker thread, so neither ever stalls the UI.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -313,6 +314,9 @@ pub struct MediaPrefs {
     /// "Attach camera low-resolution copies as proxies on import": `file.import` attaches the
     /// copy a camera wrote beside a movie under its own name (a DJI `.LRF`) as its proxy.
     pub attach_camera_proxies: bool,
+    /// The LUT for each camera's log footage, by camera and colour mode (`DJI OsmoAction6 D-Log M`);
+    /// empty: that footage stays as it is ([`crate::camera`]).
+    pub camera_luts: BTreeMap<String, String>,
     pub allow_duplicate_media: bool,
     pub create_folder_for_imported_projects: bool,
     pub auto_hide_dependent_clips: bool,
@@ -341,6 +345,7 @@ impl Default for MediaPrefs {
             include_captions_on_import: true,
             enable_proxies: false,
             attach_camera_proxies: true,
+            camera_luts: BTreeMap::new(),
             allow_duplicate_media: false,
             create_folder_for_imported_projects: false,
             auto_hide_dependent_clips: false,

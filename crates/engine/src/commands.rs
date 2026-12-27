@@ -1172,6 +1172,9 @@ fn import_source(
     if let Some(p) = &proxy {
         s.media.allow(p);
     }
+    // what the camera says about itself, and the LUT picked for its log footage
+    let camera = crate::camera::read(s, path);
+    let lut = camera.as_ref().and_then(|c| crate::camera::lut_for(s, c));
     let id = s.edit(&format!("Import {name}"), |p, _| {
         let id = p.add_item(
             &name,
@@ -1191,8 +1194,10 @@ fn import_source(
             })),
             bin,
         );
-        if let (Some(reel), Some(it)) = (reel, p.item_mut(id)) {
-            it.metadata.insert("Tape Name".into(), reel);
+        let lut = lut.map(|l| crate::color::add_lut(p, l));
+        if let Some(it) = p.item_mut(id) {
+            let known = [("Tape Name", reel), (filmcraft_project::CAMERA_LUT, lut)].into_iter().filter_map(|(k, v)| Some((k, v?)));
+            it.metadata.extend(known.chain(camera.iter().flat_map(crate::camera::CameraInfo::tags)).map(|(k, v)| (k.to_string(), v)));
         }
         Ok(id)
     })?;
@@ -4545,6 +4550,7 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::multicam::commands());
     v.extend(crate::essential_sound::commands());
     v.extend(crate::color::commands());
+    v.extend(crate::camera::commands());
     v.extend(crate::raw_settings::commands());
     v.extend(crate::graphics::commands());
     v.extend(crate::graphic_templates::commands());

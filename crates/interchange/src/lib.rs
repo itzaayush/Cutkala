@@ -657,6 +657,11 @@ pub fn merge_into(target: &mut Project, fragment: Imported, bin: Option<BinId>) 
         {
             *stack = ids.item(target, ItemId(old)).0.to_string();
         }
+        if let Some(lut) = it.metadata.get_mut(filmcraft_project::CAMERA_LUT)
+            && let Some(old) = lut.strip_prefix("lib:")
+        {
+            *lut = format!("lib:{}", ids.lut(target, old));
+        }
         match &mut it.kind {
             ItemKind::Sequence(seq) => ids.sequence(target, std::sync::Arc::make_mut(seq)),
             ItemKind::Subclip { parent, .. } => *parent = ids.item(target, *parent),

@@ -10,6 +10,9 @@ use super::{BTreeMap, BinId, Deserialize, FrameRate, Generator, ItemId, MediaInf
 /// Project panel Freeform stack anchor, stored as a decimal item id in item metadata.
 pub const FREEFORM_STACK: &str = "Freeform Stack";
 
+/// The LUT (`lib:<id>`) that clips made of a camera's log footage come with, kept in item metadata.
+pub const CAMERA_LUT: &str = "Camera LUT";
+
 /// Where an item's pixels/samples come from.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum MediaRef {

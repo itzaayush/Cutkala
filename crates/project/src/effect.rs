@@ -1177,6 +1177,13 @@ pub fn intrinsic_video() -> Vec<EffectInstance> {
     ["motion", "opacity", "time_remap"].iter().filter_map(|id| find_effect(id)).map(EffectDef::instance).collect()
 }
 
+/// Color Grading that applies `lut` (`lib:<id>`) to log footage before anything else.
+pub fn camera_grade(lut: &str) -> Option<EffectInstance> {
+    let mut grade = find_effect("lumetri")?.instance();
+    grade.param_mut("input_lut")?.value = ParamValue::Text(lut.into());
+    Some(grade)
+}
+
 pub fn intrinsic_audio() -> Vec<EffectInstance> {
     ["volume", "channel_volume", "panner"].iter().filter_map(|id| find_effect(id)).map(EffectDef::instance).collect()
 }

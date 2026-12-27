@@ -146,6 +146,12 @@ impl FilmcraftApp {
                     run_on_first(app, &picked, "file.importImageSequence", json!({"bin": bin}));
                 })
             }
+            // Clip ▸ Modify ▸ Camera LUT: for the camera of the selected footage.
+            "media.setCameraLut" => {
+                filmcraft_engine::camera::has_log_footage(&self.session)?;
+                let request = PickRequest::open("LUT").filter(tl!("LUT"), &panels::lumetri::LUT_EXTENSIONS);
+                self.pick(request, |app, picked| run_on_first(app, &picked, "media.setCameraLut", json!({})))
+            }
             "file.saveAs" | "file.save" | "file.saveCopy" => {
                 let suggested =
                     if id == "file.saveCopy" { format!("{} copy.cutkala", self.session.project.name) } else { format!("{}.cutkala", self.session.project.name) };

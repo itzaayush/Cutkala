@@ -45,6 +45,8 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
 roxmltree = { workspace = true }
+# What a camera says about itself in its files.
+filmcraft-isobmff = { workspace = true }
 chrono = { workspace = true }
 craft-docpath = { workspace = true }
 craft-docx = { workspace = true }
@@ -63,6 +65,5 @@ tempfile = "3"
 filmcraft-audio-dsp = { workspace = true, features = ["test-util"] }
 rayon = { workspace = true }
 filmcraft-dng = { workspace = true, features = ["writer"] }
-filmcraft-isobmff = { workspace = true }
 # Matroska files with a Dolby Vision configuration for the Dolby Vision tests
 filmcraft-matroska = { workspace = true }

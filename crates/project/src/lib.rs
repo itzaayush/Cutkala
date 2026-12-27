@@ -37,7 +37,7 @@ use filmcraft_time::{FrameRate, TICKS_PER_SECOND, Tick, TimeRange};
 use serde::{Deserialize, Serialize};
 
 pub use caption::{Caption, CaptionAlign, CaptionAnchor, CaptionFormat, CaptionStyle, CaptionTrack, plain_text};
-pub use effect::{EffectDef, EffectInstance, EffectKind, ParamDef, ParamKind, effect_defs, find_effect, interchange_name, search_aliases};
+pub use effect::{camera_grade, EffectDef, EffectInstance, EffectKind, ParamDef, ParamKind, effect_defs, find_effect, interchange_name, search_aliases};
 pub use essential::{AudioType, EssentialSound};
 pub use find::{FindOp, FindQuery, FindRow, SearchBin};
 pub use graphic_design::{CharStyle, GraphicMeta, LayerExtra, Pin, PinTarget, Roll, RollMode, SourceGraphic, StyleRun};
@@ -69,7 +69,7 @@ mod track;
 mod view;
 
 pub use item::{
-    AudioChannelMap, Bin, BinEntry, FREEFORM_STACK, FileRecord, FileStamp, Interpretation, ItemKind, MediaClip, MediaContent, MediaIdentity, MediaRef,
+    AudioChannelMap, Bin, BinEntry, CAMERA_LUT, FREEFORM_STACK, FileRecord, FileStamp, Interpretation, ItemKind, MediaClip, MediaContent, MediaIdentity, MediaRef,
     ProjectItem,
 };
 pub use label::Label;
@@ -496,6 +496,13 @@ impl Project {
         }
     }
 
+    /// The LUT for the footage `item` shows, when its camera has one ([`CAMERA_LUT`]) and the project still holds it.
+    fn camera_lut(&self, item: ItemId) -> Option<&str> {
+        let (media, ..) = self.resolve_media(item)?;
+        let lut = self.item(media)?.metadata.get(CAMERA_LUT)?;
+        self.luts.iter().any(|l| lut.strip_prefix("lib:") == Some(&l.id)).then_some(lut)
+    }
+
     /// Build a track item for `item` placed at `start` covering `source` range (media time).
     pub fn make_track_item(&mut self, item: ItemId, kind: TrackKind, start: Tick, source: TimeRange, seq_rate: FrameRate) -> Option<TrackItem> {
         let it = self.items.get(&item)?;
@@ -512,6 +519,9 @@ impl Project {
         let source_graphic = self.source_graphics.get(&item).filter(|_| kind == TrackKind::Video).cloned();
         if let Some(sg) = &source_graphic {
             effects.extend(sg.layers.iter().cloned());
+        }
+        if kind == TrackKind::Video {
+            effects.extend(self.camera_lut(item).and_then(effect::camera_grade));
         }
         // a multi-camera source sequence edits in as a multi-camera clip showing its first angle
         let multicam =

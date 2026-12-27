@@ -12,6 +12,7 @@
 
 pub mod aaf_omf;
 pub mod autosave;
+pub mod camera;
 pub mod captions;
 pub mod clip_ops;
 pub mod color;
@@ -638,6 +639,9 @@ pub struct EditorState {
     /// The last Edit ▸ Find… (Find Next continues it).
     #[serde(default)]
     pub find: Option<project_tools::FindState>,
+    /// Cameras an import met whose log footage has no LUT yet, for the window to ask about.
+    #[serde(skip)]
+    pub camera_questions: Vec<camera::Question>,
 }
 
 /// Events for frontends (drained each frame).
