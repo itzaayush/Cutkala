@@ -30,7 +30,7 @@ use filmcraft_project::graphic_design::{CharStyle, char_style_at, range_styles};
 // Properties / Essential Graphics
 // ---------------------------------------------------------------------------------------------
 
-fn pv(e: &EffectInstance, id: &str, mt: Tick) -> ParamValue {
+pub(crate) fn pv(e: &EffectInstance, id: &str, mt: Tick) -> ParamValue {
     e.params.get(id).map(|p| p.value_at(mt)).or_else(|| e.def().and_then(|d| d.param(id)).map(|d| d.default.clone())).unwrap_or(ParamValue::Float(0.0))
 }
 
@@ -49,15 +49,15 @@ struct NumericSpec<'a> {
     unit: &'a str,
 }
 
-struct Ctx<'a> {
-    clip: ClipId,
-    layer: usize,
+pub(crate) struct Ctx<'a> {
+    pub(crate) clip: ClipId,
+    pub(crate) layer: usize,
     /// The layer's index in the clip's effect list (what `effects.toggleAnimation` addresses).
     eidx: usize,
-    e: &'a EffectInstance,
+    pub(crate) e: &'a EffectInstance,
     mt: Tick,
-    actions: Vec<(String, Value)>,
-    edits: Vec<(EditEvent<Value>, String, Value)>,
+    pub(crate) actions: Vec<(String, Value)>,
+    pub(crate) edits: Vec<(EditEvent<Value>, String, Value)>,
     /// Characters selected with the Type tool in this layer: character properties apply to them.
     range: Option<(usize, usize)>,
     /// A colour well's picker stays open after this pass: the user edits in it, and it keeps the keyboard.
@@ -90,13 +90,49 @@ fn char_style_key(id: &str) -> Option<&'static str> {
     })
 }
 
-impl Ctx<'_> {
+impl<'a> Ctx<'a> {
+    /// The controls of text or shape layer `layer` of `it`; `None` when it has no such layer.
+    pub(crate) fn of(app: &FilmcraftApp, clip: ClipId, it: &'a TrackItem, layer: usize) -> Option<Ctx<'a>> {
+        let eidx = *layer_indices(&it.effects).get(layer)?;
+        let mt = it.effect_time_at(app.session.playhead().clamp(it.start, it.end() - Tick(1)));
+        let range = session::selection(app, clip.0, layer);
+        Some(Ctx { clip, layer, eidx, e: it.effects.get(eidx)?, mt, actions: Vec::new(), edits: Vec::new(), range, picker_open: false })
+    }
+    /// Run the edits of this pass. A property change goes to the layer of every clip in the group (#4625); character
+    /// styles of a Type-tool selection stay on their own clip.
+    pub(crate) fn run(mut self, app: &mut FilmcraftApp, group: &[u64]) {
+        if group.len() > 1 {
+            for (_, command, params) in &mut self.edits {
+                if command == "graphics.set"
+                    && let Some(object) = params.as_object_mut()
+                {
+                    object.remove("clip");
+                    object.insert("clips".into(), json!(group));
+                }
+            }
+        }
+        for (event, command, params) in self.edits {
+            // A style button pressed on the selected characters leaves the text session going:
+            // the text editor takes the keyboard back, so the selection keeps extending. An open
+            // colour picker keeps it: taking it would close the picker under the user's edit.
+            if command == "graphics.setCharStyle"
+                && !self.picker_open
+                && let Some(edit) = app.ui.gfx_edit.as_mut()
+            {
+                edit.focus = true;
+                edit.focus_passes = 0;
+            }
+            if let Err(error) = crate::value_edit::run(app, &event, &command, params, &format!("graphics:{}:{}", self.clip.0, self.layer)) {
+                app.ui.status = error;
+            }
+        }
+    }
     /// What a control shows for `id`: with a Type-tool selection, a character property reads the
     /// selected characters' own style (what [`Ctx::set`] writes there), so the Fill colour and the
     /// other character controls follow an edit made with text selected (#1996); otherwise, and for
     /// characters without an override, the layer's value. The style is read at the start of the
     /// selection, so a selection with mixed styles shows its first character's.
-    fn value(&self, id: &str) -> ParamValue {
+    pub(crate) fn value(&self, id: &str) -> ParamValue {
         let layer = pv(self.e, id, self.mt);
         let Some((a, _)) = self.range else { return layer };
         let Some(runs) = self.e.layer.as_ref().map(|x| x.runs.as_slice()) else { return layer };
@@ -134,7 +170,7 @@ impl Ctx<'_> {
     /// strikethrough) is on. With a Type-tool selection it is on only when every selected
     /// character has the style (its own override, else the layer's value), so a click on a mixed
     /// selection styles all of it instead of unstyling the characters that had it.
-    fn flag(&self, id: &str) -> bool {
+    pub(crate) fn flag(&self, id: &str) -> bool {
         let chars = self.selected();
         if chars.is_empty() {
             return self.value(id).as_bool().unwrap_or(false);
@@ -153,7 +189,7 @@ impl Ctx<'_> {
     }
     /// The caps the All Caps / Small Caps buttons show: 0 none, 1 all caps, 2 small caps. With a
     /// Type-tool selection the mode all selected characters share, 0 when they mix modes.
-    fn caps(&self) -> u32 {
+    pub(crate) fn caps(&self) -> u32 {
         let choice = |v: ParamValue| match v {
             ParamValue::Choice(c) => c,
             _ => 0,
@@ -167,14 +203,14 @@ impl Ctx<'_> {
         let first = caps.next().unwrap_or(layer);
         if caps.all(|c| c == first) { first } else { 0 }
     }
-    fn set(&self, id: &str, value: Value) -> (String, Value) {
+    pub(crate) fn set(&self, id: &str, value: Value) -> (String, Value) {
         if let (Some((a, b)), Some(key)) = (self.range, char_style_key(id)) {
             ("graphics.setCharStyle".into(), json!({"clip": self.clip.0, "layer": self.layer, "start": a, "end": b, "style": {key: value}}))
         } else {
             ("graphics.set".into(), json!({"clip": self.clip.0, "layer": self.layer, "props": {id: value}}))
         }
     }
-    fn edit(&mut self, id: &str, event: EditEvent<Value>, current: Value) {
+    pub(crate) fn edit(&mut self, id: &str, event: EditEvent<Value>, current: Value) {
         let value = event.value().cloned().unwrap_or(current);
         let (command, params) = self.set(id, value);
         self.edits.push((event, command, params));
@@ -255,7 +291,7 @@ impl Ctx<'_> {
         }
     }
 
-    fn check(&mut self, ui: &mut egui::Ui, id: &str, label: &str) -> bool {
+    pub(crate) fn check(&mut self, ui: &mut egui::Ui, id: &str, label: &str) -> bool {
         let before = self.value(id).as_bool().unwrap_or(false);
         let key = format!("graphics.prop.{id}");
         let mut after = before;
@@ -279,7 +315,7 @@ impl Ctx<'_> {
         }
         after
     }
-    fn color(&mut self, vui: &mut egui::Ui, id: &str) {
+    pub(crate) fn color(&mut self, vui: &mut egui::Ui, id: &str) {
         let [r, g, b, a] = self.value(id).as_color().unwrap_or([1.0; 4]);
         let color = Srgba::new(r, g, b, a);
         let alpha = id.starts_with("gradient_");
@@ -300,7 +336,7 @@ impl Ctx<'_> {
     /// Draw a combo box for a choice parameter, register it for automation and emit the selected
     /// index through `Ctx::set` when it changes. An out-of-range current value displays as an
     /// empty selection.
-    fn choice(&mut self, ui: &mut egui::Ui, id: &str, label: &str, opts: &[&str]) {
+    pub(crate) fn choice(&mut self, ui: &mut egui::Ui, id: &str, label: &str, opts: &[&str]) {
         self.select(ui, id, label, opts, |select| select);
     }
 
@@ -497,7 +533,7 @@ fn layers_section(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipId, it: &
 /// then each other selected graphic clip whose layer `l` is the same kind of layer (text or
 /// shape), outside locked tracks. With several text clips selected, a Font or Font Size change
 /// sets that value on all of them.
-fn property_targets(app: &FilmcraftApp, clip: ClipId, it: &TrackItem, l: usize) -> Vec<u64> {
+pub(crate) fn property_targets(app: &FilmcraftApp, clip: ClipId, it: &TrackItem, l: usize) -> Vec<u64> {
     let mut ids = vec![clip.0];
     let layer_kind = |it: &TrackItem| layer_indices(&it.effects).get(l).and_then(|&i| it.effects.get(i)).map(|e| e.effect.clone());
     let (Some(q), Some(kind)) = (app.session.active_sequence(), layer_kind(it)) else { return ids };
@@ -864,35 +900,8 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             });
                         }
                     });
-                    // a property change goes to the layer of every clip in the group (#4625); character styles
-                    // of a Type-tool selection stay on their own clip
-                    if group.len() > 1 {
-                        for (_, command, params) in &mut cx.edits {
-                            if command == "graphics.set"
-                                && let Some(object) = params.as_object_mut()
-                            {
-                                object.remove("clip");
-                                object.insert("clips".into(), json!(group));
-                            }
-                        }
-                    }
                     actions.append(&mut cx.actions);
-                    let picker_open = cx.picker_open;
-                    for (event, command, params) in cx.edits {
-                        // A style button pressed on the selected characters leaves the text session going:
-                        // the text editor takes the keyboard back, so the selection keeps extending. An open
-                        // colour picker keeps it: taking it would close the picker under the user's edit.
-                        if command == "graphics.setCharStyle"
-                            && !picker_open
-                            && let Some(edit) = app.ui.gfx_edit.as_mut()
-                        {
-                            edit.focus = true;
-                            edit.focus_passes = 0;
-                        }
-                        if let Err(error) = crate::value_edit::run(app, &event, &command, params, &format!("graphics:{}:{}", clip.0, l)) {
-                            app.ui.status = error;
-                        }
-                    }
+                    cx.run(app, &group);
                 });
             });
     });

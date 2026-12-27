@@ -1,5 +1,6 @@
 use super::*;
-use filmcraft_project::text_theme::{FAMILIES, contrast};
+use filmcraft_project::text_theme::contrast;
+use filmcraft_text::fonts::BUNDLED;
 
 const FRAMES: [(u32, u32); 4] = [(1080, 1920), (1080, 1350), (1080, 1080), (1920, 1080)];
 
@@ -26,6 +27,10 @@ fn steps(s: &Session) -> usize {
 fn every_style_fits_every_frame_in_every_theme_with_bundled_fonts() {
     let themes = builtin_themes();
     let long: Vec<String> = ["Extraordinarily long words nobody would ever put on one line of a title", "Incomprehensibilities"].map(str::to_string).to_vec();
+    let families = filmcraft_text::families();
+    for face in themes.iter().flat_map(|t| [&t.heading, &t.body]) {
+        assert!(families.iter().any(|(f, styles)| *f == face.family && styles.contains(&face.style)), "{face:?}");
+    }
     for style in builtin_styles() {
         for (n, theme) in themes.iter().enumerate() {
             for canvas in FRAMES {
@@ -42,7 +47,7 @@ fn every_style_fits_every_frame_in_every_theme_with_bundled_fonts() {
                         assert!(b.rect[0] >= safe[0] - 1.0 && b.rect[2] <= safe[2] + 1.0, "{at}: {:?} outside {safe:?}", b.rect);
                         if e.effect == TEXT_LAYER {
                             let ParamValue::Text(font) = &e.param("font").unwrap().value else { panic!() };
-                            assert!(FAMILIES.iter().any(|(f, _)| f == font), "{at}: {font}");
+                            assert!(BUNDLED.iter().any(|f| f.family == font), "{at}: {font}");
                             assert!(text_size(e).2 <= num(e, "box_width") + 1.0, "{at}: a word is broken");
                         }
                     }

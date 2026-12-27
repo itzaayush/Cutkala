@@ -859,6 +859,50 @@ pub(crate) fn needs_restack(item: &TrackItem, props: &serde_json::Map<String, Va
 // Previews
 // ------------------------------------------------------------------------------------------------
 
+/// One row of words in `theme`'s heading font with the settings `props`, to show a movement.
+pub fn demo(theme: &TextTheme, text: &str, props: &[(&'static str, ParamValue)], seconds: f64) -> Option<Sample> {
+    let mut e = new_text_layer(text, Vec2::new(200.0, 150.0), 92.0);
+    choice(&mut e, "align", 1);
+    paint(&mut e, &Roles { cut: Some(Cut::Heading), fill: Some(Ink::Text), lit: Some(Ink::Mark), ..Roles::default() }, theme);
+    props.iter().for_each(|(id, v)| set(&mut e, id, v.clone()));
+    if e.param("highlight").is_some_and(|p| p.value == ParamValue::Choice(2)) {
+        colour(&mut e, "highlight_color", theme.ink(Ink::Lit));
+    }
+    Sample::new(vec![e], GraphicMeta::default(), (400, 250), seconds)
+}
+
+/// A family's name card: `text` in its own letters and `ink`.
+pub fn font_card(family: &str, text: &str, ink: HexColor) -> Option<Sample> {
+    let mut e = new_text_layer(text, Vec2::new(200.0, 60.0), 60.0);
+    choice(&mut e, "align", 1);
+    set(&mut e, "font", ParamValue::Text(family.into()));
+    colour(&mut e, "fill_color", ink);
+    Sample::new(vec![e], GraphicMeta::default(), (400, 120), 1.0)
+}
+
+/// A theme at a glance: its fonts on its surface, with its two accents.
+pub fn theme_card(theme: &TextTheme) -> Option<Sample> {
+    let words = |text: &str, cut: Cut, at: (f64, f64), size: f64| {
+        let mut e = new_text_layer(text, Vec2::new(at.0, at.1), size);
+        paint(&mut e, &Roles { cut: Some(cut), fill: Some(Ink::OnSurface), ..Roles::default() }, theme);
+        e
+    };
+    let dot = |ink: Ink, x: f64| {
+        let mut e = new_shape_layer(1, Vec2::new(x, 58.0), Vec2::new(44.0, 44.0), Vec::new());
+        colour(&mut e, "fill_color", theme.ink(ink));
+        e
+    };
+    let layers = vec![
+        words("Aa", Cut::Heading, (28.0, 108.0), 92.0),
+        words("Words and more", Cut::Body, (30.0, 164.0), 28.0),
+        dot(Ink::Second, 280.0),
+        dot(Ink::Accent, 252.0),
+    ];
+    let mut sample = Sample::new(layers, GraphicMeta::default(), (320, 200), 1.0)?;
+    sample.view = [0.0, 0.0, 320.0, 200.0];
+    Some(sample)
+}
+
 /// A title away from any project, to draw in the gallery.
 pub struct Sample {
     item: TrackItem,

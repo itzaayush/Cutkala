@@ -9,56 +9,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::HexColor;
 
-/// Families the app brings along, with their mood, in the order the font list shows them.
-pub const FAMILIES: &[(&str, &str)] = &[
-    ("Inter", "Minimal"),
-    ("Manrope", "Minimal"),
-    ("Plus Jakarta Sans", "Minimal"),
-    ("Outfit", "Minimal"),
-    ("Urbanist", "Minimal"),
-    ("DM Sans", "Minimal"),
-    ("Figtree", "Minimal"),
-    ("Instrument Sans", "Minimal"),
-    ("Geist", "Minimal"),
-    ("Lexend", "Minimal"),
-    ("Montserrat", "Minimal"),
-    ("Poppins", "Minimal"),
-    ("Playfair Display", "Elegant"),
-    ("Fraunces", "Elegant"),
-    ("Bodoni Moda", "Elegant"),
-    ("Instrument Serif", "Elegant"),
-    ("DM Serif Display", "Elegant"),
-    ("Italiana", "Elegant"),
-    ("Cormorant Garamond", "Elegant"),
-    ("Noto Serif", "Elegant"),
-    ("Bebas Neue", "Bold"),
-    ("Anton", "Bold"),
-    ("Archivo Black", "Bold"),
-    ("Oswald", "Bold"),
-    ("League Gothic", "Bold"),
-    ("Syne", "Bold"),
-    ("Bricolage Grotesque", "Bold"),
-    ("Unbounded", "Playful"),
-    ("Rubik Mono One", "Playful"),
-    ("Bangers", "Playful"),
-    ("Caveat", "Handwritten"),
-    ("Dancing Script", "Handwritten"),
-    ("Pacifico", "Handwritten"),
-    ("Sacramento", "Handwritten"),
-    ("Great Vibes", "Handwritten"),
-    ("Sora", "Tech"),
-    ("Space Grotesk", "Tech"),
-    ("Space Mono", "Tech"),
-    ("JetBrains Mono", "Tech"),
-    ("Hind", "Hindi"),
-    ("Mukta", "Hindi"),
-    ("Baloo 2", "Hindi"),
-    ("Kalam", "Hindi"),
-    ("Tillana", "Hindi"),
-    ("Yatra One", "Hindi"),
-    ("Rozha One", "Hindi"),
-];
-
 /// A font as a theme sets it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -440,7 +390,7 @@ pub fn builtin_themes() -> Vec<TextTheme> {
             f("Outfit", 450.0, 10.0),
             0.0,
         ),
-        t("festive", "Festive", "Indian", [0xfff4d6, 0xffb71b, 0xff5d8f, 0x6b0f2f, 0xfff4d6], cut("Rozha One", "Regular"), cut("Mukta", "Medium"), 0.4),
+        t("festive", "Festive", "Indian", [0xfff4d6, 0xffb71b, 0xff5d8f, 0x6b0f2f, 0xfff4d6], cut("Rozha One", "Regular"), cut("Mukta", "Regular"), 0.4),
         t("desi", "Desi Street", "Indian", [0xfffaf0, 0xff7a1a, 0x18b8a0, 0x17335c, 0xfffaf0], cut("Yatra One", "Regular"), cut("Hind", "Medium"), 0.55),
         t("diary", "Diary", "Handwritten", [0x2e2a3b, 0xe4694f, 0x6d8fd1, 0xfbf7ee, 0x2e2a3b], f("Caveat", 700.0, 0.0), f("Figtree", 450.0, 0.0), 0.5),
         t(
@@ -460,7 +410,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_built_in_theme_reads_well_and_uses_bundled_fonts() {
+    fn every_built_in_theme_reads_well() {
         let themes = builtin_themes();
         assert!(themes.len() >= 24);
         let ids: std::collections::BTreeSet<_> = themes.iter().map(|t| &t.id).collect();
@@ -471,9 +421,6 @@ mod tests {
             assert!(contrast(t.ink(Ink::OnAccent), t.accent) >= 4.5, "{}: on accent {:.2}", t.name, contrast(t.ink(Ink::OnAccent), t.accent));
             assert!(contrast(t.ink(Ink::Lit), t.ink(Ink::Text)) >= 3.0, "{}: lit word", t.name);
             assert!(luminance(t.ink(Ink::Text)) >= 0.6, "{}: words over the picture are light", t.name);
-            for face in [&t.heading, &t.body] {
-                assert!(FAMILIES.iter().any(|(family, _)| *family == face.family), "{}: {}", t.name, face.family);
-            }
         }
     }
 

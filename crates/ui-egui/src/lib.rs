@@ -315,6 +315,8 @@ pub struct FilmcraftApp {
     pub scope_worker: scope_worker::ScopeWorker,
     /// The LUTs panel: the library as shown and its pictures.
     pub lut_gallery: panels::luts::LutGallery,
+    /// The Text Studio panel: its gallery, tabs and pictures.
+    pub text_studio: panels::text_studio::TextStudio,
     pub playback: Playback,
     pub source_playback: source_playback::SourcePlayback,
     pub audio: Option<Box<dyn AudioOut>>,
