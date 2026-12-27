@@ -10,13 +10,15 @@ cd "$ROOT"
 
 # Keep in sync with LSMinimumSystemVersion in Info.plist.in.
 export MACOSX_DEPLOYMENT_TARGET=11.0
-cargo build --release --locked -p filmcraft
+# Named, so that an Intel Mac builds the Apple Silicon app too.
+TARGET=aarch64-apple-darwin
+cargo build --release --locked --target "$TARGET" -p filmcraft
 
 STAGE="$ROOT/dist/dmg"
 APP="$STAGE/Cutkala.app"
 rm -rf "$ROOT/dist"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$CARGO_TARGET_DIR/release/cutkala" "$APP/Contents/MacOS/Cutkala"
+cp "$CARGO_TARGET_DIR/$TARGET/release/cutkala" "$APP/Contents/MacOS/Cutkala"
 cp assets/app-icon/cutkala.icns "$APP/Contents/Resources/Cutkala.icns"
 cp NOTICE LICENSE-MIT LICENSE-APACHE "$APP/Contents/Resources/"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/${VERSION%%-*}/g" -e "s/@BUILD_SHA@/$FILMCRAFT_BUILD_SHA/g" \
