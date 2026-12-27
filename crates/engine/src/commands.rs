@@ -1167,6 +1167,11 @@ fn import_source(
     }
     let path_s = path.to_string();
     s.media.allow(path);
+    // the low-resolution copy the camera wrote beside the file becomes its proxy
+    let proxy = crate::proxies::camera_sidecar_proxy(s, path, &src);
+    if let Some(p) = &proxy {
+        s.media.allow(p);
+    }
     let id = s.edit(&format!("Import {name}"), |p, _| {
         let id = p.add_item(
             &name,
@@ -1179,8 +1184,8 @@ fn import_source(
                 mark_out: None,
                 markers: vec![],
                 offline: false,
-                proxy: None,
-                proxy_made_from: None,
+                proxy_made_from: proxy.as_ref().map(|_| record.clone()),
+                proxy: proxy.map(|path| MediaRef::File { path }),
                 identity: record.identity,
                 last_read: Some(record),
             })),
