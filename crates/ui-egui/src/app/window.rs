@@ -94,10 +94,13 @@ impl FilmcraftApp {
         }
     }
 
-    /// What a new Reel or Story opens in: the Reels workspace, with Instagram's safe zone on the picture.
-    pub(crate) fn show_reels_workspace(&mut self) {
+    /// What the command `file.newReel` or `file.newStory` opens in: the Reels workspace, with Instagram's safe zone on
+    /// the picture and the matching preset on the Export page.
+    pub(crate) fn show_reels_workspace(&mut self, command: &str) {
         self.set_workspace("Reels");
         self.ui.program.instagram_safe_zone = true;
+        let preset = if command == "file.newStory" { "Instagram Story" } else { "Instagram Reel" };
+        crate::panels::export_mode::apply_preset(self, preset);
     }
 
     pub fn set_workspace(&mut self, name: &str) {

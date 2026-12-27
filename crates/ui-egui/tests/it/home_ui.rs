@@ -165,6 +165,10 @@ fn home_starts_a_reel() {
     assert_eq!((settings.width, settings.height), (1080, 1920));
     assert_eq!((app.ui.workspace.as_str(), app.ui.program.instagram_safe_zone), ("Reels", true));
     assert!(app.ui.mode == filmcraft_ui_egui::state::Mode::Edit);
+    // the Export page is ready for it
+    d.ok("ui.set", json!({"mode": "export"}));
+    d.frames(3);
+    assert_eq!(d.app().ui.export.preset, "Instagram Reel");
 }
 
 #[test]

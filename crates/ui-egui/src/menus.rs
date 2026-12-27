@@ -1428,7 +1428,7 @@ fn route_command(
         }
     }
     if r.is_ok() && matches!(id, "file.newReel" | "file.newStory") {
-        app.show_reels_workspace();
+        app.show_reels_workspace(id);
     }
     if r.is_ok() && id == "playhead.set" {
         // A playhead move while playback runs continues from the new position (the pump would

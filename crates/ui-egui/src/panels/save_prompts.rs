@@ -204,7 +204,7 @@ fn finish(app: &mut FilmcraftApp, ctx: &egui::Context, after: After, discard: bo
                 app.ui.mode = Mode::Edit;
             }
             if command != "file.openDemoProject" {
-                app.show_reels_workspace();
+                app.show_reels_workspace(command);
             }
         }
         (Ok(_), After::Create(request)) => request.finish(app, Ok(())),
