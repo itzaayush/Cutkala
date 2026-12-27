@@ -50,6 +50,68 @@ fn tmp(name: &str) -> String {
     d.join(name).to_string_lossy().to_string()
 }
 
+/// Read back, an Instagram export has everything Meta asks for but its length (the project is 1 s
+/// long): no edit lists although the software encoder uses B-frames, and sound as long as the picture.
+#[test]
+fn an_instagram_export_passes_its_own_check() {
+    let (p, seq, m) = project();
+    let settings = ExportSettings {
+        path: tmp("instagram.mp4"),
+        hardware_encoding: HardwareEncoding::Off,
+        gpu_rendering: GpuRendering::Off,
+        ..presets::find_builtin("Instagram Story").unwrap().settings
+    };
+    export(&p, seq, &settings, &m, &Progress::default()).unwrap();
+    let path = std::path::Path::new(&settings.path);
+    let check = instagram::check_file(path, InstagramKind::Story).unwrap();
+    let failed: Vec<_> = check.items.iter().filter(|i| !i.pass).map(|i| i.id).collect();
+    assert_eq!(failed, ["length"], "{check:#?}");
+    let file = std::fs::File::open(path).unwrap();
+    let mp4 = filmcraft_isobmff::open(&file).unwrap();
+    assert!(mp4.tracks.iter().all(|t| t.edits.is_empty()));
+    let video = &mp4.tracks[0];
+    assert!(video.samples.iter().any(|s| s.pts != s.dts), "B-frames");
+    assert_eq!(video.samples.iter().map(|s| s.pts).min(), Some(0));
+    assert_eq!((mp4.tracks[1].duration, mp4.duration), (48_000, 1000));
+
+    // an ordinary export keeps its edit lists, which the check takes as harmless, and fails on its size
+    let plain = ExportSettings { path: tmp("plain.mp4"), ..Default::default() };
+    export(&p, seq, &plain, &m, &Progress::default()).unwrap();
+    let check = instagram::check_file(std::path::Path::new(&plain.path), InstagramKind::Reel).unwrap();
+    let item = |id| check.items.iter().find(|i| i.id == id).unwrap();
+    assert!(item("editLists").pass && item("editLists").note.is_some(), "{check:#?}");
+    assert!(!check.passed && !item("frameSize").pass && !item("audioBitrate").pass, "{check:#?}");
+}
+
+#[test]
+fn a_cancelled_or_failed_export_leaves_no_file() {
+    /// Cancels the export while its first picture is drawn.
+    struct Cancelling<'a>(&'a SourceMap, &'a Progress);
+    impl SourceProvider for Cancelling<'_> {
+        fn source(&self, id: ItemId) -> Option<Arc<dyn MediaSource>> {
+            if self.1.done.load(Ordering::Relaxed) > 0 {
+                self.1.cancel.store(true, Ordering::Relaxed);
+            }
+            self.0.source(id)
+        }
+    }
+    let (p, seq, m) = project();
+    for (name, format) in [("cancelled.mp4", Format::H264), ("cancelled.mov", Format::Mjpeg)] {
+        let progress = Progress::default();
+        let settings = ExportSettings { format, path: tmp(name), max_threads: 2, ..Default::default() };
+        let r = export(&p, seq, &settings, &Cancelling(&m, &progress), &progress);
+        assert!(matches!(r, Err(ExportError::Cancelled)), "{r:?}");
+        assert!(!std::path::Path::new(&settings.path).exists(), "{name}");
+    }
+    // written so far, then dropped as a failed export drops it
+    let settings = ExportSettings { path: tmp("dropped.mp4"), ..Default::default() };
+    let mut out = Out::create(&settings).unwrap();
+    out.write_all(b"half").unwrap();
+    assert!(std::path::Path::new(&settings.path).exists());
+    drop(out);
+    assert!(!std::path::Path::new(&settings.path).exists());
+}
+
 #[test]
 fn mjpeg_mov_roundtrip() {
     let (p, seq, m) = project();

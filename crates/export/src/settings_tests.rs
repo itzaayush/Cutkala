@@ -1365,7 +1365,7 @@ fn builtin_presets_are_valid_and_unique() {
         assert!(p.builtin && !p.category.is_empty() && !p.description.is_empty(), "{}", p.name);
     }
     assert_eq!(presets::find_builtin("match source - adaptive high bitrate").unwrap().name, presets::DEFAULT_PRESET);
-    let json = serde_json::to_value(&all[0]).unwrap();
+    let json = serde_json::to_value(presets::find_builtin(presets::DEFAULT_PRESET).unwrap()).unwrap();
     let back: ExportPreset = serde_json::from_value(json).unwrap();
     assert_eq!(back.settings.adaptive_bitrate, Some(0.2));
 }
@@ -1374,9 +1374,7 @@ fn builtin_presets_are_valid_and_unique() {
 /// loudness normalization on at the platforms' level, and the sharing site's own bitrate.
 #[test]
 fn short_form_presets_are_vertical_and_loudness_normalized() {
-    for (name, kbps, max_kbps) in
-        [("TikTok 1080×1920", 10_000, 12_000), ("Instagram Reels 1080×1920", 8_000, 10_000), ("YouTube Shorts 1080×1920", 12_000, 16_000)]
-    {
+    for (name, kbps, max_kbps) in [("TikTok 1080×1920", 10_000, 12_000), ("YouTube Shorts 1080×1920", 12_000, 16_000)] {
         let p = presets::find_builtin(name).unwrap_or_else(|| panic!("{name} is a built-in preset"));
         let s = &p.settings;
         assert_eq!((p.category.as_str(), s.format, s.frame_size, s.frame_rate), ("Web & Social", Format::H264, Some((1080, 1920)), None), "{name}");
@@ -1389,6 +1387,31 @@ fn short_form_presets_are_vertical_and_loudness_normalized() {
         // found whatever the case, as `--preset` and the preset browser look names up
         assert_eq!(presets::find_builtin(&name.to_lowercase()).map(|p| p.name), Some(name.to_string()));
     }
+}
+
+#[test]
+fn instagram_presets_come_first_and_answer_to_the_old_name() {
+    let all = builtin_presets();
+    let first: Vec<_> = all.iter().take(3).map(|p| (p.name.as_str(), p.settings.format, p.settings.frame_size)).collect();
+    let small = Some((1080, 1920));
+    assert_eq!(
+        first,
+        [("Instagram Reel", Format::H264, small), ("Instagram Reel Max", Format::Hevc, Some((1440, 2560))), ("Instagram Story", Format::H264, small)]
+    );
+    for p in &all[..3] {
+        let s = &p.settings;
+        assert_eq!(
+            (s.bitrate_kbps, s.max_bitrate_kbps, s.frame_rate, s.audio.bitrate_kbps),
+            (20_000, Some(25_000), Some(FrameRate::FPS_30), 128),
+            "{}",
+            p.name
+        );
+        assert!(s.sdr && s.instagram_kind().is_some(), "{}", p.name);
+        let l = &s.effects.loudness;
+        assert_eq!((l.enabled, l.target_lufs, l.true_peak_dbtp), (true, -14.0, -1.0), "{}", p.name);
+        assert_eq!((s.hardware_encoding, s.gpu_rendering), (HardwareEncoding::Auto, GpuRendering::Auto), "{}", p.name);
+    }
+    assert_eq!(presets::find_builtin("Instagram Reels 1080×1920").unwrap().name, "Instagram Reel");
 }
 
 /// #108: the default 320 kbps is more than AAC can carry in stereo at 22.05 kHz (6 bits per sample

@@ -17,9 +17,24 @@ pub(crate) enum AudioWriter {
     Flac(Box<craft_audio::flac::Encoder>),
 }
 
+/// A file this export created and has not finished. Dropped as such (a failed or cancelled export, a
+/// panic), it is removed.
+pub(crate) struct Partial(String);
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if !self.0.is_empty()
+            && let Err(e) = std::fs::remove_file(&self.0)
+        {
+            log::warn!("could not remove the unfinished export {}: {e}", self.0);
+        }
+    }
+}
+
 /// An export's output file: on disk, or in memory for an [`OutputSink`].
 pub(crate) enum Out {
-    File(std::io::BufWriter<std::fs::File>),
+    // (the file closes before its `Partial` removes it: fields drop in order)
+    File(std::io::BufWriter<std::fs::File>, Option<Partial>),
     Mem(std::io::Cursor<Vec<u8>>),
 }
 
@@ -27,7 +42,7 @@ impl Out {
     pub(crate) fn create(settings: &ExportSettings) -> Result<Out> {
         if let Some(file) = &settings.output_file {
             let file = file.try_clone().map_err(|e| ExportError::Io(e.to_string()))?;
-            return Ok(Out::File(std::io::BufWriter::new(file)));
+            return Ok(Out::File(std::io::BufWriter::new(file), None));
         }
         Out::create_path(settings, &settings.path)
     }
@@ -41,10 +56,10 @@ impl Out {
             && let Some(file) = &settings.output_file
         {
             let file = file.try_clone().map_err(|e| ExportError::Io(e.to_string()))?;
-            return Ok(Out::File(std::io::BufWriter::new(file)));
+            return Ok(Out::File(std::io::BufWriter::new(file), None));
         }
         let f = open_output_file(settings, path).map_err(|e| ExportError::Io(format!("{path}: {e}")))?;
-        Ok(Out::File(std::io::BufWriter::new(f)))
+        Ok(Out::File(std::io::BufWriter::new(f), Some(Partial(path.to_string()))))
     }
 
     /// Flush (and hand in-memory output to the sink); returns the file size.
@@ -54,8 +69,11 @@ impl Out {
 
     pub(crate) fn finish_path(self, settings: &ExportSettings, path: &str) -> Result<u64> {
         match self {
-            Out::File(mut w) => {
+            Out::File(mut w, partial) => {
                 w.flush().map_err(|e| ExportError::Io(e.to_string()))?;
+                if let Some(mut partial) = partial {
+                    partial.0.clear();
+                }
                 if settings.exclusive_output {
                     if !path_is_file(path, w.get_ref()) {
                         return Err(ExportError::Io(format!("{path} was replaced while the export was written")));
@@ -132,13 +150,13 @@ pub(crate) fn write_output(settings: &ExportSettings, path: &str, data: Vec<u8>)
 impl Write for Out {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         match self {
-            Out::File(w) => w.write(buf),
+            Out::File(w, _) => w.write(buf),
             Out::Mem(w) => w.write(buf),
         }
     }
     fn flush(&mut self) -> std::io::Result<()> {
         match self {
-            Out::File(w) => w.flush(),
+            Out::File(w, _) => w.flush(),
             Out::Mem(w) => w.flush(),
         }
     }
@@ -147,7 +165,7 @@ impl Write for Out {
 impl std::io::Seek for Out {
     fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
         match self {
-            Out::File(w) => w.seek(pos),
+            Out::File(w, _) => w.seek(pos),
             Out::Mem(w) => w.seek(pos),
         }
     }
@@ -156,7 +174,7 @@ impl std::io::Seek for Out {
 impl std::io::Read for Out {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self {
-            Out::File(w) => {
+            Out::File(w, _) => {
                 // Fast-start muxing reads media back to shift it in place. Commit buffered
                 // writes before reading through the same file handle and cursor.
                 w.flush()?;

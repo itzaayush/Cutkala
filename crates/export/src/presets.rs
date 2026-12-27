@@ -5,6 +5,7 @@
 use filmcraft_time::FrameRate;
 use serde::{Deserialize, Serialize};
 
+use crate::instagram::{self, InstagramKind};
 use crate::settings::{
     AudioCodec, AudioSettings, BitrateMode, ExportEffects, GpuRendering, H264Profile, HardwareEncoding, LoudnessNormalization, MxfVideoCodec, Scaling,
     UncompressedPixelFormat,
@@ -16,7 +17,7 @@ use crate::{ExportSettings, Format};
 #[serde(rename_all = "camelCase")]
 pub struct ExportPreset {
     pub name: String,
-    /// Browser group: "Match Source", "Web & Social", "Broadcast", "Image Sequence", "Animated
+    /// Browser group: "Instagram", "Match Source", "Web & Social", "Broadcast", "Image Sequence", "Animated
     /// GIF", "Audio Only" (user presets default to "User").
     #[serde(default)]
     pub category: String,
@@ -71,6 +72,24 @@ pub const SHORT_FORM_PEAK_DBTP: f64 = -1.0;
 fn short_form(kbps: u32, max_kbps: u32) -> ExportSettings {
     let loudness = LoudnessNormalization { enabled: true, target_lufs: SHORT_FORM_LUFS, true_peak_dbtp: SHORT_FORM_PEAK_DBTP };
     ExportSettings { scaling: Scaling::ScaleToFill, effects: ExportEffects { loudness, ..Default::default() }, ..h264(Some((1080, 1920)), kbps, max_kbps) }
+}
+
+/// An Instagram post: 9:16 at 30 fps, Rec.709, with every setting inside Meta's limits.
+fn instagram_post(kind: InstagramKind, format: Format, size: (u32, u32)) -> ExportSettings {
+    let base = short_form(instagram::TARGET_KBPS, instagram::PEAK_KBPS);
+    ExportSettings {
+        format,
+        frame_size: Some(size),
+        frame_rate: Some(FrameRate::FPS_30),
+        sdr: true,
+        // NVENC flattens the fine dither of a dark gradient without it
+        spatial_aq: true,
+        // steadies NVENC's H.264 bitrate, but lets its H.265 one peak higher
+        multipass: format == Format::H264,
+        instagram: Some(kind),
+        audio: AudioSettings { bitrate_kbps: instagram::AUDIO_KBPS, ..base.audio.clone() },
+        ..base
+    }
 }
 
 fn adaptive(bpp: f32) -> ExportSettings {
@@ -145,7 +164,26 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
     let web = "Web & Social";
     let bc = "Broadcast";
     let vertical = ExportSettings { scaling: Scaling::ScaleToFill, ..h264(Some((1080, 1920)), 12_000, 16_000) };
+    let ig = "Instagram";
     let mut presets = vec![
+        p(
+            "Instagram Reel",
+            ig,
+            "Ready to post: H.264 1080×1920 at 30 fps, 20 Mbps, 3 seconds to 15 minutes. The finished file is checked against Instagram's limits",
+            instagram_post(InstagramKind::Reel, Format::H264, instagram::FRAME_SIZE),
+        ),
+        p(
+            "Instagram Reel Max",
+            ig,
+            "A larger Reel: H.265 1440×2560 at 30 fps, 20 Mbps, 3 seconds to 15 minutes. The finished file is checked against Instagram's limits",
+            instagram_post(InstagramKind::Reel, Format::Hevc, instagram::MAX_FRAME_SIZE),
+        ),
+        p(
+            "Instagram Story",
+            ig,
+            "Ready to post: H.264 1080×1920 at 30 fps, up to 20 Mbps, 3 to 60 seconds and under 100 MB. The finished file is checked against Instagram's limits",
+            instagram_post(InstagramKind::Story, Format::H264, instagram::FRAME_SIZE),
+        ),
         p(DEFAULT_PRESET, ms, "H.264 at the sequence's frame size and rate; bitrate adapts to the frame size (0.2 bits per pixel)", adaptive(0.2)),
         p("Match Source – Adaptive Medium Bitrate", ms, "H.264 at the sequence's frame size and rate; 0.1 bits per pixel", adaptive(0.1)),
         p("Match Source – Adaptive Low Bitrate", ms, "H.264 at the sequence's frame size and rate; 0.05 bits per pixel", adaptive(0.05)),
@@ -167,12 +205,6 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
         ),
         p("Social Vertical 1080×1920", web, "H.264 9:16 portrait for short-form social video, scaled to fill, 12 Mbps", vertical),
         p("TikTok 1080×1920", web, "H.264 9:16 portrait, scaled to fill, VBR 1 pass, 10 Mbps, loudness normalized to −14 LUFS", short_form(10_000, 12_000)),
-        p(
-            "Instagram Reels 1080×1920",
-            web,
-            "H.264 9:16 portrait, scaled to fill, VBR 1 pass, 8 Mbps, loudness normalized to −14 LUFS",
-            short_form(8_000, 10_000),
-        ),
         p(
             "YouTube Shorts 1080×1920",
             web,
@@ -291,8 +323,13 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
     presets
 }
 
-/// A built-in preset by name ([`preset_key`] comparison).
+/// The name a built-in preset has now, for one saved under an earlier name.
+pub fn current_name(name: &str) -> &str {
+    if preset_key(name) == "instagramreels10801920" { "Instagram Reel" } else { name }
+}
+
+/// A built-in preset by name ([`preset_key`] comparison), earlier names included.
 pub fn find_builtin(name: &str) -> Option<ExportPreset> {
-    let k = preset_key(name);
+    let k = preset_key(current_name(name));
     builtin_presets().into_iter().find(|p| preset_key(&p.name) == k)
 }

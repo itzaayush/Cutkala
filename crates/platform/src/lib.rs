@@ -60,6 +60,7 @@ pub mod nvdec;
 pub mod nvenc;
 #[cfg(any(target_os = "windows", all(target_os = "linux", target_pointer_width = "64")))]
 pub mod qsv;
+pub mod storage;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 pub mod thread_priority;
@@ -91,6 +92,7 @@ pub enum Availability {
 /// with physical RAM (call once at startup; repeated calls are harmless). Streams they do not
 /// take, and every stream while hardware decoding is Off, keep using FilmCraft's own decoders.
 pub fn register() -> Availability {
+    filmcraft_export::register_space_probe(storage::free_space);
     static MEM_BUDGET_INIT: std::sync::Once = std::sync::Once::new();
     MEM_BUDGET_INIT.call_once(|| {
         if let Some(total_bytes) = memory::total_physical_memory() {

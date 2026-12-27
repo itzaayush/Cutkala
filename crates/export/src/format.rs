@@ -403,6 +403,11 @@ pub struct ExportSettings {
     /// Reel (tape) name stored in that timecode track; empty for none.
     #[serde(default)]
     pub reel_name: String,
+    /// An Instagram Reel or Story ([`crate::instagram`]): the bitrate follows the length, H.264 and H.265 MP4
+    /// files are written without edit lists, the picture is scaled and dithered more finely, and the finished
+    /// file is checked.
+    #[serde(default)]
+    pub instagram: Option<crate::InstagramKind>,
     /// Two-pass state (set by the exporter).
     #[serde(skip)]
     pub h264_pass: H264Pass,
@@ -523,6 +528,7 @@ impl Default for ExportSettings {
             metadata: ExportMetadata::default(),
             timecode_track: false,
             reel_name: String::new(),
+            instagram: None,
             h264_pass: H264Pass::Single,
             signal: ColorSignal::default(),
             sink: None,

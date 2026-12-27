@@ -259,6 +259,9 @@ fn config(format: Format, w: u32, h: u32, rate: FrameRate, s: &ExportSettings) -
         cqp,
         qp,
         multipass: s.multipass,
+        // one second is the usual; the full buffer an export starts with would let an Instagram post's
+        // busiest second go well over its limit
+        buffer_ms: if s.instagram_kind().is_some() { 250 } else { 1000 },
         spatial_aq: s.spatial_aq,
         lookahead: s.lookahead,
         keyint: s.keyframe_distance.filter(|k| *k > 0).unwrap_or_else(|| (f64::from(fps.0) / f64::from(fps.1) * 2.0).round().max(1.0) as u32),
