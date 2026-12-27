@@ -41,6 +41,10 @@ objc2-core-foundation = "0.3.2"
 objc2-core-media = "0.3.2"
 objc2-core-video = "0.3.2"
 objc2-video-toolbox = "0.3.2"
+# metal_surface: decoded pictures as textures over the decoder's own memory
+filmcraft-gpu = { workspace = true }
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLPixelFormat", "MTLResource", "MTLTexture", "MTLTypes"] }
+wgpu = { version = "30", default-features = false, features = ["std", "metal", "wgsl"] }
 # display_color: tag the window's Metal layer with the colour space FilmCraft draws in
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow", "NSView", "NSColorSpace", "objc2-quartz-core", "objc2-core-graphics"] }
@@ -85,5 +89,5 @@ filmcraft-frame = { workspace = true }
 filmcraft-project = { workspace = true }
 filmcraft-render = { workspace = true }
 
-[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dev-dependencies]
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", target_pointer_width = "64")))'.dev-dependencies]
 pollster = "1"

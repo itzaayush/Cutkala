@@ -46,10 +46,20 @@ impl Chroma {
     }
 }
 
-/// A decoder's NV12 textures, with an explicit CPU materialization path.
+/// A decoder's biplanar 4:2:0 textures, with an explicit CPU materialization path.
 pub trait Nv12Surface: std::fmt::Debug + Send + Sync {
     fn textures(&self) -> &dyn std::any::Any;
+    /// The planes of an 8-bit picture.
     fn download(&self) -> Result<[Arc<Vec<u8>>; 3], String>;
+    /// Significant bits per sample: 8, or more with the codes in the high bits of 16-bit samples
+    /// (P010).
+    fn bits(&self) -> u32 {
+        8
+    }
+    /// The planar picture on the CPU, at any depth.
+    fn planes(&self) -> Result<PixelData, String> {
+        Ok(PixelData::Yuv8 { planes: self.download()?, chroma: Chroma::C420, alpha: None })
+    }
 }
 
 /// A resident picture that is decoded again on the CPU when its planes cannot be downloaded
@@ -59,7 +69,7 @@ struct Recovering {
     size: (u32, u32),
     recover: Box<dyn Fn(&str) -> Result<VideoFrame, String> + Send + Sync>,
     /// The planes once got (the device's or the CPU's), failure included: one CPU decode per picture
-    planes: std::sync::OnceLock<Result<[Arc<Vec<u8>>; 3], String>>,
+    planes: std::sync::OnceLock<Result<PixelData, String>>,
 }
 
 impl std::fmt::Debug for Recovering {
@@ -74,17 +84,31 @@ impl Nv12Surface for Recovering {
     }
 
     fn download(&self) -> Result<[Arc<Vec<u8>>; 3], String> {
+        match self.planes()? {
+            PixelData::Yuv8 { planes, .. } => Ok(planes),
+            _ => Err("the device picture has more than 8 bits per sample".into()),
+        }
+    }
+
+    fn bits(&self) -> u32 {
+        self.inner.bits()
+    }
+
+    fn planes(&self) -> Result<PixelData, String> {
         self.planes
             .get_or_init(|| {
-                let cause = match self.inner.download() {
+                let cause = match self.inner.planes() {
                     Ok(planes) => return Ok(planes),
                     Err(cause) => cause,
                 };
                 let cpu = (self.recover)(&cause)?;
-                match cpu.data {
-                    PixelData::Yuv8 { planes, chroma: Chroma::C420, alpha: None } if (cpu.width, cpu.height) == self.size => Ok(planes),
-                    _ => Err(format!("the picture decoded again on the CPU does not match the device picture ({cause})")),
-                }
+                let same = (cpu.width, cpu.height) == self.size
+                    && match &cpu.data {
+                        PixelData::Yuv8 { chroma: Chroma::C420, alpha: None, .. } => self.bits() == 8,
+                        PixelData::Yuv16 { chroma: Chroma::C420, alpha: None, bits, .. } => *bits == self.bits(),
+                        _ => false,
+                    };
+                if same { Ok(cpu.data) } else { Err(format!("the picture decoded again on the CPU does not match the device picture ({cause})")) }
             })
             .clone()
     }
@@ -112,7 +136,8 @@ pub fn wants_resident_nv12() -> bool {
 
 #[derive(Clone, Debug)]
 pub enum PixelData {
-    /// Device-resident NV12, resolved by the source before returning to CPU consumers.
+    /// A device-resident biplanar 4:2:0 picture (NV12, or P010 with more bits), resolved by the
+    /// source before returning to CPU consumers.
     Nv12(Arc<dyn Nv12Surface>),
     /// Straight-alpha, sRGB/709-encoded RGBA, 8 bits per channel.
     Rgba8(Arc<Vec<u8>>),
@@ -201,14 +226,14 @@ impl VideoFrame {
     /// Return CPU pixels, retaining the original frame metadata.
     pub fn cpu_pixels(&self) -> Result<VideoFrame, String> {
         match &self.data {
-            PixelData::Nv12(surface) => Ok(Self { data: PixelData::Yuv8 { planes: surface.download()?, chroma: Chroma::C420, alpha: None }, ..self.clone() }),
+            PixelData::Nv12(surface) => Ok(Self { data: surface.planes()?, ..self.clone() }),
             _ => Ok(self.clone()),
         }
     }
 
     pub fn format_label(&self) -> String {
         match &self.data {
-            PixelData::Nv12(_) => "YUV 4:2:0 8-bit".into(),
+            PixelData::Nv12(surface) => format!("YUV 4:2:0 {}-bit", surface.bits()),
             PixelData::Rgba8(_) => "RGBA 8-bit".into(),
             PixelData::RgbaF32(_) => "RGBA 32-bit float".into(),
             PixelData::Yuv8 { chroma, .. } => format!("YUV {} 8-bit", chroma.label()),
@@ -219,7 +244,7 @@ impl VideoFrame {
     /// Approximate memory footprint in bytes (for caches).
     pub fn byte_size(&self) -> usize {
         match &self.data {
-            PixelData::Nv12(_) => self.width as usize * self.height as usize * 3 / 2,
+            PixelData::Nv12(surface) => self.width as usize * self.height as usize * 3 / 2 * if surface.bits() > 8 { 2 } else { 1 },
             PixelData::Rgba8(d) => d.len(),
             PixelData::RgbaF32(d) => d.len() * 4,
             PixelData::Yuv8 { planes, alpha, .. } => planes.iter().map(|p| p.len()).sum::<usize>() + alpha.as_ref().map_or(0, |a| a.len()),

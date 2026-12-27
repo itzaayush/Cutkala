@@ -1028,6 +1028,7 @@ fn resident_nv12_matches_planar_yuv_colors() {
         device: device.clone(),
         y: comp.plane_texture(4, 2, wgpu::TextureFormat::R8Unorm, &y, 1),
         uv: comp.plane_texture(2, 1, wgpu::TextureFormat::Rg8Unorm, &nv12, 2),
+        bits: 8,
     }));
     for range in [Range::Limited, Range::Full] {
         let draw = |comp: &mut GpuCompositor, data| {
@@ -1067,4 +1068,60 @@ fn resident_nv12_matches_planar_yuv_colors() {
         vec![layer(Blend::Normal, Affine::IDENTITY), layer(Blend::Multiply, Affine::translate(100.0, 100.0)), layer(Blend::Multiply, Affine::IDENTITY)];
     comp.render_export_rgba8_prepared(&FramePlan::Layers { width: 4, height: 2, layers }, None).expect("GPU draw of the resident layers");
     assert_eq!(comp.resident_layers, 4, "the layer off the output is not counted");
+}
+
+/// A 10-bit picture kept on the device (P010: codes in the high bits) shows the same colours as its
+/// planar copy, in both ranges.
+#[test]
+fn ten_bit_resident_planes_match_planar_yuv() {
+    #[derive(Debug)]
+    struct Surface(Nv12Textures);
+
+    impl filmcraft_frame::Nv12Surface for Surface {
+        fn textures(&self) -> &dyn std::any::Any {
+            &self.0
+        }
+
+        fn download(&self) -> Result<[Arc<Vec<u8>>; 3], String> {
+            Err("The compositor must sample the resident planes".into())
+        }
+
+        fn bits(&self) -> u32 {
+            self.0.bits
+        }
+    }
+
+    let Some((device, queue)) = device() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    if !device.features().contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM) {
+        eprintln!("no 16-bit normalized textures; skipping");
+        return;
+    }
+    let mut comp = GpuCompositor::new(&device, &queue);
+    let (y, u, v) = ([129u16, 385, 622, 841, 840, 621, 386, 128], [333u16, 677], [717u16, 365]);
+    let high = |codes: &[u16]| codes.iter().map(|c| c << 6).collect::<Vec<u16>>();
+    let (luma, chroma) = (high(&y), high(&[u[0], v[0], u[1], v[1]]));
+    let surface = Arc::new(Surface(Nv12Textures {
+        device: device.clone(),
+        y: comp.plane_texture(4, 2, wgpu::TextureFormat::R16Unorm, bytemuck::cast_slice(&luma), 2),
+        uv: comp.plane_texture(2, 1, wgpu::TextureFormat::Rg16Unorm, bytemuck::cast_slice(&chroma), 4),
+        bits: 10,
+    }));
+    for range in [Range::Limited, Range::Full] {
+        let draw = |comp: &mut GpuCompositor, data| {
+            let color = filmcraft_color::ColorInfo { range, ..filmcraft_color::ColorInfo::REC709 };
+            let frame = VideoFrame { width: 4, height: 2, data, color, par: (1, 1), pts: Default::default() };
+            let plan = FramePlan::Layers { width: 4, height: 2, layers: vec![PlanLayer::new(Arc::new(frame), Affine::IDENTITY, 1.0, Blend::Normal)] };
+            comp.render_export_rgba8_prepared(&plan, None).expect("GPU color comparison").2
+        };
+        let resident = draw(&mut comp, PixelData::Nv12(surface.clone()));
+        let planes = [Arc::new(y.to_vec()), Arc::new(u.to_vec()), Arc::new(v.to_vec())];
+        let planar = draw(&mut comp, PixelData::Yuv16 { planes, chroma: Chroma::C420, bits: 10, alpha: None });
+        let far = resident.iter().zip(&planar).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(far <= Some(1), "P010 {resident:?} and planar {planar:?} in {range:?} range");
+        assert!(planar.iter().any(|&p| p > 40), "the picture is not black");
+    }
+    assert_eq!(comp.resident_layers, 2, "both draws sampled the resident planes");
 }

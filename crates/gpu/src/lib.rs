@@ -275,12 +275,14 @@ fn codes_to_f16_bytes(v: &[u16], bits: u32) -> Vec<u8> {
     out
 }
 
-/// Sampleable planes of a native NV12 picture on one wgpu device.
+/// Sampleable planes of a native NV12 or P010 picture on one wgpu device.
 #[derive(Debug)]
 pub struct Nv12Textures {
     pub device: wgpu::Device,
     pub y: wgpu::TextureView,
     pub uv: wgpu::TextureView,
+    /// Significant bits per sample: 8 (R8 / RG8), or more in the high bits of R16 / RG16.
+    pub bits: u32,
 }
 
 /// Convert a frame's texels for upload (None when it uploads as it is).
@@ -661,7 +663,7 @@ impl GpuCompositor {
                     Uploaded {
                         views: [v.y.clone(), v.uv.clone(), dummy(), dummy()],
                         kind: 3,
-                        code_scale: 255.0,
+                        code_scale: if v.bits == 8 { 255.0 } else { 65535.0 / (16.0 - v.bits as f32).exp2() },
                         alpha_scale: 0.0,
                         chroma: (w / 2, h / 2),
                         last_used: self.clock,
@@ -785,7 +787,8 @@ impl GpuCompositor {
     fn src_info(&self, f: &VideoFrame, key: (usize, u32, u32)) -> Option<SrcInfo> {
         let up = self.uploads.get(&key)?;
         let code_levels = match &f.data {
-            PixelData::Yuv8 { .. } | PixelData::Nv12(_) => 256.0,
+            PixelData::Yuv8 { .. } => 256.0,
+            PixelData::Nv12(surface) => (surface.bits() as f32).exp2(),
             PixelData::Yuv16 { bits, .. } => (*bits as f32).exp2(),
             _ => 1.0,
         };

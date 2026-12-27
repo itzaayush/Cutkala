@@ -11,9 +11,9 @@
 //! cannot take are declined up front; a VP9 session is made at its first key frame instead, whose
 //! header is authoritative (see [`VtDecoder::new`]). Samples
 //! are fed as `CMSampleBuffer`s with asynchronous decompression (a couple in flight); the output
-//! callback (on a VideoToolbox thread) copies each decoded
-//! `CVPixelBuffer` (NV12 / P010-style biplanar) into planar [`PixelData::Yuv8`] /
-//! [`PixelData::Yuv16`]. VideoToolbox emits pictures in decoding order, so a reorder buffer puts
+//! callback (on a VideoToolbox thread) keeps each decoded `CVPixelBuffer` (NV12 / P010-style
+//! biplanar) on the GPU when the compositor asked for that ([`crate::metal_surface`]), else copies it
+//! into planar [`PixelData::Yuv8`] / [`PixelData::Yuv16`]. VideoToolbox emits pictures in decoding order, so a reorder buffer puts
 //! them in presentation order, as the software decoders do: the stream's own depth for H.264 /
 //! HEVC (`max_num_reorder_frames` / `sps_max_num_reorder_pics`), none for VP9 / AV1 (their shown
 //! pictures come out in presentation order).
@@ -21,11 +21,12 @@
 use std::ffi::c_void;
 use std::panic::AssertUnwindSafe;
 use std::ptr::NonNull;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use filmcraft_codecs::hw::{FrameCodec, FrameStreamInfo, NalCodec, NalStreamInfo, StreamInfo};
 use filmcraft_codecs::{CodecError, DecodedFrame, Result, VideoDecoder};
-use filmcraft_frame::{Chroma, PixelData, VideoFrame, pool};
+use filmcraft_frame::{Chroma, Nv12Surface, PixelData, VideoFrame, pool};
 use objc2_core_foundation::{CFBoolean, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType};
 use objc2_core_media::{
     CMBlockBuffer, CMFormatDescription, CMSampleBuffer, CMSampleTimingInfo, CMTime, CMTimeFlags, CMVideoFormatDescriptionCreate,
@@ -35,7 +36,7 @@ use objc2_core_media::{
 use objc2_core_video::{
     CVImageBuffer, CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane,
     CVPixelBufferGetPixelFormatType, CVPixelBufferGetPlaneCount, CVPixelBufferGetWidth, CVPixelBufferGetWidthOfPlane, CVPixelBufferLockBaseAddress,
-    CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress, kCVPixelBufferPixelFormatTypeKey,
+    CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress, kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
 };
 use objc2_video_toolbox::{
     VTDecodeFrameFlags, VTDecodeInfoFlags, VTDecompressionOutputCallbackRecord, VTDecompressionSession,
@@ -88,6 +89,8 @@ enum Output {
 struct Shared {
     layout: Layout,
     out: Mutex<Vec<Output>>,
+    /// Whether the last sample was asked for by the GPU compositor, which draws pictures in place.
+    on_gpu: AtomicBool,
 }
 
 impl Shared {
@@ -148,12 +151,61 @@ unsafe extern "C-unwind" fn output_callback(
         // SAFETY: VideoToolbox passes a valid image buffer that stays alive for the duration of
         // the callback; we only borrow it here.
         let pb = unsafe { image.as_ref() };
+        if shared.on_gpu.load(Ordering::Relaxed)
+            && let Some(frame) = keep_on_gpu(pb, &shared.layout)
+        {
+            return Output::Frame(DecodedFrame { pts, frame, draft: false });
+        }
         match copy_out(pb, &shared.layout) {
             Ok(frame) => Output::Frame(DecodedFrame { pts, frame, draft: false }),
             Err(e) => Output::Failed(e),
         }
     }));
     shared.push(r.unwrap_or_else(|_| Output::Failed("panic while reading a decoded picture".into())));
+}
+
+/// A decoded picture the compositor samples where the decoder wrote it; CPU consumers get a copy.
+#[derive(Debug)]
+struct OnGpu {
+    textures: filmcraft_gpu::Nv12Textures,
+    picture: Arc<crate::metal_surface::Picture>,
+    layout: Layout,
+    planes: OnceLock<std::result::Result<PixelData, String>>,
+}
+
+impl Nv12Surface for OnGpu {
+    fn textures(&self) -> &dyn std::any::Any {
+        &self.textures
+    }
+
+    fn download(&self) -> std::result::Result<[Arc<Vec<u8>>; 3], String> {
+        match self.planes()? {
+            PixelData::Yuv8 { planes, .. } => Ok(planes),
+            _ => Err("the decoded picture has more than 8 bits per sample".into()),
+        }
+    }
+
+    fn bits(&self) -> u32 {
+        self.layout.bits
+    }
+
+    fn planes(&self) -> std::result::Result<PixelData, String> {
+        self.planes.get_or_init(|| copy_out(self.picture.buffer(), &self.layout).map(|frame| frame.data)).clone()
+    }
+}
+
+/// The picture as textures over the decoder's buffer. `None` for what the compositor cannot draw
+/// that way: other chroma formats, and buffers with a border around the visible picture.
+fn keep_on_gpu(pb: &CVImageBuffer, l: &Layout) -> Option<VideoFrame> {
+    let (_, _, w, h) = l.crop;
+    let exact = (CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb)) == (w as usize, h as usize) && w % 2 == 0 && h % 2 == 0;
+    if !exact || l.chroma != Chroma::C420 || CVPixelBufferGetPixelFormatType(pb) != l.pixel_format || CVPixelBufferGetPlaneCount(pb) != 2 {
+        return None;
+    }
+    let picture = Arc::new(crate::metal_surface::Picture::keep(pb));
+    let textures = crate::metal_surface::wrap(&picture, (w, h), l.bits)?;
+    let data = PixelData::Nv12(Arc::new(OnGpu { textures, picture, layout: l.clone(), planes: OnceLock::new() }));
+    Some(VideoFrame { width: w, height: h, data, color: l.color, par: l.par, pts: filmcraft_time::Tick::ZERO })
 }
 
 /// Unlocks a pixel buffer's base address when dropped.
@@ -331,8 +383,10 @@ impl Session {
         let pf = CFNumber::new_i32(layout.pixel_format as i32);
         // SAFETY: reading an immutable framework constant.
         let pf_key: &CFString = unsafe { kCVPixelBufferPixelFormatTypeKey };
-        let attrs = CFDictionary::<CFString, CFType>::from_slices(&[pf_key], &[pf.as_ref()]);
-        let shared = Box::new(Shared { layout, out: Mutex::new(Vec::new()) });
+        // SAFETY: reading an immutable framework constant.
+        let metal_key: &CFString = unsafe { kCVPixelBufferMetalCompatibilityKey };
+        let attrs = CFDictionary::<CFString, CFType>::from_slices(&[pf_key, metal_key], &[pf.as_ref(), CFBoolean::new(true).as_ref()]);
+        let shared = Box::new(Shared { layout, out: Mutex::new(Vec::new()), on_gpu: AtomicBool::new(false) });
         let record = VTDecompressionOutputCallbackRecord {
             decompressionOutputCallback: Some(output_callback),
             decompressionOutputRefCon: &*shared as *const Shared as *mut c_void,
@@ -375,9 +429,8 @@ impl Session {
     }
 }
 
-/// Access units decoding at once (asynchronous decompression overlaps decoding a picture with
-/// copying out the previous one).
-const MAX_IN_FLIGHT: usize = 2;
+/// Access units decoding at once: enough to keep the media engine busy at 4K120.
+const MAX_IN_FLIGHT: usize = 4;
 
 /// A `CMVideoFormatDescription` from the record's parameter sets or configuration box.
 fn format_description(info: &StreamInfo) -> std::result::Result<CFRetained<CMFormatDescription>, String> {
@@ -717,6 +770,7 @@ impl VideoDecoder for VtDecoder {
             }
             _ => sample,
         };
+        session.shared.on_gpu.store(filmcraft_frame::wants_resident_nv12() && crate::metal_surface::active(), Ordering::Relaxed);
         session.submit(sample, pts).map_err(CodecError::Decode)?;
         self.in_flight.push(pts);
         if self.in_flight.len() > MAX_IN_FLIGHT {

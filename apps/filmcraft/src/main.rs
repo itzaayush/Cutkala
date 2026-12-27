@@ -738,8 +738,10 @@ fn app_creator(
         {
             #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
             let resident_nv12 = filmcraft_platform::nvdec::vulkan::install(&rs.device, &rs.queue);
+            #[cfg(target_os = "macos")]
+            let resident_nv12 = filmcraft_platform::metal_surface::install(&rs.device);
             app.set_wgpu(rs);
-            #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+            #[cfg(any(target_os = "macos", all(target_os = "linux", target_pointer_width = "64")))]
             if let Some(enabled) = resident_nv12 {
                 app.set_resident_nv12(enabled);
             }
