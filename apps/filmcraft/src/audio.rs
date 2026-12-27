@@ -1,10 +1,14 @@
 //! cpal audio output: the playback master clock. Settings ▸ Audio Hardware picks the host
 //! ("Device Class"), the output device, the I/O buffer size and the sample rate.
 //!
+//! Playback's stream lives on a thread of its own ([`run_playback`]), which opens the device when the
+//! app starts and keeps it, paused, between plays: opening it at every press of Play froze the window
+//! for up to a second. The stream follows the system's default device by itself.
+//!
 //! A stream the device drops while playing (an ALSA xrun the backend does not recover from, which
-//! cpal reports as `poll() returned POLLERR`; an unplugged device) is restarted by
-//! [`AudioOut::recover`], keeping the played-frame clock and the play-ahead mixer, so sound
-//! resumes where it stopped instead of playback going silent (#840).
+//! cpal reports as `poll() returned POLLERR`; an unplugged device) is restarted by that thread,
+//! keeping the played-frame clock and the play-ahead mixer, so sound resumes where it stopped
+//! instead of playback going silent (#840).
 //!
 //! The scrub grain plays on [`CpalScrubOut`], a second output owned by its own thread, because
 //! opening a WASAPI stream can take 0.5-1 s and a playhead drag cannot wait for it (#2633).
@@ -25,26 +29,39 @@ use filmcraft_ui_egui::{AudioDevices, AudioOut};
 type Fill = Box<dyn FnMut(&mut [f32], usize) + Send>;
 
 pub struct CpalOut {
-    stream: Option<cpal::Stream>,
-    /// The running playback's mixer, shared with the stream so a restarted stream continues it.
-    fill: Option<Arc<Mutex<Fill>>>,
-    played: Arc<AtomicU64>,
-    health: Arc<Health>,
-    watchdog: Watchdog,
-    /// Time base for the watchdog.
-    epoch: Instant,
-    rate: u32,
-    channels: u16,
+    tx: Sender<PlayCmd>,
+    shared: Arc<PlaybackShared>,
+    /// The clock of the playback started last, and whether it failed; None when stopped.
+    voice: Option<(Arc<AtomicU64>, Arc<AtomicBool>)>,
     hw: AudioHardwarePrefs,
     /// Sequence sample rate for "Attempt to force hardware to document sample rate".
     document_rate: Option<u32>,
+    simulated_note: Mutex<Option<String>>,
+}
+
+/// What the UI thread and the playback thread share.
+struct PlaybackShared {
+    /// What the open stream plays. None: silence.
+    voice: Mutex<Option<Voice>>,
+    /// (sample rate, channels) of the device: what a mixer has to be made for.
+    format: Mutex<(u32, u16)>,
+    /// A play was asked for and the device is not running yet.
+    opening: AtomicBool,
     /// Status-bar note: the host's default device could not be opened and a fallback device is
     /// in use, or no output device was found (playing without sound).
-    note: Option<Note>,
-    simulated_note: Mutex<Option<String>>,
+    note: Mutex<Option<Note>>,
     /// The fallback picked when the default device could not be opened, as (host, device) names,
-    /// so later lookups (`devices`, `configure`, `start`) reuse it instead of probing every PCM.
+    /// so later lookups (`devices`, `configure`, a play) reuse it instead of probing every PCM.
     fallback: Mutex<Option<(String, String)>>,
+}
+
+/// A running playback's mixer and clock.
+struct Voice {
+    fill: Fill,
+    /// Frames of it the device has taken.
+    played: Arc<AtomicU64>,
+    /// It cannot be heard any more: playback goes on without sound.
+    failed: Arc<AtomicBool>,
 }
 
 /// A hardware note for the status bar, translated when it is shown.
@@ -335,21 +352,25 @@ impl CpalOut {
                 Some(Note::NoDevice)
             }
         };
-        Self {
-            stream: None,
-            fill: None,
-            played: Arc::new(AtomicU64::new(0)),
-            health: Arc::new(Health::default()),
-            watchdog: Watchdog::default(),
-            epoch: Instant::now(),
-            rate: cfg.as_ref().map_or(48_000, |c| c.sample_rate()),
-            channels: cfg.as_ref().map_or(2, |c| c.channels()),
-            hw: AudioHardwarePrefs::default(),
-            document_rate: None,
-            note,
-            simulated_note: Mutex::new(None),
+        Self::spawn(cfg.as_ref().map_or((48_000, 2), |c| (c.sample_rate(), c.channels())), note, fallback, open_playback)
+    }
+
+    /// The output with `open` opening its stream on the playback thread. The tests pass one that
+    /// never touches a device.
+    fn spawn<S: Device>(format: (u32, u16), note: Option<Note>, fallback: Mutex<Option<(String, String)>>, open: impl Open<S>) -> Self {
+        let shared = Arc::new(PlaybackShared {
+            voice: Mutex::new(None),
+            format: Mutex::new(format),
+            opening: AtomicBool::new(false),
+            note: Mutex::new(note),
             fallback,
+        });
+        let (tx, rx) = channel();
+        let on_thread = shared.clone();
+        if let Err(e) = std::thread::Builder::new().name("filmcraft-audio".into()).spawn(move || run_playback(&rx, &on_thread, open)) {
+            log::warn!("the audio thread could not start: {e}");
         }
+        Self { tx, shared, voice: None, hw: AudioHardwarePrefs::default(), document_rate: None, simulated_note: Mutex::new(None) }
     }
 
     /// The stream configuration the settings ask for (see [`stream_config`]).
@@ -357,45 +378,199 @@ impl CpalOut {
         stream_config(&self.hw, self.document_rate, dev)
     }
 
-    /// Open the configured output device and play `fill` on it. `expect` is the (sample rate,
-    /// channels) a restarted stream must keep: the mixer was set up for them.
-    fn open(&mut self, fill: Arc<Mutex<Fill>>, expect: Option<(u32, u16)>) -> Result<(), String> {
-        let host = host(&self.hw.device_class);
-        let DeviceChoice { device: dev, fallback } = output_device(&host, &self.hw.default_output, &self.fallback).ok_or("no output device")?;
-        self.note = fallback;
-        let cfg = self.config(&dev)?;
-        let channels = cfg.channels() as usize;
-        if channels == 0 || cfg.sample_rate() == 0 {
-            return Err("the output device returned an invalid channel count or sample rate".into());
-        }
-        // A retry builds a fresh mixer from these values even if this mixer can no longer run.
-        self.rate = cfg.sample_rate();
-        self.channels = cfg.channels();
-        if let Some((rate, ch)) = expect
-            && (rate, ch) != (cfg.sample_rate(), cfg.channels())
-        {
-            return Err(format!("the output device now runs at {} Hz with {} channels", cfg.sample_rate(), cfg.channels()));
-        }
-        let mut config: cpal::StreamConfig = cfg.into();
-        if let cpal::SupportedBufferSize::Range { min, max } = cfg.buffer_size()
-            && (*min..=*max).contains(&self.hw.buffer_size)
-        {
-            config.buffer_size = cpal::BufferSize::Fixed(self.hw.buffer_size);
-        }
-        let stream = stream_for(&dev, &config, cfg.sample_format(), fill, self.played.clone(), self.health.clone())?;
-        stream.play().map_err(|e| e.to_string())?;
-        self.stream = Some(stream);
-        Ok(())
+    fn format(&self) -> (u32, u16) {
+        *self.shared.format.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
 
-    /// Replace a dropped stream with a new one on the same mixer, clock and format.
-    fn restart(&mut self) -> Result<(), String> {
-        let fill = self.fill.clone().ok_or("nothing is playing")?;
-        let expect = (self.rate, self.channels);
-        // The old stream (and its audio thread) goes first: only one stream ever runs the mixer.
-        self.stream = None;
-        self.health.clear_errors();
-        self.open(fill, Some(expect))
+enum PlayCmd {
+    /// Play [`PlaybackShared::voice`], whose mixer was made for this (sample rate, channels).
+    Play((u32, u16)),
+    Stop,
+    /// New settings: open the device they name, ready for the next play.
+    Configure(AudioHardwarePrefs, Option<u32>),
+}
+
+/// An output stream, as the playback thread uses it.
+trait Device {
+    fn run(&self) -> Result<(), String>;
+    fn hold(&self) -> Result<(), String>;
+}
+
+impl Device for cpal::Stream {
+    fn run(&self) -> Result<(), String> {
+        self.play().map_err(|e| e.to_string())
+    }
+    fn hold(&self) -> Result<(), String> {
+        self.pause().map_err(|e| e.to_string())
+    }
+}
+
+/// An open stream that plays [`PlaybackShared::voice`].
+struct Opened<S> {
+    stream: S,
+    health: Arc<Health>,
+    format: (u32, u16),
+}
+
+/// Opens the device the settings name.
+trait Open<S>: FnMut(&AudioHardwarePrefs, Option<u32>, &Arc<PlaybackShared>) -> Result<Opened<S>, String> + Send + 'static {}
+impl<S, F: FnMut(&AudioHardwarePrefs, Option<u32>, &Arc<PlaybackShared>) -> Result<Opened<S>, String> + Send + 'static> Open<S> for F {}
+
+fn open_playback(hw: &AudioHardwarePrefs, document_rate: Option<u32>, shared: &Arc<PlaybackShared>) -> Result<Opened<cpal::Stream>, String> {
+    let host = host(&hw.device_class);
+    let DeviceChoice { device: dev, fallback } = output_device(&host, &hw.default_output, &shared.fallback).ok_or("no output device")?;
+    *shared.note.lock().unwrap_or_else(PoisonError::into_inner) = fallback;
+    let cfg = stream_config(hw, document_rate, &dev)?;
+    let format = (cfg.sample_rate(), cfg.channels());
+    if format.0 == 0 || format.1 == 0 {
+        return Err("the output device returned an invalid channel count or sample rate".into());
+    }
+    let mut config: cpal::StreamConfig = cfg.into();
+    if let cpal::SupportedBufferSize::Range { min, max } = cfg.buffer_size()
+        && (*min..=*max).contains(&hw.buffer_size)
+    {
+        config.buffer_size = cpal::BufferSize::Fixed(hw.buffer_size);
+    }
+    let health = Arc::new(Health::default());
+    let playing = shared.clone();
+    let fill: Fill = Box::new(move |buf, channels| play_voice(&playing.voice, buf, channels));
+    let stream = stream_for(&dev, &config, cfg.sample_format(), Arc::new(Mutex::new(fill)), Arc::new(AtomicU64::new(0)), health.clone())?;
+    Ok(Opened { stream, health, format })
+}
+
+/// One device callback of the playback stream: run the current mixer into `buf` and advance its
+/// clock, or play silence. A panicking mixer plays silence from then on.
+fn play_voice(voice: &Mutex<Option<Voice>>, buf: &mut [f32], channels: usize) {
+    let mut voice = match voice.try_lock() {
+        Ok(voice) => voice,
+        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        // being swapped for the next playback's
+        Err(TryLockError::WouldBlock) => return buf.fill(0.0),
+    };
+    let Some(Voice { fill, played, failed }) = voice.as_mut() else { return buf.fill(0.0) };
+    if failed.load(Ordering::SeqCst) || catch_unwind(AssertUnwindSafe(|| fill(buf, channels))).is_err() {
+        buf.fill(0.0);
+        if !failed.swap(true, Ordering::SeqCst) {
+            eprintln!("filmcraft: the audio mixer failed; playing without sound");
+        }
+        return;
+    }
+    played.fetch_add((buf.len() / channels.max(1)) as u64, Ordering::SeqCst);
+}
+
+/// How long the device plays silence after a stop before it is paused: long enough that what a
+/// paused stream still has buffered is silence, not the end of the last playback.
+const QUIET: Duration = Duration::from_millis(500);
+/// How often the thread looks at a running stream.
+const WATCH: Duration = Duration::from_millis(50);
+/// Whether a paused stream keeps the device. An ALSA device can take one stream at a time, so on
+/// Linux it goes back to the desktop.
+const KEEPS_DEVICE: bool = cfg!(any(target_os = "macos", target_os = "windows"));
+
+/// The playback thread: owns the stream, opens it ahead of the first play, pauses it once nothing
+/// plays, and restarts it when the device drops it ([`Watchdog`]). It ends with the [`CpalOut`].
+fn run_playback<S: Device>(rx: &Receiver<PlayCmd>, shared: &Arc<PlaybackShared>, mut open: impl Open<S>) {
+    let (mut hw, mut document_rate) = (AudioHardwarePrefs::default(), None);
+    let mut out: Option<Opened<S>> = None;
+    // the stream is playing, silence or not
+    let mut running = false;
+    let mut quiet_since = Instant::now();
+    let (epoch, mut watchdog) = (Instant::now(), Watchdog::default());
+    let failed = || {
+        if let Some(voice) = &*shared.voice.lock().unwrap_or_else(PoisonError::into_inner) {
+            voice.failed.store(true, Ordering::SeqCst);
+        }
+    };
+    let played = || shared.voice.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|voice| voice.played.load(Ordering::SeqCst));
+    loop {
+        let cmd = if running {
+            match rx.recv_timeout(WATCH) {
+                Ok(cmd) => Some(cmd),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        } else {
+            match rx.recv() {
+                Ok(cmd) => Some(cmd),
+                Err(_) => return,
+            }
+        };
+        // the format the voice to be played needs; None when only getting the device ready
+        let mut wanted = None;
+        let mut start = false;
+        match cmd {
+            Some(PlayCmd::Play(format)) => {
+                (wanted, start) = (Some(format), true);
+                watchdog.reset(epoch.elapsed());
+            }
+            Some(PlayCmd::Stop) => quiet_since = Instant::now(),
+            Some(PlayCmd::Configure(new_hw, new_rate)) => {
+                (hw, document_rate, out, running) = (new_hw, new_rate, None, false);
+                // (a voice still playing goes on at the new device when its format allows)
+                wanted = played().map(|_| *shared.format.lock().unwrap_or_else(PoisonError::into_inner));
+                start = KEEPS_DEVICE || wanted.is_some();
+                quiet_since = Instant::now();
+            }
+            None => {
+                let Some(stream) = &out else { continue };
+                let (lost, errored) = (stream.health.lost.swap(false, Ordering::SeqCst), stream.health.errored.swap(false, Ordering::SeqCst));
+                match played() {
+                    None if lost => (out, running) = (None, false),
+                    None if quiet_since.elapsed() >= QUIET => {
+                        running = false;
+                        if !KEEPS_DEVICE || stream.stream.hold().is_err() {
+                            out = None;
+                        }
+                    }
+                    None => {}
+                    Some(at) => match watchdog.check(epoch.elapsed(), at, errored, lost) {
+                        Verdict::Healthy => {}
+                        Verdict::Restart => {
+                            log::warn!("the audio output stream {}; restarting it", if lost { "lost its device" } else { "stopped after an error" });
+                            (wanted, start) = (Some(stream.format), true);
+                            // The old stream (and its audio thread) goes first: only one stream ever runs the mixer.
+                            (out, running) = (None, false);
+                        }
+                        Verdict::GiveUp => {
+                            log::warn!("the audio output stream keeps failing ({MAX_RESTARTS} restarts within {} s)", RESTART_WINDOW.as_secs());
+                            failed();
+                        }
+                    },
+                }
+            }
+        }
+        if !start {
+            continue;
+        }
+        if out.as_ref().is_some_and(|stream| stream.health.lost.load(Ordering::SeqCst)) {
+            (out, running) = (None, false);
+        }
+        let started = match &out {
+            Some(stream) if running => Ok(stream.format),
+            Some(stream) => stream.stream.run().map(|()| stream.format),
+            None => open(&hw, document_rate, shared).and_then(|stream| {
+                stream.stream.run()?;
+                Ok(out.insert(stream).format)
+            }),
+        };
+        match started {
+            Ok(format) => {
+                running = true;
+                *shared.format.lock().unwrap_or_else(PoisonError::into_inner) = format;
+                // a mixer made for another format would play at the wrong speed: the next one is right
+                if wanted.is_some_and(|wanted| wanted != format) {
+                    log::warn!("the output device now runs at {} Hz with {} channels", format.0, format.1);
+                    failed();
+                }
+            }
+            Err(e) => {
+                log::warn!("audio output unavailable: {e}");
+                (out, running) = (None, false);
+                failed();
+            }
+        }
+        shared.opening.store(false, Ordering::SeqCst);
     }
 }
 
@@ -518,55 +693,40 @@ fn convert_samples<T: cpal::Sample + cpal::FromSample<f32>>(input: &[f32], outpu
 
 impl AudioOut for CpalOut {
     fn start(&mut self, fill: Box<dyn FnMut(&mut [f32], usize) + Send>) -> Result<u32, String> {
-        self.stop();
-        self.played.store(0, Ordering::SeqCst);
-        self.health = Arc::new(Health::default());
-        self.watchdog.reset(self.epoch.elapsed());
-        let fill = Arc::new(Mutex::new(fill));
-        self.open(fill.clone(), None)?;
-        self.fill = Some(fill);
-        Ok(self.rate)
+        let (played, failed) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicBool::new(false)));
+        *self.shared.voice.lock().unwrap_or_else(PoisonError::into_inner) = Some(Voice { fill, played: played.clone(), failed: failed.clone() });
+        self.voice = Some((played, failed));
+        self.shared.opening.store(true, Ordering::SeqCst);
+        let format = self.format();
+        self.tx.send(PlayCmd::Play(format)).map_err(|_| "the audio thread is gone".to_string())?;
+        Ok(format.0)
     }
     fn stop(&mut self) {
-        self.stream = None;
-        self.fill = None;
+        // (the mixer is dropped without the lock the device callback needs)
+        let voice = self.shared.voice.lock().unwrap_or_else(PoisonError::into_inner).take();
+        drop(voice);
+        self.shared.opening.store(false, Ordering::SeqCst);
+        if self.voice.take().is_some() {
+            let _ = self.tx.send(PlayCmd::Stop);
+        }
     }
-    fn recover(&mut self) {
-        if self.stream.is_none() || self.health.failed.load(Ordering::SeqCst) {
-            return;
-        }
-        let lost = self.health.lost.swap(false, Ordering::SeqCst);
-        let errored = self.health.errored.swap(false, Ordering::SeqCst);
-        match self.watchdog.check(self.epoch.elapsed(), self.played.load(Ordering::SeqCst), errored, lost) {
-            Verdict::Healthy => {}
-            Verdict::Restart => {
-                log::warn!("the audio output stream {}; restarting it", if lost { "lost its device" } else { "stopped after an error" });
-                if let Err(e) = self.restart() {
-                    log::warn!("the audio output stream could not be restarted: {e}");
-                    self.stream = None;
-                    self.health.failed.store(true, Ordering::SeqCst);
-                }
-            }
-            Verdict::GiveUp => {
-                log::warn!("the audio output stream keeps failing ({MAX_RESTARTS} restarts within {} s)", RESTART_WINDOW.as_secs());
-                self.health.failed.store(true, Ordering::SeqCst);
-            }
-        }
+    fn opening(&self) -> bool {
+        self.shared.opening.load(Ordering::SeqCst)
     }
     fn sample_rate(&self) -> u32 {
-        self.rate
+        self.format().0
     }
     fn channels(&self) -> usize {
-        self.channels as usize
+        self.format().1 as usize
     }
     fn played_frames(&self) -> Option<u64> {
-        self.stream.as_ref().filter(|_| !self.health.failed.load(Ordering::SeqCst)).map(|_| self.played.load(Ordering::SeqCst))
+        self.voice.as_ref().filter(|(_, failed)| !failed.load(Ordering::SeqCst)).map(|(played, _)| played.load(Ordering::SeqCst))
     }
     fn devices(&self) -> AudioDevices {
         let h = host(&self.hw.device_class);
         let outputs = h.output_devices().map(|d| list_devices(d).into_iter().map(|l| l.label).collect()).unwrap_or_default();
         let inputs = h.input_devices().map(|d| list_devices(d).into_iter().map(|l| l.label).collect()).unwrap_or_default();
-        let output_channels = output_device(&h, &self.hw.default_output, &self.fallback).map_or(0, |c| match self.config(&c.device) {
+        let output_channels = output_device(&h, &self.hw.default_output, &self.shared.fallback).map_or(0, |c| match self.config(&c.device) {
             Ok(cfg) => cfg.channels(),
             Err(e) => {
                 log::debug!("output device configuration unavailable: {e}");
@@ -580,16 +740,17 @@ impl AudioOut for CpalOut {
         self.document_rate = document_rate;
         // the rate playback mixes at must be known before `start`
         let host = host(&self.hw.device_class);
-        if let Some(choice) = output_device(&host, &self.hw.default_output, &self.fallback)
+        if let Some(choice) = output_device(&host, &self.hw.default_output, &self.shared.fallback)
             && let Ok(cfg) = self.config(&choice.device)
         {
-            self.rate = cfg.sample_rate();
-            self.channels = cfg.channels();
-            self.note = choice.fallback;
+            *self.shared.format.lock().unwrap_or_else(PoisonError::into_inner) = (cfg.sample_rate(), cfg.channels());
+            *self.shared.note.lock().unwrap_or_else(PoisonError::into_inner) = choice.fallback;
         }
+        let _ = self.tx.send(PlayCmd::Configure(self.hw.clone(), document_rate));
     }
     fn note(&self) -> Option<String> {
-        self.simulated_note.lock().unwrap_or_else(PoisonError::into_inner).clone().or_else(|| self.note.as_ref().map(Note::text))
+        let simulated = self.simulated_note.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        simulated.or_else(|| self.shared.note.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(Note::text))
     }
     fn simulate_note(&self, note: Option<String>) {
         *self.simulated_note.lock().unwrap_or_else(PoisonError::into_inner) = note;
@@ -880,6 +1041,73 @@ mod tests {
     /// #2633: the frame that moves the playhead asks for the scrub output, so the ask must not
     /// wait for the device, however long the open takes on the scrub thread. A grain on the open
     /// stream opens nothing more.
+    /// An output whose device, running in `format`, opens each time the returned sender allows it.
+    fn fake_output(format: (u32, u16)) -> (CpalOut, Sender<()>, Arc<AtomicU64>) {
+        struct Fake;
+        impl Device for Fake {
+            fn run(&self) -> Result<(), String> {
+                Ok(())
+            }
+            fn hold(&self) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        let (allow, allowed) = channel();
+        let opens = Arc::new(AtomicU64::new(0));
+        let count = opens.clone();
+        let out = CpalOut::spawn((48_000, 2), None, Mutex::new(None), move |_: &AudioHardwarePrefs, _: Option<u32>, _: &Arc<PlaybackShared>| {
+            allowed.recv().map_err(|e| e.to_string())?;
+            count.fetch_add(1, Ordering::SeqCst);
+            Ok(Opened { stream: Fake, health: Arc::default(), format })
+        });
+        (out, allow, opens)
+    }
+
+    fn wait_for_the_device(out: &CpalOut) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while out.opening() {
+            assert!(Instant::now() < deadline, "the device never opened");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Opening the device took up to a second of every press of Play, on the UI thread.
+    #[test]
+    fn play_never_waits_for_the_device_and_the_next_play_finds_it_open() {
+        let (mut out, allow, opens) = fake_output((48_000, 2));
+        let heard = |out: &CpalOut| {
+            let mut buf = [1.0; 8];
+            play_voice(&out.shared.voice, &mut buf, 2);
+            buf[0]
+        };
+        out.start(Box::new(|buf, _| buf.fill(0.5))).unwrap();
+        assert!(out.opening(), "start returns while the device is opening");
+        assert_eq!(out.played_frames(), Some(0), "the clock waits for it");
+        allow.send(()).unwrap();
+        wait_for_the_device(&out);
+        assert_eq!((heard(&out), out.played_frames()), (0.5, Some(4)));
+        out.stop();
+        assert_eq!((heard(&out), out.played_frames()), (0.0, None), "silence between plays");
+        out.start(Box::new(|buf, _| buf.fill(0.25))).unwrap();
+        wait_for_the_device(&out);
+        assert_eq!((heard(&out), out.played_frames()), (0.25, Some(4)), "a new mixer and a new clock");
+        assert_eq!(opens.load(Ordering::SeqCst), 1, "on the device that stayed open");
+    }
+
+    /// The device changed its rate since it was last read: that mixer would play too fast or slow.
+    #[test]
+    fn a_mixer_made_for_another_format_fails_and_the_next_one_plays() {
+        let (mut out, allow, _) = fake_output((44_100, 2));
+        allow.send(()).unwrap();
+        assert_eq!(out.start(Box::new(|_, _| {})), Ok(48_000));
+        wait_for_the_device(&out);
+        assert_eq!((out.played_frames(), out.sample_rate()), (None, 44_100));
+        out.stop();
+        assert_eq!(out.start(Box::new(|_, _| {})), Ok(44_100));
+        wait_for_the_device(&out);
+        assert_eq!(out.played_frames(), Some(0));
+    }
+
     #[test]
     fn asking_for_the_scrub_output_hands_the_open_to_its_thread() {
         let (gate, receiver) = channel();

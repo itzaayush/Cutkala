@@ -11,6 +11,11 @@ pub trait AudioOut {
     }
     /// Frames played since `start` (the playback master clock), if the device reports it.
     fn played_frames(&self) -> Option<u64>;
+    /// Whether the device is still being opened for the last `start`: the clock stands at 0 until it
+    /// runs, which is not a stall.
+    fn opening(&self) -> bool {
+        false
+    }
     /// Called every frame while playing, before `played_frames`: restart a stream the device
     /// dropped (a driver error, an unplugged device), keeping the clock and `fill`. A stream that
     /// cannot be restarted reports `played_frames() == None`.

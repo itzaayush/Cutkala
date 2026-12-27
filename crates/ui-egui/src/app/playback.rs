@@ -351,7 +351,7 @@ impl FilmcraftApp {
             self.ui.status = tl!("Audio output failed: playing without sound (check Settings > Audio Hardware)").into();
         }
         if let Some((f, sr)) = reading {
-            if f != self.playback.audio_seen.0 {
+            if f != self.playback.audio_seen.0 || self.audio.as_ref().is_some_and(|audio| audio.opening()) {
                 self.playback.audio_seen = (f, now);
             } else if now - self.playback.audio_seen.1 >= AUDIO_STALL_S {
                 // the device stopped consuming samples: continue from where the audio got to on
