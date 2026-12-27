@@ -235,7 +235,8 @@ impl Pipeline {
         filmcraft_project::validate_frame_size(w, h).map_err(ExportError::Unsupported)?;
         let pipe = q.settings.color;
         let out_tf = hdr_out.then(|| filmcraft_color::OutputTransform::new(&pipe, pipe.working.output_space()));
-        let opts = RenderOptions { scale: geom.render_scale, captions: settings.burn_captions, working_output: hdr_out, ..Default::default() };
+        let delivery = settings.instagram_kind().is_some();
+        let opts = RenderOptions { scale: geom.render_scale, captions: settings.burn_captions, working_output: hdr_out, delivery, ..Default::default() };
         let effects = settings.effects.clone();
         let overlay = if effects.image_overlay.enabled && !effects.image_overlay.path.is_empty() {
             Some(load_overlay(&effects.image_overlay.path, r.width as f32 * effects.image_overlay.size_percent.clamp(0.5, 100.0) / 100.0)?)
@@ -453,7 +454,11 @@ impl Pipeline {
             filmcraft_frame::pool::recycle_f32(img.px);
             return (rgba, out);
         }
-        let mut rgba = if self.alpha { img.to_rgba8() } else { img.over_black_rgba8() };
+        let mut rgba = match (self.alpha, self.opts.delivery) {
+            (true, _) => img.to_rgba8(),
+            (false, true) => img.over_black_dithered_rgba8(),
+            (false, false) => img.over_black_rgba8(),
+        };
         // the float image is not needed any more: its buffer serves the next frame's layers
         filmcraft_frame::pool::recycle_f32(img.px);
         if lim.enabled {

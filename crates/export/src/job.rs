@@ -115,25 +115,31 @@ struct Ahead {
     frames: Vec<Frame>,
 }
 
-/// Render frames `f..end` in parallel. `None` when a source was not ready for one of them (the
-/// pending flag, taken after every frame because it is per thread): the batch is incomplete and
-/// must be rendered again.
-/// `prepare` (the encoder's [`VideoEncoder::prepare_ahead`]) then works on each frame that is
-/// host pixels, numbered from `f0` like [`EncoderFrame::index`]; a frame that stays resident on
-/// the GPU skips it.
-fn render_batch(
-    pipe: &Pipeline,
-    f: i64,
-    end: i64,
-    sources: &dyn SourceProvider,
-    prepare: Option<&PrepareAhead>,
+/// How [`render_batch`] hands frames to the encoder.
+#[derive(Clone, Copy)]
+struct Handover<'a> {
+    /// The encoder's [`VideoEncoder::prepare_ahead`], run on each frame that is host pixels; a frame
+    /// that stays resident on the GPU skips it.
+    prepare: Option<&'a PrepareAhead>,
+    /// The frame [`EncoderFrame::index`] counts from.
     f0: i64,
     accepts_gpu: bool,
-) -> Option<Vec<Frame>> {
+    cancel: &'a AtomicBool,
+}
+
+/// Render frames `f..end` in parallel. `None` when a source was not ready for one of them (the
+/// pending flag, taken after every frame because it is per thread) or the export was cancelled: the
+/// batch is incomplete.
+fn render_batch(pipe: &Pipeline, f: i64, end: i64, sources: &dyn SourceProvider, to: Handover) -> Option<Vec<Frame>> {
+    let Handover { prepare, f0, accepts_gpu, cancel } = to;
     let pending = AtomicBool::new(false);
     let frames: Vec<Frame> = (f..end)
         .into_par_iter()
         .map(|fi| {
+            if cancel.load(Ordering::Relaxed) {
+                pending.store(true, Ordering::Relaxed);
+                return Frame::Pixels(Vec::new(), Vec::new());
+            }
             let frame = pipe.frame_for_encoder(fi, sources, accepts_gpu);
             if filmcraft_media::pending::take() {
                 pending.store(true, Ordering::Relaxed);
@@ -146,6 +152,38 @@ fn render_batch(
         })
         .collect();
     (!pending.load(Ordering::Relaxed)).then_some(frames)
+}
+
+/// How an MP4 without edit lists ([`ExportSettings::instagram`]) stays in sync. The start delays an edit
+/// would skip are left out of the tracks instead.
+#[derive(Default)]
+struct NoEdits {
+    /// Taken off every composition offset, so the first picture shows at zero although B-frames are
+    /// decoded ahead of it.
+    video_start: i32,
+    /// AAC frames of encoder priming still to be dropped. The first frame kept then fades in over its
+    /// 21 ms, as a decoder has nothing to overlap it with.
+    priming: u32,
+    /// Samples the sound track may still last: it ends with the picture, not with the encoder's padding.
+    audio_left: Option<u64>,
+}
+
+impl NoEdits {
+    /// Write one coded frame of sound.
+    fn write(&mut self, mux: &mut Mp4Writer<Out>, track: usize, data: &[u8], mut duration: u32) -> Result<()> {
+        if self.priming > 0 {
+            self.priming -= 1;
+            return Ok(());
+        }
+        if let Some(left) = self.audio_left.as_mut() {
+            duration = duration.min(u32::try_from(*left).unwrap_or(u32::MAX));
+            *left -= u64::from(duration);
+            if duration == 0 {
+                return Ok(());
+            }
+        }
+        mux.write_sample(track, WriteSample { data, duration, composition_offset: 0, is_sync: true }).map_err(|e| ExportError::Io(e.to_string()))
+    }
 }
 
 /// What encoding a batch came to.
@@ -187,6 +225,8 @@ pub struct Exporter {
     venc: Box<dyn VideoEncoder>,
     aenc: Option<Box<dyn AudioEncoder>>,
     audio: Option<AudioOut>,
+    /// Samples (per channel) of the whole sound.
+    audio_samples: u64,
     /// The loudness pass ran (or is not needed).
     measured: bool,
     /// The first pass of a two-pass encode is running.
@@ -208,6 +248,7 @@ pub struct Exporter {
     project: Arc<Project>,
     vt: usize,
     at: Option<usize>,
+    no_edits: NoEdits,
     t0: web_time::Instant,
 }
 
@@ -379,6 +420,7 @@ impl Exporter {
             _ => None,
         };
         let measured = !settings.effects.loudness.enabled || audio.is_none();
+        let audio_samples = audio.as_ref().map_or(0, AudioOut::remaining);
         Ok(Self {
             pipe,
             f0,
@@ -393,6 +435,7 @@ impl Exporter {
             venc,
             aenc,
             audio,
+            audio_samples,
             measured,
             first_pass: two_pass,
             warnings,
@@ -405,6 +448,7 @@ impl Exporter {
             project: project.clone(),
             vt: 0,
             at: None,
+            no_edits: NoEdits::default(),
             t0: web_time::Instant::now(),
             settings,
         })
@@ -493,8 +537,7 @@ impl Exporter {
         match self.aenc.as_mut() {
             Some(a) => {
                 for au in a.encode(&buf)? {
-                    mux.write_sample(at, WriteSample { data: &au, duration: a.frame_size(), composition_offset: 0, is_sync: true })
-                        .map_err(|e| ExportError::Io(e.to_string()))?;
+                    self.no_edits.write(mux, at, &au, a.frame_size())?;
                 }
             }
             None => {
@@ -517,7 +560,8 @@ impl Exporter {
         }
         let mux = self.mux.as_mut().ok_or_else(|| ExportError::Encode("internal: the container writer was not created".into()))?;
         for p in packets {
-            mux.write_sample(self.vt, WriteSample { data: &p.data, duration: p.duration, composition_offset: p.composition_offset, is_sync: p.key })
+            let composition_offset = p.composition_offset - self.no_edits.video_start;
+            mux.write_sample(self.vt, WriteSample { data: &p.data, duration: p.duration, composition_offset, is_sync: p.key })
                 .map_err(|e| ExportError::Io(e.to_string()))?;
         }
         Ok(())
@@ -583,7 +627,12 @@ impl Exporter {
         opts.metadata = self.settings.metadata.udta();
         let mut mux = Mp4Writer::new(file, opts).map_err(|e| ExportError::Io(e.to_string()))?;
         let mut vcfg = TrackConfig::new(self.venc.sample_entry(), self.venc.timescale());
-        vcfg.media_start = self.venc.media_start();
+        let no_edits = self.settings.instagram_kind().is_some() && self.brand == Brand::Mp4;
+        if no_edits {
+            self.no_edits.video_start = self.venc.media_start().and_then(|s| i32::try_from(s).ok()).unwrap_or(0);
+        } else {
+            vcfg.media_start = self.venc.media_start();
+        }
         self.vt = mux.add_track(vcfg).map_err(|e| ExportError::Io(e.to_string()))?;
         if self.settings.timecode_track {
             let (start, drop) = self.start_timecode()?;
@@ -597,7 +646,12 @@ impl Exporter {
             (None, _) => None,
             (Some(a), Some(enc)) => {
                 let mut c = TrackConfig::new(enc.sample_entry(), a.sr);
-                c.media_start = Some(enc.priming() as i64);
+                if no_edits && enc.priming().is_multiple_of(enc.frame_size().max(1)) {
+                    self.no_edits.priming = enc.priming() / enc.frame_size().max(1);
+                    self.no_edits.audio_left = Some(self.audio_samples);
+                } else {
+                    c.media_start = Some(enc.priming() as i64);
+                }
                 Some(mux.add_track(c).map_err(|e| ExportError::Io(e.to_string()))?)
             }
             (Some(a), None) => {
@@ -696,7 +750,7 @@ impl Exporter {
         if let (Some(at), Some(a)) = (self.at, self.aenc.as_mut()) {
             let mux = self.mux.as_mut().ok_or_else(|| ExportError::Encode("internal: the container writer was not created".into()))?;
             for (au, duration) in a.flush_timed()? {
-                mux.write_sample(at, WriteSample { data: &au, duration, composition_offset: 0, is_sync: true }).map_err(|e| ExportError::Io(e.to_string()))?;
+                self.no_edits.write(mux, at, &au, duration)?;
             }
             if let Some(entry) = a.final_sample_entry() {
                 mux.set_sample_entry(at, entry).map_err(|e| ExportError::Io(e.to_string()))?;
@@ -710,7 +764,13 @@ impl Exporter {
                     let mux = self.mux.take().ok_or_else(|| ExportError::Encode("internal: the container writer was not created".into()))?;
                     // Upload services and progressive players need the MP4 metadata before media.
                     // The muxer relocates data in bounded chunks and adjusts every sample offset.
-                    let w = if self.brand == Brand::Mp4 { mux.finish_faststart() } else { mux.finish() }.map_err(|e| ExportError::Io(e.to_string()))?;
+                    let io = |e: filmcraft_isobmff::Error| ExportError::Io(e.to_string());
+                    let w = if self.brand == Brand::Mp4 {
+                        let moved = mux.finish_faststart_with_progress(|_, _| !progress.cancel.load(Ordering::Relaxed));
+                        moved.map_err(io)?.ok_or(ExportError::Cancelled)?
+                    } else {
+                        mux.finish().map_err(io)?
+                    };
                     (w.finish(&self.settings)?, Vec::new())
                 }
             },
@@ -738,21 +798,22 @@ impl Exporter {
             encoder: Some(self.venc.hardware().unwrap_or("software").to_string()),
             encoder_id: self.venc.id().to_string(),
             warnings: std::mem::take(&mut self.warnings),
+            instagram: None,
         }))
     }
 
     /// Encode (and mux) the batch starting at `self.next`, rendering the one after it meanwhile.
     fn step_batch(&mut self, sources: &dyn SourceProvider, progress: &Progress) -> Result<Step> {
         let prepare = self.venc.prepare_ahead();
-        let accepts_gpu = self.venc.accepts_gpu_rgba8();
-        let f0 = self.f0;
+        let to = Handover { prepare: prepare.as_ref(), f0: self.f0, accepts_gpu: self.venc.accepts_gpu_rgba8(), cancel: &progress.cancel };
         let (f, frames) = match self.ahead.take() {
             Some(a) if a.first == self.next => (a.first, a.frames),
             _ => {
                 let (f, end) = (self.next, self.next.saturating_add(self.batch_len()).min(self.f1));
                 let pipe = &self.pipe;
-                match timed(Stage::Render, || render_batch(pipe, f, end, sources, prepare.as_ref(), f0, accepts_gpu)) {
+                match timed(Stage::Render, || render_batch(pipe, f, end, sources, to)) {
                     Some(frames) => (f, frames),
+                    None if progress.cancel.load(Ordering::Relaxed) => return Err(ExportError::Cancelled),
                     None => return Ok(Step::Pending),
                 }
             }
@@ -765,7 +826,7 @@ impl Exporter {
         let plan =
             (end < self.f1 && self.overlapping() && !progress.cancel.load(Ordering::Relaxed)).then(|| (end, end.saturating_add(self.batch_len()).min(self.f1)));
         let Some((a, b)) = plan else {
-            return match self.encode_batch(f, frames, sources)? {
+            return match self.encode_batch(f, frames, sources, &progress.cancel)? {
                 Encoded::Pending => Ok(Step::Pending),
                 Encoded::Done => {
                     progress.done.fetch_add((end - f) as u64, Ordering::Relaxed);
@@ -779,9 +840,9 @@ impl Exporter {
         let mut encode_done: Option<web_time::Instant> = None;
         let encoded = rayon::in_place_scope(|s| {
             s.spawn(|_| {
-                slot = Some(catch_unwind(AssertUnwindSafe(|| timed(Stage::Render, || render_batch(&pipe, a, b, sources, prepare.as_ref(), f0, accepts_gpu)))));
+                slot = Some(catch_unwind(AssertUnwindSafe(|| timed(Stage::Render, || render_batch(&pipe, a, b, sources, to)))));
             });
-            let r = self.encode_batch(f, frames, sources);
+            let r = self.encode_batch(f, frames, sources, &progress.cancel);
             encode_done = Some(web_time::Instant::now());
             r
         });
@@ -808,9 +869,12 @@ impl Exporter {
 
     /// Encode the rendered frames `f..` (the analysis pass of a two-pass export only encodes), mux
     /// them with their audio, and drop each frame as soon as it is encoded.
-    fn encode_batch(&mut self, f: i64, frames: Vec<Frame>, sources: &dyn SourceProvider) -> Result<Encoded> {
+    fn encode_batch(&mut self, f: i64, frames: Vec<Frame>, sources: &dyn SourceProvider, cancel: &AtomicBool) -> Result<Encoded> {
         if self.first_pass {
             for (k, frame) in frames.into_iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(ExportError::Cancelled);
+                }
                 timed(Stage::Encode, || self.encode(frame, f + k as i64, sources))?;
             }
             return Ok(Encoded::Done);
@@ -835,6 +899,9 @@ impl Exporter {
         }
         let mut mixed = mixed.into_iter();
         for (k, frame) in frames.into_iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(ExportError::Cancelled);
+            }
             let fi = f + k as i64;
             let packets = timed(Stage::Encode, || self.encode(frame, fi, sources))?;
             self.queued.extend(packets);

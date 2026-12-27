@@ -110,6 +110,44 @@ fn demo() -> Session {
 }
 
 #[test]
+fn a_long_story_needs_a_choice_and_splits_into_numbered_files() {
+    let mut s = demo();
+    let dir = Scratch::new("story");
+    let ask = |s: &mut Session, preset: &str, end: f64, choice: Option<&str>| {
+        let mut p = json!({"preset": preset, "path": dir.path("post.mp4"), "range": "custom", "startSeconds": 0, "endSeconds": end});
+        if let Some(c) = choice {
+            p["overLength"] = json!(c);
+        }
+        s.execute("export.queue.add", p).map(|r| r["added"].as_array().unwrap().len()).map_err(|e| e.to_string())
+    };
+    assert!(ask(&mut s, "Instagram Story", 95.0, None).unwrap_err().contains("split it into parts"));
+    assert!(ask(&mut s, "Instagram Reel", 901.0, Some("split")).unwrap_err().contains("15 minutes"));
+    assert!(ask(&mut s, "Instagram Reel", 2.0, None).unwrap_err().contains("at least 3 seconds"));
+    assert_eq!(ask(&mut s, "Instagram Story", 95.0, Some("split")), Ok(2));
+    assert_eq!(ask(&mut s, "Instagram Story", 95.0, Some("trim")), Ok(1));
+    let items = s.execute("export.queue.list", json!({})).unwrap()["items"].clone();
+    let name = |i: usize| Path::new(items[i]["path"].as_str().unwrap()).file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!([name(0), name(1), name(2)], ["post_1.mp4", "post_2.mp4", "post.mp4"]);
+    let seconds = |i: usize| items[i]["range"]["duration"].as_f64().unwrap() / filmcraft_time::TICKS_PER_SECOND as f64;
+    assert_eq!([seconds(0), seconds(1), seconds(2)].map(f64::round), [60.0, 35.0, 60.0]);
+
+    let r = s.execute("export.resolve", json!({"preset": "Instagram Story", "range": "custom", "startSeconds": 0, "endSeconds": 60})).unwrap();
+    assert_eq!((r["output"]["targetKbps"].as_u64(), r["output"]["maxKbps"].as_u64()), (Some(12_805), Some(16_005)), "{r}");
+}
+
+#[test]
+fn a_full_disk_is_reported_before_the_export_starts() {
+    filmcraft_export::register_space_probe(|folder| folder.to_string_lossy().contains("no-room").then_some(200_000));
+    let mut s = demo();
+    let dir = Scratch::new("no-room");
+    let path = dir.path("reel.mp4");
+    let p = json!({"preset": "Instagram Reel", "path": path, "range": "custom", "startSeconds": 0, "endSeconds": 5});
+    let e = s.execute("file.exportMedia", p).unwrap_err().to_string();
+    assert!(e.contains("not enough disk space") && e.contains("200 KB free"), "{e}");
+    assert!(s.jobs.is_empty() && !Path::new(&path).exists());
+}
+
+#[test]
 fn each_job_reports_the_kind_that_started_it() {
     use filmcraft_media::{Generator, generators::GeneratorSource};
     use filmcraft_project::{Label, SequenceSettings, TrackKind};

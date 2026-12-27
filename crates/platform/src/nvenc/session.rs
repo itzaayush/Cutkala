@@ -174,6 +174,7 @@ pub struct Params {
     pub cqp: bool,
     pub qp: u32,
     pub multipass: bool,
+    pub buffer_ms: u32,
     pub spatial_aq: bool,
     pub lookahead: Option<u32>,
     pub gop: u32,
@@ -411,8 +412,7 @@ impl Session {
                 rc.rateControlMode = if p.cbr { NV_ENC_PARAMS_RC_CBR } else { NV_ENC_PARAMS_RC_VBR };
                 rc.averageBitRate = p.bitrate.saturating_mul(1000);
                 rc.maxBitRate = if p.cbr { rc.averageBitRate } else { p.max_bitrate.max(p.bitrate).saturating_mul(1000) };
-                // a one-second buffer, the usual for streaming-style rate control
-                rc.vbvBufferSize = rc.maxBitRate;
+                rc.vbvBufferSize = (u64::from(rc.maxBitRate) * u64::from(p.buffer_ms) / 1000).min(u64::from(u32::MAX)) as u32;
                 rc.vbvInitialDelay = rc.vbvBufferSize;
             }
             if !p.cqp {

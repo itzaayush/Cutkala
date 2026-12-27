@@ -28,6 +28,7 @@ mod folder_edit;
 mod folder_recovery;
 pub mod graphic_templates;
 pub mod graphics;
+mod instagram;
 pub mod interchange;
 pub mod keyboard;
 mod keyframe_move;

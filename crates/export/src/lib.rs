@@ -17,6 +17,7 @@ use std::io::Write;
 
 mod aac_out;
 mod audio_out;
+pub mod instagram;
 mod job;
 mod mix_store;
 mod mkv_out;
@@ -30,6 +31,7 @@ mod raster;
 pub mod settings;
 pub mod still;
 pub use audio_out::LoudnessReport;
+pub use instagram::InstagramKind;
 pub use job::{Exporter, Step, stepped, timecode_track_supported};
 pub use mxf_out::opatom_audio_paths;
 pub use pcm::{PcmContainer, encode, header, image_sequence_path, write_aiff, write_wav};
@@ -69,9 +71,9 @@ pub use output::{OutputSink, path_is_file};
 pub(crate) use registry::reset_frame_renderers_for_tests;
 pub use registry::{
     AudioEncoder, AudioEncoderFactory, EncodedPacket, EncoderFactory, EncoderFrame, FrameRenderer, FrameRendererFactory, GpuRgba8Frame, GpuRgba8Render,
-    PrepareAhead, VideoEncoder, available, cqp_available, encoder_registered, frame_renderer_registered, hdr_available, idle_renderer_count,
+    PrepareAhead, VideoEncoder, available, cqp_available, encoder_registered, frame_renderer_registered, free_space, hdr_available, idle_renderer_count,
     register_audio_encoder, register_background_thread_start, register_cqp_probe, register_encoder, register_format_probe, register_frame_renderer,
-    register_hdr_probe, release_idle_renderers,
+    register_hdr_probe, register_space_probe, release_idle_renderers,
 };
 use registry::{audio_factories, video_factories};
 pub(crate) use registry::{keep_idle_renderers, take_frame_renderer};
@@ -187,6 +189,9 @@ pub struct Report {
     /// software encoder ran instead (and why, when the hardware encoder said).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// An Instagram export read back and checked against its limits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instagram: Option<instagram::Check>,
 }
 
 #[cfg(test)]

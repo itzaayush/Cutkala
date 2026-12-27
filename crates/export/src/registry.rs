@@ -334,6 +334,25 @@ pub(crate) fn background_thread_start() {
     }
 }
 
+type SpaceProbe = fn(&std::path::Path) -> Option<u64>;
+
+fn space_probe() -> &'static RwLock<Option<SpaceProbe>> {
+    static P: OnceLock<RwLock<Option<SpaceProbe>>> = OnceLock::new();
+    P.get_or_init(|| RwLock::new(None))
+}
+
+/// Say how to find the free space (bytes) of the disk that holds a folder: the platform layer asks the
+/// system. A second registration replaces the first.
+pub fn register_space_probe(probe: SpaceProbe) {
+    *space_probe().write().unwrap_or_else(PoisonError::into_inner) = Some(probe);
+}
+
+/// Free bytes on the disk that holds `folder`, when a registered probe can tell.
+pub fn free_space(folder: &std::path::Path) -> Option<u64> {
+    let probe = *space_probe().read().unwrap_or_else(PoisonError::into_inner);
+    probe.and_then(|p| p(folder))
+}
+
 fn hdr_probes() -> &'static RwLock<Vec<FormatProbe>> {
     static P: OnceLock<RwLock<Vec<FormatProbe>>> = OnceLock::new();
     P.get_or_init(|| RwLock::new(Vec::new()))

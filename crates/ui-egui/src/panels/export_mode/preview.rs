@@ -1,3 +1,4 @@
+use super::instagram;
 use super::{CUSTOM, ExportUi, FilmcraftApp, FrameKey, Scaling, Target, Tick, Value, are_settings_locked, export_params, format_bytes, json, output_path};
 use egui::{Rect, vec2};
 use filmcraft_project::marked_end;
@@ -171,6 +172,8 @@ pub(super) fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq_id: 
     } else {
         tl!("Export")
     };
+    let (start, end) = range_ticks(&app.ui.export, &q);
+    let need = instagram::Need::of(&app.ui.export.settings, &q, filmcraft_time::TimeRange::from_bounds(start, end));
     let send = std::cell::Cell::new(false);
     let go = std::cell::Cell::new(false);
     let burn = std::cell::Cell::new(false);
@@ -191,6 +194,12 @@ pub(super) fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq_id: 
                     burn.set(clicked(&Button::new(tl!("Burn Captions Into Video")).enabled(!locked).automation_key("export.captions.burn").show(ui)));
                 }
             }
+            let mut ready = true;
+            if let Some(need) = &need {
+                let choice = &mut app.borrow_mut().ui.export.over_length;
+                need.show(ui, choice, !locked);
+                ready = need.is_met(choice);
+            }
             // Production's page buttons: 30 px round-ended, Send to Queue outlined and Export the solid accent, 122 and 104
             // px wide.
             let place = |overrides: &mut craft::ui::runtime::env::Overrides| {
@@ -202,7 +211,7 @@ pub(super) fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq_id: 
                     let queue = Button::new(tl!("Send to Queue"))
                         .variant(craft::ui::buttons::PILL_OUTLINE)
                         .least_width(LeastWidth::Points(122))
-                        .enabled(!locked)
+                        .enabled(!locked && ready)
                         .automation_key("export.sendToQueue");
                     let queue = if burn.get() { queue.request_focus(FocusRequest::Take) } else { queue };
                     send.set(clicked(&queue.show(ui)));
@@ -210,7 +219,7 @@ pub(super) fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq_id: 
                         &Button::new(label)
                             .variant(if active { Variant::DANGER } else { craft::ui::buttons::PILL_ACCEPT })
                             .least_width(LeastWidth::Points(104))
-                            .enabled(!queue_active)
+                            .enabled(!queue_active && (active || ready))
                             .automation_key("export.button")
                             .show(ui),
                     ));
@@ -235,7 +244,10 @@ pub(super) fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq_id: 
             }
         } else {
             match app.session.execute("file.exportMedia", export_params(app)) {
-                Ok(v) => app.ui.status = tlf!("Exporting {path}", path = v["path"].as_str().unwrap_or("")),
+                Ok(v) => {
+                    app.ui.status = tlf!("Exporting {path}", path = v["path"].as_str().unwrap_or(""));
+                    app.ui.export.started = v["job"].as_u64();
+                }
                 Err(e) => app.ui.status = e.to_string(),
             }
         }
@@ -323,8 +335,11 @@ fn preview_details(
     let source_size = vec2(q.settings.width as f32, q.settings.height as f32);
     let width = u16::try_from(resolved.width).unwrap_or(u16::MAX).max(1);
     let height = u16::try_from(resolved.height).unwrap_or(u16::MAX).max(1);
-    let picture = Picture::painter(tl!("Preview"), ThumbAspect::new(width, height), move |paint, pic| {
-        paint.data_shapes([egui::Shape::rect_filled(pic, SQUARE, VIDEO_BLACK)]);
+    // An upright picture stands in a 4:3 box: across the whole column it would push Export out of sight.
+    let aspect = if height > width { ThumbAspect::new(4, 3) } else { ThumbAspect::new(width, height) };
+    let picture = Picture::painter(tl!("Preview"), aspect, move |paint, room| {
+        paint.data_shapes([egui::Shape::rect_filled(room, SQUARE, VIDEO_BLACK)]);
+        let pic = if height > width { crate::panels::monitor::fit(room, f32::from(width), f32::from(height)) } else { room };
         if let Some(tex) = texture {
             let inner = match scaling {
                 Scaling::StretchToFill => pic,
@@ -343,6 +358,8 @@ fn preview_details(
     let picture = if video { picture } else { picture.placeholder(tl!("Audio only")) };
     picture.show(ui);
     preview_transport(app, ui);
+
+    instagram::results(app, ui);
 
     let ex = &mut app.ui.export;
     let entries: Vec<_> = RANGES
@@ -410,7 +427,9 @@ fn preview_details(
             }
         });
     }
-    let sum = ex.settings.summary(q.settings.width, q.settings.height, rate, q.settings.sample_rate, end - start);
+    let mut fitted = ex.settings.clone();
+    filmcraft_engine::export::instagram::fit_bitrate(&mut fitted, q.settings.width, q.settings.height, rate, (end - start).seconds());
+    let sum = fitted.summary(q.settings.width, q.settings.height, rate, q.settings.sample_rate, end - start);
     let source =
         tlf!("Sequence, {w}x{h}, {fps} fps, {rate} Hz", w = q.settings.width, h = q.settings.height, fps = rate.label(), rate = q.settings.sample_rate);
     let range = format!("{} ({:.2} s)", crate::i18n::t(RANGES.iter().find(|(k, _)| *k == ex.range).map(|x| x.1).unwrap_or("")), (end - start).seconds());

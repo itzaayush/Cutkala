@@ -645,6 +645,11 @@ impl ExportSettings {
         }
     }
 
+    /// What Instagram post this export is for, while its format can be one.
+    pub fn instagram_kind(&self) -> Option<crate::InstagramKind> {
+        self.instagram.filter(|_| self.format.is_h26x())
+    }
+
     /// Whether the output is a numbered image sequence.
     pub fn is_image_sequence(&self) -> bool {
         self.format.is_image_sequence()

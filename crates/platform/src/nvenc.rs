@@ -91,6 +91,8 @@ pub struct Config {
     pub cqp: bool,
     pub qp: u32,
     pub multipass: bool,
+    /// How long a stretch the maximum bitrate is held over: the rate-control buffer.
+    pub buffer_ms: u32,
     pub spatial_aq: bool,
     pub lookahead: Option<u32>,
     /// Frames between IDR pictures.
@@ -116,6 +118,7 @@ impl Default for Config {
             cqp: false,
             qp: 23,
             multipass: false,
+            buffer_ms: 1000,
             spatial_aq: false,
             lookahead: None,
             keyint: 30,
@@ -253,6 +256,7 @@ pub fn hevc_available() -> bool {
             cqp: false,
             qp: 23,
             multipass: false,
+            buffer_ms: 1000,
             spatial_aq: false,
             lookahead: None,
         };
@@ -311,6 +315,7 @@ pub fn hevc_hdr_available() -> bool {
             cqp: false,
             qp: 23,
             multipass: false,
+            buffer_ms: 1000,
             spatial_aq: false,
             lookahead: None,
         };
@@ -354,6 +359,7 @@ pub fn av1_available() -> bool {
             cqp: false,
             qp: 23,
             multipass: false,
+            buffer_ms: 1000,
             spatial_aq: false,
             lookahead: None,
         };
@@ -410,6 +416,7 @@ pub fn av1_hdr_available() -> bool {
             cqp: false,
             qp: 23,
             multipass: false,
+            buffer_ms: 1000,
             spatial_aq: false,
             lookahead: None,
         };
@@ -514,6 +521,7 @@ impl Nvenc {
             cqp: cfg.cqp,
             qp: cfg.qp,
             multipass: cfg.multipass,
+            buffer_ms: cfg.buffer_ms,
             spatial_aq: cfg.spatial_aq,
             lookahead,
             gop: cfg.keyint.max(1),
