@@ -82,10 +82,15 @@ fn a_library_lut_applies_in_one_step_and_leaves_with_the_next() {
     let look = |s: &Session, param: &str| {
         let q = s.active_sequence().unwrap();
         let grade = q.find_item(clip).unwrap().1.effects.iter().find(|e| e.effect == "lumetri").cloned();
-        grade.map(|e| filmcraft_render::luts::label(Some(&s.project), match &e.param(param).unwrap().value {
-            ParamValue::Text(t) => t,
-            v => panic!("{v:?}"),
-        }))
+        grade.map(|e| {
+            filmcraft_render::luts::label(
+                Some(&s.project),
+                match &e.param(param).unwrap().value {
+                    ParamValue::Text(t) => t,
+                    v => panic!("{v:?}"),
+                },
+            )
+        })
     };
     let undo = s.history.undo.len();
     s.execute("lutLibrary.apply", json!({"id": "A.cube"})).unwrap();
@@ -119,7 +124,8 @@ fn a_preview_shows_the_clip_as_the_program_does() {
     // an input LUT is part of the base; what comes after the look is not
     s.execute("lumetri.setInputLut", json!({"lut": "builtin:look-monochrome"})).unwrap();
     s.execute("lumetri.setSection", json!({"section": "vignette", "on": false})).unwrap();
-    let base = LookBase::of(&s.project, s.state.active_sequence.unwrap(), clip, s.playhead(), 160, &s.media.provider(s.project.clone(), s.services.clone())).unwrap();
+    let base =
+        LookBase::of(&s.project, s.state.active_sequence.unwrap(), clip, s.playhead(), 160, &s.media.provider(s.project.clone(), s.services.clone())).unwrap();
     let (w, h, px) = base.with_look(Some(lut.into()));
     assert!((120..=240).contains(&w.max(h)), "{w}x{h}");
     s.execute("lumetri.setLook", json!({"path": path.to_string_lossy()})).unwrap();

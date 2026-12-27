@@ -39,6 +39,7 @@ mod interface_zoom_ui;
 mod keyboard_ui;
 mod keyframes_ui;
 mod links_ui;
+mod luts_ui;
 mod marked_playback_position;
 mod marker_color_keys_ui;
 mod marker_edit_ui;

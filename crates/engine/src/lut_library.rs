@@ -53,7 +53,8 @@ pub struct Imported {
 }
 
 pub(crate) fn commands() -> Vec<CommandSpec> {
-    let spec = |id, label, params, enabled, run, journal| CommandSpec { id, label, menu: &[], shortcut: None, params, enabled, run, journal, named: NamedKeys::NONE };
+    let spec =
+        |id, label, params, enabled, run, journal| CommandSpec { id, label, menu: &[], shortcut: None, params, enabled, run, journal, named: NamedKeys::NONE };
     vec![
         spec("lutLibrary.list", "List LUT Library", "{}", always, list_command, false),
         spec("lutLibrary.import", "Import LUTs…", r#"{"paths":[str]}"#, always, import_command, false),
@@ -228,8 +229,10 @@ fn library(s: &Session, cmd: &str) -> Result<PathBuf> {
 
 fn list_command(s: &mut Session, _: &Value) -> Result<Value> {
     let Some(folder) = folder(s) else { return Ok(json!({"folder": null, "luts": []})) };
-    let luts: Vec<Value> =
-        list(&folder).iter().map(|e| json!({"id": e.id, "name": e.name, "path": e.path.to_string_lossy(), "bytes": e.bytes, "favourite": e.favourite})).collect();
+    let luts: Vec<Value> = list(&folder)
+        .iter()
+        .map(|e| json!({"id": e.id, "name": e.name, "path": e.path.to_string_lossy(), "bytes": e.bytes, "favourite": e.favourite}))
+        .collect();
     Ok(json!({"folder": folder.to_string_lossy(), "luts": luts}))
 }
 
