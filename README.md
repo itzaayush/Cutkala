@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/macOS%2011%2B-Apple%20Silicon-111?logo=apple" alt="macOS 11 or later on Apple Silicon">
   <img src="https://img.shields.io/badge/Rust-2024-b7410e?logo=rust" alt="Rust 2024">
   <img src="https://img.shields.io/badge/licence-MIT%20or%20Apache--2.0-2ea44f" alt="Licence: MIT or Apache-2.0">
-  <img src="https://img.shields.io/badge/status-Phase%201%20in%20progress-f59e0b" alt="Status: Phase 1 in progress">
+  <img src="https://img.shields.io/badge/status-Phase%202%20in%20progress-f59e0b" alt="Status: Phase 2 in progress">
 </p>
 
 <p align="center">
@@ -47,10 +47,10 @@
 | Area | Today | Coming |
 |---|---|---|
 | Timeline | Up to 999 video and 999 audio tracks, split, trim, ripple, roll, slip, slide, markers, undo | A simpler Reels workspace |
-| Colour | `.cube` and `.3dl` LUTs, exposure, contrast, curves, wheels, scopes | Lightroom looks, natural skin in HDR clips |
-| Formats | H.264, H.265, ProRes, 10-bit, Dolby Vision 8.4 | DJI `.LRF` light copies, then DJI 360 `.OSV` |
+| Colour | `.cube` and `.3dl` LUTs, Lightroom profiles and presets (`.xmp`), a LUT remembered for each camera, natural skin in HDR clips, curves, wheels, scopes | LUT previews on your own footage |
+| Formats | H.264, H.265, ProRes, 10-bit, Dolby Vision 8.4, DJI `.LRF` light copies | DJI 360 `.OSV` |
 | Titles and motion | Text, keyframes, transitions, blend modes | Safe zones for Instagram |
-| Export | H.264, H.265 and ProRes, with hardware encoding | One-click Reel and Story presets with a file check |
+| Export | H.264, H.265 and ProRes, on the graphics chip and hardware encoder by default | One-click Reel and Story presets with a file check |
 
 ## Performance
 
@@ -58,9 +58,14 @@ Measured on a Windows laptop limited to M2-like processor speed, with 4K footage
 
 | Test | FilmCraft 0.21.1 | Cutkala |
 |---|---|---|
-| 4K60 with a LUT | 3% on time | In progress |
-| 4K60 HDR phone clip with a LUT | 3% on time | In progress |
-| 5-second Reel export with a LUT | 67 s | In progress |
+| 4K60 with a LUT | 3% on time | 100% |
+| 4K60 HDR phone clip with a LUT | 3% on time | 91 to 99% |
+| Three 4K layers with LUTs | 3% on time | 99 to 100% |
+| 4K120 with a LUT | Not measured | 100% |
+| 5-second Reel export with a LUT | 67 s | 3.3 s |
+| 5-second Reel export, three layers with LUTs | Not measured | 6.3 s |
+
+The test clips were made for this purpose, not recorded by the cameras below. H.265 at 4K120 played at 99% in most runs, but one run dropped to 19% and the cause is not known yet. Speed on a real M2 has not been measured.
 
 The method, its limits and the targets for an M2 are in the [product plan](docs/cutkala/PRD.md#84-phase-0-results-and-filmcraft-analysis). To repeat the tests, see [Development](#development).
 
@@ -69,7 +74,7 @@ The method, its limits and the targets for an M2 are in the [product plan](docs/
 | Camera | Modes |
 |---|---|
 | vivo X200 Pro | 4K60 in Dolby Vision or H.265 |
-| DJI Osmo Action 6 | 4K60 and 4K120, normal colour or D-Log M |
+| DJI Osmo Action 6 | 4K60 and 4K120, normal colour or D-Log M (detected from the file) |
 | DJI Osmo 360 | Flat video today, 360 reframing after version 1 |
 
 Other cameras that record H.264, H.265 or ProRes work too.
@@ -97,9 +102,9 @@ On a Mac, `bash packaging/macos/cutkala-app.sh` builds `dist/Cutkala.dmg`.
 | Phase | Goal | Status |
 |---|---|---|
 | 0 | Measure and choose the base | Done |
-| 1 | Smooth 4K with LUTs | In progress |
-| 2 | Simple Reels workspace | Planned |
-| 3 | Instagram export | Planned |
+| 1 | Smooth 4K with LUTs | Built, to be tested on the MacBook |
+| 2 | Simple Reels workspace | In progress |
+| 3 | Instagram export | In progress |
 | 4 | Text, motion and audio | Planned |
 | 5 | Advanced colour and reliability | Planned |
 | 6 | Full test, then version 1 | Planned |
