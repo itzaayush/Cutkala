@@ -914,7 +914,7 @@ impl GpuCompositor {
                 mx[1][0], mx[1][1], mx[1][2], sp,
                 mx[2][0], mx[2][1], mx[2][2], dp,
                 dl[0], dl[1], dl[2], on(p.desaturate.is_some()),
-                he, 0.0, 0.0, 0.0,
+                he, on(p.soften), 0.0, 0.0,
             ];
             q
         });
@@ -1015,7 +1015,7 @@ impl GpuCompositor {
         #[rustfmt::skip]
         let d = [
             1.0, curve, tone, on(p.matrix.is_some()),
-            on(p.compress.is_some()), sp, dp, filmcraft_color::REFERENCE_WHITE_NITS as f32,
+            on(p.compress.is_some()) + on(p.soften), sp, dp, filmcraft_color::REFERENCE_WHITE_NITS as f32,
             mx[0][0], mx[0][1], mx[0][2], dl[0],
             mx[1][0], mx[1][1], mx[1][2], dl[1],
             mx[2][0], mx[2][1], mx[2][2], dl[2],

@@ -22,7 +22,7 @@ struct U {
     q3: vec4<f32>,   // gamut matrix row 1, tone-mapping source peak cd/m²
     q4: vec4<f32>,   // gamut matrix row 2, tone-mapping target peak cd/m²
     q5: vec4<f32>,   // desaturation luma weights, desaturation on
-    q6: vec4<f32>,   // HLG OOTF exponent (system gamma − 1), unused
+    q6: vec4<f32>,   // HLG OOTF exponent (system gamma − 1), fade highlights towards white, unused
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -144,8 +144,18 @@ fn bt2446a(rgb: vec3<f32>, white: f32) -> vec3<f32> {
     return pow(max(vec3(r, g, b), vec3(0.0)), vec3(2.4));
 }
 
+// `soften_highlight_chroma`: a bright colour fades towards white instead of clipping one channel.
+fn soften_highlights(c: vec3<f32>, luma: vec3<f32>) -> vec3<f32> {
+    let y = dot(luma, c);
+    if y >= 1.0 { return vec3(1.0); }
+    let reach = (max(max(c.r, c.g), c.b) - y) / (1.0 - y);
+    if y <= 0.0 || reach <= 0.93 { return c; }
+    let faded = 0.93 + 0.07 * (1.0 - exp(-(reach - 0.93) / 0.07));
+    return y + (c - y) * (faded / reach);
+}
+
 // Signal → working linear: `InputTransform::convert` (curve, HLG OOTF, HLG tone mapping, gamut matrix, PQ tone
-// mapping, desaturation into the working gamut). The CPU's decode tables clamp the signal to 0..1.
+// mapping, desaturation into the working gamut, fading HLG highlights). The CPU's decode tables clamp the signal to 0..1.
 fn managed(rgb: vec3<f32>) -> vec3<f32> {
     let v = clamp(rgb, vec3(0.0), vec3(1.0));
     let curve = u32(u.q0.y);
@@ -189,6 +199,7 @@ fn managed(rgb: vec3<f32>) -> vec3<f32> {
                 c = max(y + (c - y) * (y / (y - mn)), vec3(0.0));
             }
         }
+        if u.q6.y > 0.5 { c = soften_highlights(c, u.q5.xyz); }
     }
     return c;
 }
@@ -441,7 +452,7 @@ fn fs_blend(in: VOut) -> @location(0) vec4<f32> {
 // space) and the sRGB encode below is the whole transform.
 struct O {
     a: vec4<f32>,   // on, target curve (0 sdr), tone mapping (0 off, 1 BT.2390, 2 BT.2446 A, 3 HLG display), matrix on
-    b: vec4<f32>,   // desaturation on, tone source peak cd/m² (HLG: scale), target peak cd/m² (HLG: exponent), reference white cd/m²
+    b: vec4<f32>,   // desaturation (1 on, 2 then fade highlights), tone source peak cd/m² (HLG: scale), target peak cd/m² (HLG: exponent), reference white cd/m²
     m0: vec4<f32>,  // matrix row 0, desaturation luma weight 0
     m1: vec4<f32>,  // matrix row 1, desaturation luma weight 1
     m2: vec4<f32>,  // matrix row 2, desaturation luma weight 2
@@ -494,6 +505,7 @@ fn display(rgb: vec3<f32>) -> vec3<f32> {
                 c = max(y + (c - y) * (y / (y - mn)), vec3(0.0));
             }
         }
+        if disp.b.x > 1.5 { c = soften_highlights(c, vec3(disp.m0.w, disp.m1.w, disp.m2.w)); }
     }
     return c;
 }

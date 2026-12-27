@@ -18,6 +18,9 @@
 //! just enough to fit ([`desaturate_into_gamut`]), so in-gamut colours (e.g. BT.709 content in a
 //! BT.2020 working space) come back exactly.
 //!
+//! **HLG highlights** that land above SDR white fade towards white ([`soften_highlight_chroma`]) in
+//! both transforms. Clipping only their largest channel would turn bright skin orange.
+//!
 //! **Tone mapping** for HLG → SDR defaults to the BT.2100 OOTF at the SDR display's system
 //! gamma (`HlgSdr::Ootf`, matching phones and Apple's own conversion); `HlgSdr::Bt2446`
 //! instead runs ITU-R BT.2446-1 Method A (1000 → 100 cd/m², with its perceptual chroma
@@ -303,6 +306,8 @@ pub struct InputTransform {
     /// Display-referred wide-gamut media (BT.2020 / P3 / HDR): desaturate into the working gamut
     /// with these luma weights instead of the camera-gamut compression.
     desaturate: Option<[f32; 3]>,
+    /// HLG into SDR: fade highlights towards white ([`soften_highlight_chroma`]), with the same weights.
+    soften: bool,
 }
 
 impl InputTransform {
@@ -334,7 +339,8 @@ impl InputTransform {
         let compress = wider && src.is_log();
         let l = wg.luma();
         let desaturate = (wider && !src.is_log()).then(|| [l[0] as f32, l[1] as f32, l[2] as f32]);
-        InputTransform { source: src, table: DecodeTable::for_curve(curve, range), matrix: to_f32(&m), identity_matrix, hlg, tone, compress, desaturate }
+        let soften = sdr && curve == Curve::Hlg && desaturate.is_some();
+        InputTransform { source: src, table: DecodeTable::for_curve(curve, range), matrix: to_f32(&m), identity_matrix, hlg, tone, compress, desaturate, soften }
     }
 
     /// Whether anything happens after the per-channel table.
@@ -363,6 +369,9 @@ impl InputTransform {
         }
         if let Some(l) = self.desaturate {
             c = desaturate_into_gamut(c, l);
+            if self.soften {
+                c = soften_highlight_chroma(c, l);
+            }
         }
         c
     }
@@ -392,6 +401,7 @@ impl InputTransform {
             matrix: (!self.identity_matrix).then_some(self.matrix),
             tone: self.tone.as_ref().and_then(SdrToneMap::gpu_params),
             desaturate: self.desaturate,
+            soften: self.soften,
         })
     }
 }
@@ -437,6 +447,8 @@ pub struct GpuInputParams {
     pub tone: Option<GpuToneMap>,
     /// Luma weights to desaturate into the working gamut with ([`desaturate_into_gamut`]).
     pub desaturate: Option<[f32; 3]>,
+    /// Then fade highlights towards white with those weights ([`soften_highlight_chroma`]).
+    pub soften: bool,
 }
 
 /// Whether gamut `a` lies inside gamut `b` (so no compression is needed going a → b).
@@ -461,6 +473,28 @@ pub fn desaturate_into_gamut(c: [f32; 3], luma: [f32; 3]) -> [f32; 3] {
     c.map(|v| (y + (v - y) * t).max(0.0))
 }
 
+/// Where highlights start to fade: this share of the way from a colour's luminance to SDR white. Late
+/// enough to leave the colours that Apple's own HLG → SDR conversion keeps.
+const SOFTEN_FROM: f32 = 0.93;
+
+/// Bring a bright colour under SDR white by fading it towards white instead of clipping its largest
+/// channel, which turns bright skin orange. `luma` = the gamut's Y weights. Luminance is preserved,
+/// and colours clear of white are unchanged.
+#[inline]
+pub fn soften_highlight_chroma(c: [f32; 3], luma: [f32; 3]) -> [f32; 3] {
+    let y = luma[0] * c[0] + luma[1] * c[1] + luma[2] * c[2];
+    if y >= 1.0 {
+        return [1.0; 3];
+    }
+    let reach = (c[0].max(c[1]).max(c[2]) - y) / (1.0 - y);
+    if y <= 0.0 || reach <= SOFTEN_FROM {
+        return c;
+    }
+    let room = 1.0 - SOFTEN_FROM;
+    let faded = SOFTEN_FROM + room * (1.0 - (-(reach - SOFTEN_FROM) / room).exp());
+    c.map(|v| y + (v - y) * (faded / reach))
+}
+
 /// Working space → monitor (display-referred SDR BT.709) or → encoded export signal.
 #[derive(Clone, Debug)]
 pub struct OutputTransform {
@@ -470,6 +504,8 @@ pub struct OutputTransform {
     tone: Option<SdrToneMap>,
     /// Target luma weights when the working gamut is wider than the target's.
     compress: Option<[f32; 3]>,
+    /// HLG working space → SDR: fade highlights towards white, as [`InputTransform`] does.
+    soften: bool,
 }
 
 impl OutputTransform {
@@ -490,7 +526,8 @@ impl OutputTransform {
         });
         let l = tg.luma();
         let compress = (!gamut_within(wg, tg)).then(|| [l[0] as f32, l[1] as f32, l[2] as f32]);
-        OutputTransform { target, matrix: to_f32(&gamut_matrix(wg, tg)), identity_matrix: wg == tg, tone, compress }
+        let soften = pipe.working == crate::WorkingSpace::Rec2100Hlg && !target.is_hdr() && compress.is_some();
+        OutputTransform { target, matrix: to_f32(&gamut_matrix(wg, tg)), identity_matrix: wg == tg, tone, compress, soften }
     }
     pub fn is_identity(&self) -> bool {
         self.identity_matrix && self.tone.is_none()
@@ -506,6 +543,9 @@ impl OutputTransform {
         }
         if let Some(l) = self.compress {
             c = desaturate_into_gamut(c, l);
+            if self.soften {
+                c = soften_highlight_chroma(c, l);
+            }
         }
         c
     }
@@ -537,6 +577,7 @@ impl OutputTransform {
             matrix: (!self.identity_matrix).then_some(self.matrix),
             tone: self.tone.as_ref().and_then(SdrToneMap::gpu_params),
             compress: self.compress,
+            soften: self.soften,
         })
     }
 }
@@ -554,6 +595,8 @@ pub struct GpuOutputParams {
     pub tone: Option<GpuToneMap>,
     /// Target luma weights to desaturate into the target gamut with ([`desaturate_into_gamut`]).
     pub compress: Option<[f32; 3]>,
+    /// Then fade highlights towards white with those weights ([`soften_highlight_chroma`]).
+    pub soften: bool,
 }
 
 /// Convenience: a log colour space → display Rec. 709 (tone mapped), used for the built-in
@@ -671,6 +714,47 @@ mod tests {
         }
         // black and non-positive luma stay black (negative exponent would diverge)
         assert_eq!(t.convert([0.0; 3]), [0.0; 3]);
+    }
+
+    /// Hue in degrees and chroma of linear BT.709, in OKLab.
+    fn hue_and_chroma(rgb: [f32; 3]) -> (f64, f64) {
+        let c = rgb.map(|v| f64::from(v.clamp(0.0, 1.0)));
+        let mul = |m: [[f64; 3]; 3], v: [f64; 3]| m.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+        let cones = mul([[0.412_221_47, 0.536_332_54, 0.051_445_99], [0.211_903_50, 0.680_699_55, 0.107_396_96], [0.088_302_46, 0.281_718_84, 0.629_978_70]], c);
+        let lab = mul([[0.210_454_26, 0.793_617_79, -0.004_072_05], [1.977_998_50, -2.428_592_21, 0.450_593_71], [0.025_904_04, 0.782_771_77, -0.808_675_77]], cones.map(f64::cbrt));
+        (lab[2].atan2(lab[1]).to_degrees(), lab[1].hypot(lab[2]))
+    }
+
+    /// Skin in a phone's HLG clip, one to three stops over reference exposure: on an SDR timeline it
+    /// keeps its hue and fades smoothly. Clipping its red channel alone turned it 13° (20° with
+    /// BT.2446-1 A) orange.
+    #[test]
+    fn warm_skin_keeps_its_hue_as_it_gets_brighter() {
+        let to_2020 = gamut_matrix(Gamut::Bt709, Gamut::Bt2020);
+        for mode in crate::HlgSdr::ALL {
+            let most = if mode == crate::HlgSdr::Ootf { 5.0 } else { 5.5 };
+            let t = InputTransform::new(ColorSpace::Rec2100Hlg, Range::Full, &sdr(mode), None);
+            for (skin, code) in [("light", [194.0f32, 150.0, 130.0]), ("tan", [198.0, 134.0, 103.0]), ("dark", [115.0, 82.0, 68.0]), ("pink", [224.0, 172.0, 150.0])] {
+                let lit = code.map(|v| srgb_to_linear(v / 255.0));
+                // diffuse white is HLG 75 %, a scene light of about 0.265
+                let scene = crate::spaces::apply3(&to_f32(&to_2020), lit).map(|v| v * hlg_inverse_oetf(0.75));
+                let shown = |stops: f32| t.convert(scene.map(|v| hlg_oetf(v * stops.exp2())));
+                let (reference, mut chroma) = hue_and_chroma(shown(0.0));
+                // up to three stops over, or where the camera itself clips
+                for step in 1..=60 {
+                    let stops = step as f32 * 0.05;
+                    if scene.iter().any(|v| v * stops.exp2() > 1.0) {
+                        break;
+                    }
+                    let got = shown(stops);
+                    let (hue, now) = hue_and_chroma(got);
+                    assert!((hue - reference).abs() <= most, "{mode:?} {skin} +{stops:.2}: hue {hue:.1}° from {reference:.1}°");
+                    assert!((now - chroma).abs() < 0.012, "{mode:?} {skin} +{stops:.2}: chroma jumps from {chroma:.3} to {now:.3}");
+                    assert!(got.iter().all(|v| *v <= 1.0), "{mode:?} {skin} +{stops:.2}: {got:?} still clips");
+                    chroma = now;
+                }
+            }
+        }
     }
 
     #[test]
