@@ -46,10 +46,11 @@
 
 | Area | Today | Coming |
 |---|---|---|
-| Timeline | Up to 999 video and 999 audio tracks, split, trim, ripple, roll, slip, slide, markers, undo | A simpler Reels workspace |
+| Reels and Stories | New Reel and New Story on the start page, a Reels workspace with a full-height 9:16 picture, wide clips that fill the frame, Instagram's safe zone on the picture | |
+| Timeline | Up to 999 video and 999 audio tracks, split, trim, ripple, roll, slip, slide, markers, undo | |
 | Colour | `.cube` and `.3dl` LUTs, Lightroom profiles and presets (`.xmp`), a LUT remembered for each camera, natural skin in HDR clips, curves, wheels, scopes | LUT previews on your own footage |
 | Formats | H.264, H.265, ProRes, 10-bit, Dolby Vision 8.4, DJI `.LRF` light copies | DJI 360 `.OSV` |
-| Titles and motion | Text, keyframes, transitions, blend modes | Safe zones for Instagram |
+| Titles and motion | Text typed on the picture, move, scale and turn a clip by dragging it, keyframes, transitions, blend modes | A hint when text leaves the safe zone |
 | Export | H.264, H.265 and ProRes, on the graphics chip and hardware encoder by default | One-click Reel and Story presets with a file check |
 
 ## Performance
@@ -103,7 +104,7 @@ On a Mac, `bash packaging/macos/cutkala-app.sh` builds `dist/Cutkala.dmg`.
 |---|---|---|
 | 0 | Measure and choose the base | Done |
 | 1 | Smooth 4K with LUTs | Built, to be tested on the MacBook |
-| 2 | Simple Reels workspace | In progress |
+| 2 | Simple Reels workspace | Built; LUT previews in progress |
 | 3 | Instagram export | In progress |
 | 4 | Text, motion and audio | Planned |
 | 5 | Advanced colour and reliability | Planned |

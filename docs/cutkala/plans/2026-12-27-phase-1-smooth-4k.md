@@ -98,15 +98,15 @@
 
 **Interfaces:** engine command `media.cameraInfo` returns `{maker, model, colourMode}`, with `null` for what the file does not say.
 
-- [ ] Test with a generated MP4 that carries DJI tags. Expect failure, then implement.
-- [ ] For a DJI clip without a known colour mode, offer "D-Log M" or "Normal" once per camera and remember the answer. D-Log M applies the LUT picked for that camera. Reading the mode from the file waits for a real Action 6 clip.
+- [x] Test with a generated MP4 that carries DJI tags. Expect failure, then implement.
+- [x] For a DJI clip without a known colour mode, offer "D-Log M" or "Normal" once per camera and remember the answer. D-Log M applies the LUT picked for that camera. Reading the mode from the file waits for a real Action 6 clip.
 
 ### Task 11: Lightroom looks
 
 **Interfaces:** `filmcraft_color::xmp_look::parse(xmp: &str) -> Result<XmpLook, XmpError>`: a 3D LUT with its colour space, or slider values.
 
-- [ ] Tests: a profile written by the test's own encoder comes back within 1 of 65,535, a preset gives its sliders and the names it could not map, and a damaged file gives the reason. Expect failure.
-- [ ] Implement from Adobe's published DNG specification, and add `.xmp` to the LUT import dialog.
+- [x] Tests: a profile written by the test's own encoder comes back within 1 of 65,535, a preset gives its sliders and the names it could not map, and a damaged file gives the reason. Expect failure.
+- [x] Implement from Adobe's published DNG specification, and add `.xmp` to the LUT import dialog.
 
 ### Task 12: Fast exports by default
 
