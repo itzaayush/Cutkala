@@ -171,13 +171,13 @@ fn a_custom_workspace_already_named_lined_script_keeps_its_layout_under_a_distin
 fn built_in_keeps_saved_changes_and_restores(d: &mut Driver) {
     // Save Changes to this Workspace on a built-in; it can't be deleted, only restored
     d.ok("ui.set", json!({"workspace": "Assembly"}));
-    d.ok("ui.panel.close", json!({"panel": "History"}));
+    d.ok("ui.panel.close", json!({"panel": "Markers"}));
     d.menu("window.workspace.saveChanges", json!({}));
     d.ok("ui.set", json!({"workspace": "Cutting"}));
     d.ok("ui.set", json!({"workspace": "Assembly"}));
-    assert!(!d.shows(PanelKind::History), "the built-in keeps its saved changes");
+    assert!(!d.shows(PanelKind::Markers), "the built-in keeps its saved changes");
     assert_eq!(d.menu("window.workspace.delete", json!({"name": "Assembly"}))["restored"], "Assembly");
-    assert!(d.shows(PanelKind::History), "restoring the current built-in shows its original layout");
+    assert!(d.shows(PanelKind::Markers), "restoring the current built-in shows its original layout");
     assert!(d.menu_err("window.workspace.delete", json!({"name": "Assembly"})).contains("can't be deleted"));
     assert!(d.menu_err("window.workspace.rename", json!({"from": "Assembly", "to": "Mine"})).contains("keeps its name"));
 }

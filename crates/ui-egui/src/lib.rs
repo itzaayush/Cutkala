@@ -11,7 +11,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     icon_png: Some(include_bytes!("../../../assets/app-icon/cutkala-128.png")),
-    accent: Some([0x8b, 0x5c, 0xf6]),
+    accent: Some([0xff, 0x8a, 0x4c]),
     ..craft::update::suite::FILMCRAFT
 };
 

@@ -839,9 +839,9 @@ fn the_status_bar_and_the_queue_show_the_time_left() {
     // The queue's row says how far the item is, and its time left.
     let seconds = (eta.ceil() as u64).to_string();
     let left = format!("{seconds} s left");
+    let painted = crate::support::painted_texts(&d.harness);
     for wanted in ["Encoding 25", left.as_str()] {
-        let said = By::new().predicate(|a| [a.label(), a.value(), a.description()].into_iter().flatten().any(|text| text.contains(wanted)));
-        assert!(d.harness.query_all(said).count() > 0, "the queue item says {wanted:?}");
+        assert!(painted.iter().any(|text| text.galley.text().contains(wanted)), "the queue item says {wanted:?}");
     }
 }
 

@@ -371,6 +371,7 @@ fn clips(app: &mut FilmcraftApp, ui: &mut Ui) {
                     // the listing has the folders first
                     let (folders, files) = entries.split_at(entries.iter().take_while(|entry| entry.is_dir).count());
                     let room = ui.available_rect_before_wrap();
+                    let room = Rect::from_min_max(room.min + vec2(0.0, 8.0), room.max);
                     let columns = (((room.width() + FOLDER_GAP) / (FOLDER.x + FOLDER_GAP)) as usize).max(1);
                     let need = folders.len().div_ceil(columns) as f32 * (FOLDER.y + FOLDER_GAP);
                     let most = if files.is_empty() { room.height() } else { (room.height() * 0.36).max(2.0 * (FOLDER.y + FOLDER_GAP)) };
