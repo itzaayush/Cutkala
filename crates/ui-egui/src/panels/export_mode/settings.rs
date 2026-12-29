@@ -13,7 +13,6 @@ use craft::ui::form::{Field, FieldGroup};
 use craft::ui::layout_components::Row;
 use craft::ui::patterns::form_dialogs::PathRow;
 use craft::ui::patterns::presets::{PickerField, PresetFns, PresetKey, PresetListStyle, PresetPicker, PresetRow, PresetSource, PresetView};
-use craft::ui::notices::{Notice, NoticeLayout};
 use craft::ui::pickers::Select;
 use craft::ui::runtime::env::Env;
 use craft::ui::sections::Section;
@@ -474,7 +473,7 @@ fn colour_field(ui: &mut egui::Ui, ex: &mut super::ExportUi, hdr: Option<HdrSign
         _ => return,
     };
     unlabelled(tl!("Color")).show(ui, |ui, _| {
-        Notice::new(tone, crate::i18n::t(advice.text()).to_owned()).layout(NoticeLayout::Inline).automation_key("export.colour.advice").show(ui);
+        Text::new(crate::i18n::t(advice.text()).to_owned()).role(TypeRole::Caption).tone(tone).automation_key("export.colour.advice").show(ui);
     });
 }
 
