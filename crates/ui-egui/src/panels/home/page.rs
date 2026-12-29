@@ -315,7 +315,7 @@ fn welcome(app: &mut FilmcraftApp, ui: &mut Ui, area: Rect, brush: &Brush, low: 
     let from = area.min.to_vec2();
     let demo = !app.session.prefs.general.hide_demo_project;
     let demo_open = app.project_open() && app.session.demo_open();
-    let demo_wide = if demo { 300.0_f32.min(area.width() * 0.34) } else { 0.0 };
+    let demo_wide = if demo { ((WELCOME - 52.0) * 16.0 / 9.0).min(area.width() * 0.34) } else { 0.0 };
     let well = Rect::from_min_max(area.min, pos2(area.right() - if demo { demo_wide + GAP } else { 0.0 }, area.bottom()));
     let demo_rect = Rect::from_min_size(pos2(area.right() - demo_wide, area.top()), vec2(demo_wide, demo_wide * 9.0 / 16.0 + 52.0));
     let mut cards = vec![

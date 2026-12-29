@@ -71,6 +71,7 @@ impl Toast {
         match path.file_name() {
             Some(name) if !message[at..].contains(": ") => {
                 let title = message[..at].trim_end_matches([' ', ':']);
+                let title = title.strip_suffix(" to").unwrap_or(title);
                 Self::new(Mood::Plain, title).detail(name.to_string_lossy()).offer(Offer::Reveal(path.to_string_lossy().into_owned()))
             }
             _ => Self::new(Mood::Plain, message),
@@ -232,7 +233,7 @@ mod tests {
     #[test]
     fn a_status_that_ends_with_a_file_offers_its_folder() {
         let toast = Toast::of_status("Project saved to /films/Goa trip/Goa.cutkala");
-        assert_eq!((toast.title.as_str(), toast.detail.as_str()), ("Project saved to", "Goa.cutkala"));
+        assert_eq!((toast.title.as_str(), toast.detail.as_str()), ("Project saved", "Goa.cutkala"));
         assert_eq!(toast.offer, Some(Offer::Reveal("/films/Goa trip/Goa.cutkala".into())));
         for whole in ["Added to the export queue", "Could not open /films/a.mov: unsupported codec"] {
             let toast = Toast::of_status(whole);

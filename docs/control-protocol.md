@@ -307,6 +307,26 @@ answers with those it took out, `dropped: [{set, command, keys, panel, runs}]`. 
 Keyboard Shortcuts…, ⌥⌘K) uses ids
 `shortcuts.*` engine commands remain available. Set the shortcuts dialog through `ui.dialog.set` fields `search`, `command`, `pressed`, and `assign`.
 
+## The app's own pages
+
+The start page, the header, the Import page and the Export page are driven by element ids with `ui.click` and found with
+`ui.elements`; each new-video card runs the command its id names.
+
+- **Commands.** `file.newReel` and `file.newStory` start an upright 1080 x 1920 project, `file.newYoutube` a wide one of
+  3840 x 2160 at 30 frames a second. In the open window they also show the workspace and choose the export preset for it.
+- **Start page.** `home.file.newReel|newStory|newYoutube|newProject|open|recover|openDemoProject`, `home.chooseClips`,
+  `home.search` (from seven projects on), `home.recent.<n>`, `home.recent.close`, `home.recentRemove.<n>`,
+  `home.recentMenu.open|close|reveal|remove|clear`.
+- **Header.** `header.home`, `header.mode.import|edit|export`, `header.project` (the name; a click saves when edited),
+  `header.workspaceName`.
+- **Import page.** `import.file.import`, `import.place|drive|favorite|recent.<n>`, `import.kind.all|video|image|audio`,
+  `import.up`, `import.path`, `import.count`, `import.thumbnailSize`, `import.selected` (imports what is chosen).
+- **Export page.** `export.instagram.reel|reelMax|story`, `export.choice.youtube|custom`, `export.section.more` (or
+  `more` in `ui.set {"export": {"openSections": [...]}}`: every other setting is under it), `export.button`,
+  `export.sendToQueue`; `export.progress` while it runs, then `export.finished` or `export.failed`, and `export.reveal`.
+- **Short messages.** `toast.action` and `toast.close`, on every message at the bottom right. Outside the editor the
+  status messages are shown there; `ui.inspect` still has the last one as `status`.
+
 ## Agents in the open window
 
 While agents may use FilmCraft (Settings › AI Integrations › Let AI agents use this window,

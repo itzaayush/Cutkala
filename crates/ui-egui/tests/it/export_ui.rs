@@ -34,7 +34,9 @@ impl Driver {
         let mut s = demo_session();
         s.export_presets.set_dir(&dir.join("data"));
         let (tx, rx) = channel();
-        let app = FilmcraftApp::new(s, &egui::Context::default()).with_control(rx);
+        let mut app = FilmcraftApp::new(s, &egui::Context::default()).with_control(rx);
+        // most of these tests are about the settings folded away under More settings
+        app.ui.export.open_sections.push("more".into());
         let files = Arc::new(ScriptedFiles::held());
         let host_files = files.clone();
         let harness = with_snapshots(builder()).build_eframe(move |cc| {
@@ -180,6 +182,28 @@ fn caption_notices_follow_the_text_that_export_keeps() {
     d.exec("captions.setTrack", json!({"track": second, "enabled": false}));
     d.frames(3);
     assert!(!d.has(warning), "the only visible text is in the sidecar");
+}
+
+/// The page starts with its choices and the one Export button; everything else opens under More settings.
+#[test]
+fn the_export_choices_set_the_format_and_custom_opens_the_rest() {
+    let mut d = Driver::new("choices");
+    d.app().ui.export.open_sections.retain(|s| s != "more");
+    d.ok("ui.set", json!({"mode": "export"}));
+    d.frames(3);
+    assert!(!d.has("export.format") && !d.has("export.queue.start"), "the settings and the empty queue are folded away");
+    for (choice, preset) in [("export.instagram.reel", "Instagram Reel"), ("export.instagram.story", "Instagram Story"), ("export.choice.youtube", "YouTube 2160p 4K Ultra HD")] {
+        d.click(choice);
+        assert_eq!(d.app().ui.export.preset, preset);
+        assert_eq!(d.find_element(choice).unwrap()["selected"], json!(true), "{choice} is the chosen one");
+    }
+    let kept = serde_json::to_value(&d.app().ui.export.settings).unwrap();
+    d.click("export.choice.custom");
+    assert!(d.has("export.format"), "Custom opens the settings");
+    assert_eq!(serde_json::to_value(&d.app().ui.export.settings).unwrap(), kept, "and starts from the ones there are");
+    let [button, page] = ["export.button", "status.text"].map(|id| d.element_rect(id));
+    let button = button.expect("the Export button");
+    assert!(button[1] + button[3] <= 980.0 && page.is_none(), "the button is in the window: {button:?}");
 }
 
 #[test]

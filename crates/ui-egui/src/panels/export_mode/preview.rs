@@ -96,7 +96,7 @@ fn preview_transport(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         Text::new(tc(frame)).role(TypeRole::Mono).automation_key("export.preview.timecode").show(ui);
         space(ui);
         for (button, id, name) in &buttons {
-            let shown = IconButton::new(button.icon_in(TransportLook::Media, playing)).label(*name).tooltip(*name).automation_key(format!("export.preview.{id}"));
+            let shown = IconButton::new(button.icon_in(TransportLook::Media, playing)).glyphs(craft::ui::style::GlyphRole::Tool).label(*name).tooltip(*name).automation_key(format!("export.preview.{id}"));
             if shown.show(ui).clicked() {
                 pressed = Some(*id);
             }
@@ -204,7 +204,7 @@ fn has_caption_text(ex: &ExportUi, seq: &filmcraft_engine::project::Sequence, ra
 }
 
 /// The height of the time, the scrubber and the transport under the picture.
-const TRANSPORT: f32 = 84.0;
+const TRANSPORT: f32 = 72.0;
 
 /// The frame as it will be in the file, in the middle of the room the column has for it.
 fn picture(app: &FilmcraftApp, ui: &mut egui::Ui, q: &filmcraft_engine::project::Sequence, texture: Option<egui::TextureId>, video: bool) {

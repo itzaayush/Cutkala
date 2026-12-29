@@ -73,10 +73,18 @@ fn drives(app: &FilmcraftApp, ui: &Ui) -> Drives {
     if !waiting && seen.asked.is_none_or(|at| now - at > DRIVES_HOLD) {
         seen.asked = Some(now);
         let (services, found, ctx) = (app.session.services.clone(), seen.found.clone(), ctx.clone());
+        let first = known.is_none();
         let look = move || {
-            let drives = look_at_drives(&*services);
-            *found.lock().unwrap_or_else(|e| e.into_inner()) = Some(drives);
-            ctx.request_repaint();
+            let tell = |drives: Drives| {
+                *found.lock().unwrap_or_else(|e| e.into_inner()) = Some(drives);
+                ctx.request_repaint();
+            };
+            let folders = own_folders(&*services);
+            if first {
+                tell(Drives { folders: folders.clone(), volumes: Vec::new() });
+            }
+            let volumes = services.volumes();
+            tell(Drives { folders, volumes });
         };
         #[cfg(not(target_arch = "wasm32"))]
         std::thread::spawn(look);
@@ -87,7 +95,8 @@ fn drives(app: &FilmcraftApp, ui: &Ui) -> Drives {
     known.unwrap_or_default()
 }
 
-fn look_at_drives(services: &dyn filmcraft_engine::Services) -> Drives {
+/// The folders where clips usually are, with their names.
+fn own_folders(services: &dyn filmcraft_engine::Services) -> Vec<(String, String)> {
     let mut folders = Vec::new();
     if let Some(home) = services.home_dir() {
         for name in ["Movies", "Videos", "Downloads", "Desktop", "Pictures"] {
@@ -98,7 +107,7 @@ fn look_at_drives(services: &dyn filmcraft_engine::Services) -> Drives {
         }
         folders.push((tl!("Home folder").to_owned(), home));
     }
-    Drives { folders, volumes: services.volumes() }
+    folders
 }
 
 fn groups(app: &FilmcraftApp, ui: &Ui) -> Vec<Group> {
@@ -156,7 +165,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut Ui) {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt(("import", side)));
         child.shrink_clip_rect(rect);
         if side == "places" {
-            Stack::new().label(tl!("Places")).surface(SurfaceKind::Panel).pad(Pad::Regular).fill().scroll(Scroll::vertical()).show(&mut child, |ui, _| {
+            Stack::new().label(tl!("Places")).surface(SurfaceKind::Panel).pad(Pad::Regular).gap(Gap::Section).fill().scroll(Scroll::vertical()).show(&mut child, |ui, _| {
                 if let Some(to) = places(app, ui) {
                     goes = Some(to);
                 }
@@ -274,7 +283,7 @@ fn clips(app: &mut FilmcraftApp, ui: &mut Ui) {
             let app = &mut **app_cell.borrow_mut();
             Row::new().fill_width().align(RowAlign::Start).gap(Gap::Item).show(ui, |ui, _| {
                 let count = listed.as_ref().map_or(0, |entries| entries.iter().filter(|e| !e.is_dir).count());
-                let words = if selected > 0 { tlf!("{sel} of {total} chosen", sel = selected, total = count) } else { tlf!("{total} files", total = count) };
+                let words = if selected > 0 { tlf!("{sel} of {total} chosen", sel = selected, total = count) } else if count == 1 { tl!("1 file").to_owned() } else { tlf!("{total} files", total = count) };
                 Text::new(words).shade(Shade::Muted).sizing(Sizing::FillWidth).automation_key("import.count").show(ui);
                 let zoom = f64::from(app.ui.media_browser.page_zoom);
                 let slider = ThumbnailSlider::new(tl!("Thumbnail size"), Bind::given(zoom), browser::zoom_steps()).automation_key("import.thumbnailSize").show(ui);

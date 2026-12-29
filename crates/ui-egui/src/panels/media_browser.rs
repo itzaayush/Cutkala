@@ -41,7 +41,7 @@ pub struct MediaBrowserUi {
 
 impl Default for MediaBrowserUi {
     fn default() -> Self {
-        Self { expanded: Vec::new(), selection: Default::default(), tree_width: 0.0, hover: None, page_zoom: 1.7 }
+        Self { expanded: Vec::new(), selection: Default::default(), tree_width: 0.0, hover: None, page_zoom: 2.1 }
     }
 }
 

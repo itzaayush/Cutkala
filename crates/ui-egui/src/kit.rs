@@ -388,11 +388,6 @@ impl Brush {
         brush
     }
 
-    /// The same brush, cut to `rect`.
-    pub fn clipped(&self, rect: Rect) -> Self {
-        Self { painter: self.painter.with_clip_rect(rect.intersect(self.painter.clip_rect())), env: self.env.clone() }
-    }
-
     pub fn fill(&self, rect: Rect, radius: f32, color: impl Into<Ink>) {
         self.painter.rect_filled(rect, UiTokens::corner(radius), color.into().0);
     }
