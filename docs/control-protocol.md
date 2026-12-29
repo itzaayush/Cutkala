@@ -132,6 +132,17 @@ record|soloSafe|output|input|fx.<n>|send.<n>|meter|name>` (popup entries below t
 `clipMixer.A1.<fader|pan|mute|solo|keyframe|value>`, `timeline.track.A1.keyframes[.<lane>|.clip]`,
 `timeline.track.A1.lane[.kf.<n>]`, `audioGain.mode.<set|adjust|normalizeMax|normalizeAll>`, `audioGain.<ok|cancel|peak>`.
 
+Transitions and fades in one step: `sequence.dissolveCuts {clips?, frames?}` and `sequence.dipCuts {clips?, frames?}`
+put a cross dissolve or a dip to black on every cut between the clips (default: the selected ones; one clip: its own
+cuts; none: the selected edit points, else the cut within half a second of the playhead). A dissolve uses only the
+footage the clips have beyond the cut; the answer is `{transitions, shortened, withoutFootage}`, and it is an error when
+no cut has any. `clip.setFade {clip, edge: in|out, frames, merge?, begin?}` fades one clip's picture or sound (`frames: 0`
+takes the fade away) and answers `{transition, frames}`; the Timeline's handles are `timeline.clip.<id>.fadeIn` and
+`.fadeOut`, shown while the pointer is over the clip. UI ids: `timeline.crossDissolve`, `timeline.dipToBlack`,
+`timeline.editPointMenu.<crossDissolve|dipToBlack>`, `timeline.clipMenu.speed.<25|50|100|200>`,
+`speedDuration.quick.<25|50|100|200>`, `effectControls.easing.<bezier|easeIn|easeOut|linear>`. A strip that clipped keeps
+its meter's clip light until a click on the meter; the Mix's is the button `audioMeters.clipped`.
+
 `captions.select {captions, add?, toggle?}`: `toggle` takes a selected caption out of the selection and puts
 another in, leaving the other captions and the clip selection as they are. `graphics.template.set`,
 `graphics.setRoll` and `graphics.setResponsiveTime` take a gesture's `merge` key (or `true`) and `begin`, as

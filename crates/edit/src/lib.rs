@@ -757,6 +757,16 @@ fn head(ctx: &EditCtx, item: &TrackItem) -> Tick {
     (item.source_in - (ctx.media_start)(item.item)).max(Tick::ZERO)
 }
 
+/// Timeline time `item` could play before its start and after its end with the media it has beyond
+/// them (`Tick::MAX`: no limit, as with a still).
+pub fn spare_footage(ctx: &EditCtx, item: &TrackItem) -> (Tick, Tick) {
+    let speed = item.speed.abs().max(1e-9);
+    let shown = |media: Tick| if media == Tick::MAX { media } else { Tick((media.0 as f64 / speed).floor() as i64) };
+    let before = shown(head(ctx, item));
+    let after = shown(media_len(ctx, item).map_or(Tick::MAX, |m| (m - item.source_out()).max(Tick::ZERO)));
+    if item.reverse { (after, before) } else { (before, after) }
+}
+
 fn src_of(dur: Tick, speed: f64) -> Tick {
     Tick((dur.0 as f64 * speed.abs()).round() as i64)
 }

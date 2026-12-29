@@ -5,7 +5,7 @@ use craft::behavior::IconId;
 use craft::theme::Variant;
 use craft::timeline::ui::stack::TrackSizes;
 use craft::timeline::ui::{ThumbnailMode, TimelineToolbar};
-use craft::ui::buttons::{Button, ToggleButton};
+use craft::ui::buttons::{Button, IconButton, ToggleButton};
 use craft::ui::choice::{Checkbox, Radio, RadioGroup};
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
 use craft::ui::display::Divider;
@@ -30,12 +30,26 @@ pub(crate) fn nest(ui: &mut Ui, on: bool) -> Response {
         .response
 }
 
+/// The buttons that put a cross dissolve or a dip to black on the selected cuts.
+pub(crate) fn transitions(ui: &mut Ui) -> [Response; 2] {
+    [
+        ("blend", tl!("Cross Dissolve on the selected cut, or on every cut between the selected clips"), "timeline.crossDissolve"),
+        ("contrast", tl!("Dip to Black on the selected cut, or on every cut between the selected clips"), "timeline.dipToBlack"),
+    ]
+    .map(|(icon, label, key)| IconButton::new(IconId::new(icon)).label(label).tooltip(label).variant(Variant::GHOST).automation_key(key).show(ui).response)
+}
+
 /// Maps what the framework's toolbar buttons reported to engine commands. The commands toggle, so no
 /// `on` parameter is sent.
 pub(crate) fn after(app: &mut FilmcraftApp, ctx: &egui::Context, toolbar: &TimelineToolbar) {
-    // The lead slot's members come back in the order `toolbar_lead` returned them: Nest first.
+    // The lead slot's members come back in the order `toolbar_lead` returned them: Nest, then the transitions.
     if toolbar.lead.first().is_some_and(Response::clicked) {
         run(app, "sequence.nestSequences", json!({}));
+    }
+    for (at, command) in [(1, "sequence.dissolveCuts"), (2, "sequence.dipCuts")] {
+        if toolbar.lead.get(at).is_some_and(Response::clicked) {
+            run(app, command, json!({}));
+        }
     }
     if toolbar.snap.value().is_some() {
         run(app, "sequence.snap", json!({}));

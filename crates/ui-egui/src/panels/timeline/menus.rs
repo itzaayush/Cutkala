@@ -244,6 +244,9 @@ fn separated(groups: Vec<Vec<Node>>) -> Vec<Node> {
     out
 }
 
+/// The submenu of speeds: rows of `clip.speedDuration`.
+const QUICK_SPEED: &str = "clip.speed";
+
 pub(crate) const CLIP_MENU: &[&[(&str, &str)]] = &[
     &[
         ("Cut", "edit.cut"),
@@ -268,7 +271,9 @@ pub(crate) const CLIP_MENU: &[&[(&str, &str)]] = &[
     ],
     &[("Label", "edit.label")],
     &[("Add Marker", "markers.add")],
-    &[("Speed/Duration…", "clip.speedDuration"), ("Scene Edit Detection…", "clip.sceneEditDetection")],
+    &[("Cross Dissolve on Cuts", "sequence.dissolveCuts"), ("Dip to Black on Cuts", "sequence.dipCuts")],
+    &[("Speed", QUICK_SPEED), ("Speed/Duration…", "clip.speedDuration"), ("Scene Edit Detection…", "clip.sceneEditDetection")],
+    &[("Lower Music Under Speech", "essentialSound.duckMusic")],
     &[
         ("Frame Hold Options…", "clip.frameHoldOptions"),
         ("Add Frame Hold", "clip.frameHold"),
@@ -299,6 +304,7 @@ fn clip_nodes(app: &FilmcraftApp, clip: Option<ClipId>) -> Vec<Node> {
                 .map(|&(label, cmd)| match cmd {
                     "edit.label" => label_node(app, label, any),
                     "clip.multicam" => multicam_nodes(app, label, &picked),
+                    QUICK_SPEED => speed_node(label, &picked),
                     _ => {
                         let key = format!("timeline.clipMenu.{cmd}");
                         let enabled = any && app.session.is_enabled(cmd);
@@ -341,6 +347,23 @@ fn label_node(app: &FilmcraftApp, label: &str, enabled: bool) -> Node {
     let params = json!({"clips": sel.iter().map(|id| id.0).collect::<Vec<_>>(), "items": [], "sequence": app.session.state.active_sequence.map(|id| id.0)});
     children.extend(crate::panels::custom_colors::items(app, &params, "timeline.clipMenu.label"));
     Node::submenu(I18N.t(lang(), label).to_string(), children).keyed("timeline.clipMenu.edit.label").enabled(enabled)
+}
+
+/// The Speed submenu: the quick speeds with the sound's pitch kept, later clips moving along.
+fn speed_node(label: &str, picked: &[&TrackItem]) -> Node {
+    let children = crate::panels::clip_dialogs::QUICK_SPEEDS
+        .into_iter()
+        .map(|speed| {
+            let now = !picked.is_empty() && picked.iter().all(|it| (it.speed.abs() * 100.0 - f64::from(speed)).abs() < 0.01);
+            let params = json!({"speed": speed, "maintainPitch": true, "ripple": true, "reverse": picked.iter().any(|it| it.reverse)});
+            Node::from(
+                Item::new(CommandRef::with_params("clip.speedDuration", params), format!("{speed}%"))
+                    .radio(now)
+                    .key(format!("timeline.clipMenu.speed.{speed}")),
+            )
+        })
+        .collect();
+    Node::submenu(I18N.t(lang(), label).to_string(), children).keyed("timeline.clipMenu.clip.speed").enabled(!picked.is_empty())
 }
 
 /// The Multi-Camera submenu: Enable, Flatten, and the cameras of the first selected nested sequence.
@@ -438,7 +461,19 @@ fn edit_point_nodes(app: &FilmcraftApp, target: EditPointTarget) -> Vec<Node> {
     let join = Item::new(CommandRef::with_params("sequence.joinThroughEdits", cut), tl!("Join Through Edits").to_string())
         .enabled(through)
         .key("timeline.editPointMenu.joinThroughEdits");
-    separated(vec![types, vec![Node::from(apply), Node::from(join)]])
+    let clips: Vec<u64> = [target.left, target.right].into_iter().flatten().map(|c| c.0).collect();
+    let clips = json!({"clips": clips});
+    let both = target.left.is_some() && target.right.is_some();
+    let on_cut = |command: &str, label: &str, key: &str| {
+        let item = Item::new(CommandRef::with_params(command, clips.clone()), label.to_string());
+        Node::from(item.enabled(both).key(format!("timeline.editPointMenu.{key}")))
+    };
+    let transitions = vec![
+        on_cut("sequence.dissolveCuts", tl!("Cross Dissolve"), "crossDissolve"),
+        on_cut("sequence.dipCuts", tl!("Dip to Black"), "dipToBlack"),
+        Node::from(apply),
+    ];
+    separated(vec![types, transitions, vec![Node::from(join)]])
 }
 
 /// The menu of a right-clicked ruler (not on a marker): the In and Out points and the marker, at
