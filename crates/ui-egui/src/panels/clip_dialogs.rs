@@ -1,6 +1,7 @@
 //! Edit, Clip and File menu command forms.
 
 use craft::behavior::{ColumnKey, ColumnWidth, keyed};
+use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, CollectionEvent, ColumnKind, ColumnSpec, Props as _, Show as _, ShowCollection as _, ShowContainer as _, ToggleColumn};
 use craft::ui::display::{Shade, Text};
@@ -15,7 +16,7 @@ use filmcraft_project::{AudioChannelMap, AudioChannels, ItemKind};
 use serde_json::{Value, json};
 
 use super::attributes_dialog;
-use super::command_forms::{self, Accepted, FormOwner};
+use super::command_forms::{self, Accepted, ActionDone, FormOwner};
 use crate::FilmcraftApp;
 
 /// Dialog title and automation prefix of a command's dialog.
@@ -120,6 +121,9 @@ pub fn route(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, params: &Val
     Some(command_forms::open(app, ctx, form, Box::new(Owner { command, info })))
 }
 
+/// The speeds a click chooses, in percent.
+pub(crate) const QUICK_SPEEDS: [u32; 4] = [25, 50, 100, 200];
+
 /// The field Speed/Duration keeps its refused duration's reason in: a row of its own under Duration while it is set.
 const DURATION_ERROR: &str = "durationError";
 
@@ -209,11 +213,13 @@ fn defaults(app: &FilmcraftApp, id: &str) -> (Value, Value) {
             let speed = it.as_ref().map_or(1.0, |i| i.speed);
             let interp = it.as_ref().map_or(filmcraft_project::TimeInterpolation::default(), |i| i.time_interpolation);
             let maintain_pitch = it.as_ref().is_some_and(|i| i.maintain_pitch);
+            // a clip that plays at its own speed so far keeps its pitch unless told otherwise
+            let keep_pitch = maintain_pitch || (speed.abs() - 1.0).abs() < 1e-9;
             let rate = filmcraft_time::FrameRate::from_f64(if fps.is_finite() && fps > 0.0 { fps } else { 24.0 });
             let duration = it.as_ref().map_or(0, |i| i.duration.0);
             let duration_text = filmcraft_time::format_timecode_frames(rate.frame_at(filmcraft_time::Tick(duration)).max(1), rate, false);
             (
-                json!({"speed": (speed.abs() * 100.0 * 100.0).round() / 100.0, "duration": duration_text, "reverse": speed < 0.0 || it.as_ref().is_some_and(|i| i.reverse), "maintainPitch": maintain_pitch, "ripple": false, "interpolation": interp.name()}),
+                json!({"speed": (speed.abs() * 100.0 * 100.0).round() / 100.0, "duration": duration_text, "reverse": speed < 0.0 || it.as_ref().is_some_and(|i| i.reverse), "maintainPitch": keep_pitch, "ripple": false, "interpolation": interp.name()}),
                 // the setting the checkbox starts at: sent on OK only when changed, so a selection whose
                 // clips differ keeps each clip's own setting unless the checkbox is used
                 json!({"duration": it.as_ref().map_or(0, |i| i.duration.0), "speed": speed.abs(), "fps": fps, "maintainPitch": maintain_pitch}),
@@ -455,6 +461,20 @@ fn params_for(command: &str, info: &Value, fields: &DialogFields) -> Vec<Param> 
         }
         "clip.speedDuration" => {
             p.push(Param::number("speed", tl!("Speed:"), 100.0, 1.0, 2).bounds(Some(0.01), Some(100000.0)).unit(UnitKind::Percent));
+            p.push(Param::custom("quickSpeed", "", |ui, _, cx| {
+                let row = Row::new().show(ui, |ui, _| {
+                    for speed in QUICK_SPEEDS {
+                        let mut button = Button::new(format!("{speed}%"));
+                        if let Some(key) = cx.part_key(&format!("quick.{speed}")) {
+                            button = button.automation_key(key);
+                        }
+                        if button.show(ui).clicked() {
+                            cx.request_action(format!("quick.{speed}"));
+                        }
+                    }
+                });
+                row.output
+            }));
             p.push(text_row("duration", tl!("Duration:")));
             // Production wrote why a duration is refused on one line under its row, across the dialog.
             if fields.text(DURATION_ERROR).is_some_and(|text| !text.is_empty()) {
@@ -487,6 +507,13 @@ struct Owner {
     info: Value,
 }
 impl FormOwner for Owner {
+    fn action(&mut self, app: &mut FilmcraftApp, form: &mut HostedParamDialog, id: &str) -> ActionDone {
+        if let Some(speed) = id.strip_prefix("quick.").and_then(|s| s.parse::<f64>().ok()) {
+            form.set_field("speed", FieldValue::Number(speed));
+            self.edited(app, form, &["speed".to_string()]);
+        }
+        ActionDone::Stay
+    }
     fn edited(&mut self, _app: &mut FilmcraftApp, form: &mut HostedParamDialog, keys: &[String]) {
         if self.command == "clip.audioChannels" && self.info["items"].as_bool().unwrap_or(false) {
             let n = self.info["channels"].as_u64().unwrap_or(2).max(1) as u16;
