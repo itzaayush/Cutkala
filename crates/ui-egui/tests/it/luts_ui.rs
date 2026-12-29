@@ -95,7 +95,16 @@ fn imported_luts_show_on_the_clip_and_one_click_applies_them() {
     save_snapshot(&mut d, 6, "luts.png");
 
     // while the sequence plays, no picture follows it; they catch up once it stops
-    let jobs = d.app().lut_gallery.jobs();
+    // (the pictures of the change above come first: they follow once it has rested)
+    let mut jobs = d.app().lut_gallery.jobs();
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        d.frames(3);
+        let now = d.app().lut_gallery.jobs();
+        if std::mem::replace(&mut jobs, now) == now {
+            break;
+        }
+    }
     d.app().session.execute("playhead.set", json!({"seconds": 2.0})).unwrap();
     d.app().play(1.0);
     for _ in 0..10 {
