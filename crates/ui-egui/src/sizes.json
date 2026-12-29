@@ -1,6 +1,6 @@
 {
   "all": {
-    "size.dialog.button": 24,
+    "size.dialog.button": 30,
     "size.dialog.list": 544,
     "size.dialog.message": 464,
     "size.dialog.table": 744,
@@ -8,6 +8,7 @@
     "size.fader.least": 170,
     "size.page.action": 40,
     "size.plot.editor": 260,
+    "size.plot.grown": 230,
     "size.pane.gap": 6,
     "size.popover_max": 340,
     "size.popup_min": 64,
@@ -42,7 +43,7 @@
     "space.gap.row": 6,
     "space.gap.stack": 8,
     "space.gap.section": 16,
-    "space.pad.control": 9,
+    "space.pad.control": 8,
     "space.pad.regular": 12,
     "space.pad.dialog": 14,
     "typography.body.size": 12.5,

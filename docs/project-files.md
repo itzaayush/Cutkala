@@ -527,7 +527,11 @@ Every value is a dotted key whose first segment is its category: `timeline.still
 CLI, the control channel and MCP; `prefs.set` rejects values that are not one of a dropdown's
 choices. `prefs.schema {category?}` lists every category with its fields (label, kind, choices,
 range, unit, current value, and `wired`: whether FilmCraft acts on it yet). `app.settings.<category>`
-opens the dialog on a page.
+opens the dialog on the page that holds it.
+
+The dialog shows ten pages with a search field; some hold more than one category: Auto Save is on General, Trim on
+Timeline, Audio Hardware on Sound, Graphics on Colour and Titles, Media Cache and Memory on Media and Storage, Plugins
+on Plugins and AI. Appearance shows its mode and accent colour at once; Cancel takes them back.
 
 | Category | Takes effect |
 |---|---|
@@ -553,7 +557,7 @@ The remaining fields are kept for parity and shown, but have no effect yet (`wir
 UI automation ids: `settings.category.<id>`; `settings.<key>` for every control (for example
 `settings.timeline.autoScroll`, `settings.labels.colors.rose.color`); `settings.<key>.<value>` for
 the items of an open dropdown; `settings.<key>.browse`, `settings.<key>.hex`;
-`settings.mediaCache.clean`; `settings.help`, `settings.reset` (this page back to its defaults),
+`settings.appearance.mode.<dark|light|auto>`, `settings.appearance.accent.<saffron|coral|rose|violet|azure|mint>`; `settings.mediaCache.clean`; `settings.help`, `settings.reset` (this page back to its defaults),
 `settings.cancel`, `settings.ok`. The open dialog's page and draft are `ui.settings` in `ui.inspect`;
 `ui.set {"settings": {"page": id, "values": {key: value}}}` edits the draft (OK applies it).
 

@@ -16,19 +16,17 @@ use craft::behavior::{EditEvent, IconId, keyed};
 use craft::ui::buttons::{Button, IconButton};
 use craft::ui::choice::{Segmented, Switch};
 use craft::ui::contract::{
-    ActivateOn, Bind, CollectionEvent, Entry, LabelScheme, Pad, Props as _, Scroll, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+    ActivateOn, Bind, CollectionEvent, Entry, LabelScheme, Props as _, Scroll, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
 use craft::ui::display::{Progress, Shade, Text};
-use craft::ui::form::{Field, FieldDecimals, FieldGroup, SliderField, SliderFieldLayout};
+use craft::ui::form::{Field, FieldGroup};
 use craft::ui::layout_components::{Row, Stack};
-use craft::ui::list::ThumbAspect;
 use craft::ui::pickers::Select;
 use craft::ui::sections::Panel;
-use craft::ui::text::FieldLook;
 use craft::ui::tile_grid::{CardText, ColumnRule, GridZoom, Tile, TileGrid};
-use egui::{Rect, pos2};
+use egui::Rect;
 use filmcraft_engine::sphere as engine;
-use filmcraft_project::{ClipId, TrackItem, sphere};
+use filmcraft_project::{ClipId, TrackItem, TrackKind, sphere};
 use filmcraft_render::look_preview::{LookBase, before_look};
 use filmcraft_sphere::{Look, View, view::MIN_FOV};
 use filmcraft_time::Tick;
@@ -147,22 +145,13 @@ struct Knob {
 
 impl Knob {
     fn show(&self, ui: &mut egui::Ui, label: &str, value: f64) -> Vec<EditEvent<f64>> {
-        let out = Field::new(label.to_string()).show(ui, |ui, _| {
-            SliderField::new(label.to_string(), Bind::given(value.round()).reset(self.reset), self.range.0..=self.range.1)
-                .layout(SliderFieldLayout::Inline)
-                .numeric_range(self.range.0..=self.range.1)
-                .typed_decimals(0)
-                .field_look(FieldLook::Inline)
-                .field_decimals(FieldDecimals::Fixed(0))
-                .field_sizing(Sizing::Content)
-                .unit(self.unit.to_string())
-                .automation_key(format!("sphere.{}", self.id))
-                .show(ui)
-        });
-        out.inner.map(|out| out.edit.events.iter().map(|event| event.clone().map(f64::round)).collect()).unwrap_or_default()
+        let slide = crate::inspector::Slide {
+            unit: self.unit,
+            ..crate::inspector::Slide::new(label, format!("sphere.{}", self.id), value.round(), self.reset, self.range)
+        };
+        slide.show(ui).0.iter().map(|event| event.clone().map(f64::round)).collect()
     }
 }
-
 /// Runs the edits of a slider as `command`, one undo step for each drag.
 fn edit(app: &mut FilmcraftApp, events: Vec<EditEvent<f64>>, now: f64, command: &str, id: &str, params: impl Fn(f64) -> Value) {
     for event in events {
@@ -209,13 +198,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| match target(app) {
             Some((clip, item, true)) => body(&mut state, app, ui, clip, &item),
             Some((_, item, false)) => {
-                Stack::new().fill_width().pad(Pad::Roomy).show(ui, |ui, _| {
-                    note(ui, tl!("This clip is flat video. If it was filmed with a 360 camera, say so here."));
-                    is_360(app, ui, &item, false);
-                });
+                crate::inspector::header(app, ui, &item, TrackKind::Video, |_, _| {});
+                note(ui, tl!("This clip is flat video. If it was filmed with a 360 camera, say so here."));
+                is_360(app, ui, &item, false);
             }
             None => {
-                Stack::new().fill_width().pad(Pad::Roomy).show(ui, |ui, _| note(ui, tl!("Select a 360 clip to look around in it.")));
+                crate::inspector::empty(ui, "globe", tl!("Look around in 360"), tl!("Select a 360 clip to look around in it."), None);
             }
         });
     });
@@ -230,6 +218,7 @@ fn body(state: &mut SpherePanel, app: &mut FilmcraftApp, ui: &mut egui::Ui, clip
     };
     let Some(view) = engine::view_at(&app.session, clip, now) else { return };
 
+    crate::inspector::header(app, ui, item, TrackKind::Video, |_, _| {});
     let look = LOOKS.iter().position(|(id, _)| info["look"] == *id);
     if let Some(at) = looks(state, app, ui, (clip, item), view, look) {
         run(app, "sphere.setView", json!({"clip": clip.0, "look": LOOKS[at].0, "time": now.0, "keyframe": app.look.every_change, "interp": "bezier"}));
@@ -275,6 +264,7 @@ fn looks(state: &mut SpherePanel, app: &FilmcraftApp, ui: &mut egui::Ui, clip: (
     let columns = if ui.available_width() < 620.0 { ColumnRule::Exactly(LOOKS.len()) } else { ColumnRule::FillRow };
     let source = keyed(&LOOKS, |(id, _)| *id);
     let pictures = &state.pictures;
+    let (cards, since) = (crate::cards::Cards::default(), crate::retouch::Since::now(ui));
     let out = TileGrid::new(tl!("Looks"))
         .automation_key("sphere.looks")
         .aspect(shape)
@@ -282,6 +272,7 @@ fn looks(state: &mut SpherePanel, app: &FilmcraftApp, ui: &mut egui::Ui, clip: (
         .column_rule(columns)
         .card()
         .card_text(CardText::Library)
+        .card_mark(craft::ui::tile_grid::CardMark::Card)
         .natural_height(true)
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
@@ -289,13 +280,9 @@ fn looks(state: &mut SpherePanel, app: &FilmcraftApp, ui: &mut egui::Ui, clip: (
         .show_items(ui, &source, &mut |id, cx| {
             let name = crate::i18n::t(LOOKS[cx.at].1.label()).to_string();
             let tile = Tile::new(name.clone()).automation_key(format!("sphere.look.{id}")).tooltip(name);
-            let Some(texture) = pictures.get(cx.at) else { return tile };
-            let (id, size) = (texture.id(), texture.size_vec2());
-            tile.thumb(ThumbAspect::from_ratio(shape), move |cx, rect| {
-                let scale = (rect.width() / size.x).max(rect.height() / size.y);
-                cx.picture(id, rect, Rect::from_center_size(pos2(0.5, 0.5), rect.size() / size / scale), 0.0);
-            })
+            cards.face(tile, cx.at, shape, pictures.get(cx.at).map(|t| (t.id(), t.size_vec2())))
         });
+    cards.finish(ui, since, "sphere", current, None);
     let picked = out.response.events.into_iter().filter_map(|event| if let CollectionEvent::Activate(id) = event { Some(id) } else { None }).last()?;
     LOOKS.iter().position(|(id, _)| *id == picked)
 }
@@ -439,7 +426,7 @@ fn steady(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipId, info: &Value)
     let names = [tl!("Off"), tl!("Smooth"), tl!("Horizon level"), tl!("Locked")];
     let entries: Vec<_> = names.iter().enumerate().map(|(i, name)| Entry::new(i, name.to_string()).key(MODES[i])).collect();
     let mode = MODES.iter().position(|m| info["mode"] == *m).unwrap_or(0);
-    let picked = Segmented::new(tl!("Steady"), Bind::given(mode), &entries).sizing(Sizing::FillWidth).automation_key("sphere.steady").show(ui).value().copied();
+    let picked = crate::inspector::segmented(ui, Segmented::new(tl!("Steady"), Bind::given(mode), &entries).sizing(Sizing::FillWidth).automation_key("sphere.steady")).value().copied();
     if let Some(at) = picked.filter(|at| *at != mode) {
         run(app, "sphere.setSteady", json!({"clip": clip.0, "mode": MODES[at]}));
     }
@@ -522,7 +509,9 @@ fn seam(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipId, info: &Value) {
 /// The switch for footage that was taken for the wrong kind.
 fn is_360(app: &mut FilmcraftApp, ui: &mut egui::Ui, item: &TrackItem, is: bool) {
     let mut on = is;
-    Field::new(tl!("This Is 360 Video").to_string()).show(ui, |ui, _| Switch::new(Bind::bound(&mut on)).automation_key("sphere.is360").show(ui));
+    FieldGroup::new(tl!("Footage")).labels(LabelScheme::Inspector).show(ui, |ui, _| {
+        Field::new(tl!("This Is 360 Video").to_string()).show(ui, |ui, _| Switch::new(Bind::bound(&mut on)).automation_key("sphere.is360").show(ui));
+    });
     if on == is {
         return;
     }

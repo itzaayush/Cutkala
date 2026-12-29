@@ -691,6 +691,16 @@ fn subclip_in_the_source_monitor_and_project_menu() {
         d.frames(3);
     }
     let row = format!("project.item.{sub}");
+    // rows out of view are not laid out: scroll down to it
+    let panel = d.ok("ui.elements", json!({"prefix": "panel.Project"}))[0]["rect"].clone();
+    for _ in 0..20 {
+        if d.has(&row) {
+            break;
+        }
+        let at = |i: usize| panel[i].as_f64().unwrap();
+        d.ok("ui.scroll", json!({"x": at(0) + at(2) / 2.0, "y": at(1) + at(3) / 2.0, "dy": -60.0}));
+        d.frames(2);
+    }
     if d.has(&row) {
         // next's dock gives the Project panel a shorter body than the old dock did: the row sits
         // at the bottom of the list, under its horizontal scroll bar, so scroll it into view

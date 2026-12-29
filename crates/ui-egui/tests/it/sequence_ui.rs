@@ -1549,6 +1549,8 @@ fn sequence_settings_preview_buttons_sit_on_their_rows_and_refuse() {
     let mut d = Driver::demo();
     d.ok("ui.menu.invoke", json!({"id": "sequence.settings"}));
     d.frames(10);
+    d.click("sequenceSettings.tab.previews");
+    d.frames(3);
     // `ui.elements` rects are [x, y, width, height].
     let rect = |e: &Value| {
         let r: Vec<f32> = e["rect"].as_array().into_iter().flatten().filter_map(|v| v.as_f64().map(|v| v as f32)).collect();

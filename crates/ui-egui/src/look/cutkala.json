@@ -45,7 +45,8 @@
     "text.faint": "#8b8b91",
     "line.border": "#262628",
     "line.control_edge": "#343437",
-    "line.divider": "#222224",
+    "line.outline": "#3d3d41",
+    "line.divider": "#1e1e20",
     "line.focus": "#ffa578",
     "state.hover": "#29292b",
     "state.pressed": "#363639",
@@ -62,6 +63,7 @@
     "text.on_strong": "#1d0f07",
     "data.clip_neutral": "#35353c",
     "data.luma": "#ffffff",
+    "data.scope": "#111112",
     "overlay.caret": "#ffffff",
     "overlay.ghost": "#ffffff",
     "overlay.guide": "#ff8a4c",
@@ -86,11 +88,13 @@
     "text.muted": "#58585d",
     "text.faint": "#6a6a70",
     "line.border": "#dcdad6",
+    "line.outline": "#d3d0ca",
+    "line.control_edge": "#d2cfc8",
     "line.divider": "#e6e4e0",
     "state.hover": "#ebe9e6",
     "state.pressed": "#dedbd6",
     "state.selected": "#e4e1dc",
-    "accent.solid": "#d95a1a",
+    "accent.solid": "#c84c10",
     "accent.strong": "#c04a0f",
     "accent.text": "#b0440d",
     "accent.soft": "#fbe6da",
@@ -102,6 +106,24 @@
     "overlay.guide_drag": "#d95a1a",
     "data.clip_caption": "#8a6440",
     "data.clip_caption_selected": "#744f2c"
+  },
+  "accents": [
+    ["Saffron", "#ff8a4c", "#c84c10"],
+    ["Coral", "#ff6f6b", "#d23c3c"],
+    ["Rose", "#f178a6", "#c43a74"],
+    ["Violet", "#a98bfa", "#6c4ed6"],
+    ["Azure", "#5aa9ff", "#1868cc"],
+    ["Mint", "#4fd1a5", "#0b7d5c"]
+  ],
+  "calm": {
+    "dark": {
+      "accent.solid": "#5a5a60",
+      "text.on_accent": "#ffffff"
+    },
+    "light": {
+      "accent.solid": "#a7a39c",
+      "text.on_accent": "#ffffff"
+    }
   },
   "editing": {
     "dark": {

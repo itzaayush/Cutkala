@@ -14,19 +14,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use craft::behavior::{IconId, keyed};
+use craft::behavior::keyed;
 use craft::host::PickRequest;
 use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
-use craft::ui::contract::{ActivateOn, Bind, CollectionEvent, Pad, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing};
+use craft::ui::contract::{ActivateOn, Bind, CollectionEvent, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing};
 use craft::ui::display::{Elide, Shade, Text};
-use craft::ui::layout_components::{Row, Stack};
-use craft::ui::list::ThumbAspect;
+use craft::ui::layout_components::Row;
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::patterns::form_dialogs::{DialogFields, HostedParamDialog, Param, ParamDialog, ParamResult};
+use craft::ui::sections::Panel;
 use craft::ui::text::TextField;
-use craft::ui::tile_grid::{BadgeKind, BadgeSlot, CardText, ColumnRule, GridZoom, Tile, TileBadge, TileGrid, TileStatus};
-use egui::{Rect, pos2, vec2};
+use craft::ui::tile_grid::{BadgeKind, BadgeSlot, CardMark, CardText, ColumnRule, GridZoom, Tile, TileBadge, TileGrid, TileStatus};
+use egui::Rect;
 use filmcraft_color::Lut;
 use filmcraft_engine::lut_library::{self as library, Entry, Imported};
 use filmcraft_engine::panels::Level;
@@ -300,7 +300,8 @@ fn table(tables: &Mutex<HashMap<u64, Arc<Lut>>>, source: &Source, project: &Proj
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let mut gallery = std::mem::take(&mut app.lut_gallery);
     let mut import = false;
-    Stack::new().fill().pad(Pad::Regular).show_at(ui, rect, |ui, _| import = body(&mut gallery, app, ui));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("luts"));
+    Panel::new(tl!("LUTs").to_string()).show(&mut child, |ui, _| import = body(&mut gallery, app, ui));
     app.lut_gallery = gallery;
     if import {
         let ctx = ui.ctx().clone();
@@ -365,6 +366,7 @@ fn body(gallery: &mut LutGallery, app: &mut FilmcraftApp, ui: &mut egui::Ui) -> 
     let source = keyed(&items, |i: &Item| i.id.clone());
     let mut visible = Vec::new();
     let pictures = &gallery.pictures;
+    let (cards, since) = (crate::cards::Cards::default(), crate::retouch::Since::now(ui));
     let out = TileGrid::new(tl!("LUTs"))
         .automation_key("luts.grid")
         .aspect(shape)
@@ -372,6 +374,7 @@ fn body(gallery: &mut LutGallery, app: &mut FilmcraftApp, ui: &mut egui::Ui) -> 
         .column_rule(ColumnRule::FillRow)
         .card()
         .card_text(CardText::Library)
+        .card_mark(CardMark::Card)
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
         .current(clip.is_some().then(|| look.clone()))
@@ -380,34 +383,24 @@ fn body(gallery: &mut LutGallery, app: &mut FilmcraftApp, ui: &mut egui::Ui) -> 
             visible.push(cx.at);
             let key = if item.id.is_empty() { "none" } else { &item.id };
             let mut tile = Tile::new(item.name.clone()).automation_key(format!("luts.item.{key}")).tooltip(item.name.clone());
-            if clip.is_some() && item.id == look {
-                tile = tile.badge(TileBadge::new(BadgeSlot::EndTop, BadgeKind::Text(tl!("In use").into()), Tone::Accent, None).keyed("used"));
-            } else if !camera.is_empty() && item.id == camera {
+            if !camera.is_empty() && item.id == camera {
                 tile = tile.badge(TileBadge::new(
-                    BadgeSlot::EndTop,
+                    BadgeSlot::StartTop,
                     BadgeKind::Text(tl!("Camera").into()),
                     Tone::Neutral,
                     Some(tl!("This clip's camera LUT").into()),
                 ));
             }
-            if item.favourite {
-                let star = BadgeKind::Glyph(IconId::new("star_filled"));
-                tile = tile.badge(TileBadge::new(BadgeSlot::StartTop, star, Tone::Neutral, Some(tl!("Favourite").into())).keyed("favourite"));
-            }
             match pictures.get(&item.id).filter(|_| frame.is_some()) {
-                Some((_, Ok(texture))) => {
-                    let (id, size) = (texture.id(), texture.size_vec2());
-                    tile.thumb(ThumbAspect::from_ratio(shape), move |cx, rect| {
-                        // the middle of the picture, as much as the tile's shape shows
-                        let scale = (rect.width() / size.x).max(rect.height() / size.y);
-                        let part = vec2(rect.width() / size.x, rect.height() / size.y) / scale;
-                        cx.picture(id, rect, Rect::from_center_size(pos2(0.5, 0.5), part), 0.0);
-                    })
-                }
+                Some((_, Ok(texture))) => cards.face(tile, cx.at, shape, Some((texture.id(), texture.size_vec2()))),
                 Some((_, Err(reason))) => tile.status(TileStatus::Failed).status_tip(reason.clone().into()),
-                None => tile,
+                None => cards.face(tile, cx.at, shape, None),
             }
         });
+    let starred = |at: usize| items.get(at).is_some_and(|i| i.favourite);
+    if let Some(item) = cards.finish(ui, since, "luts", clip.as_ref().and_then(|_| items.iter().position(|i| i.id == look)), Some(&starred)).and_then(|at| items.get(at)).filter(|i| !i.id.is_empty()) {
+        run(app, "lutLibrary.setFavourite", json!({"id": item.id, "on": !item.favourite}));
+    }
 
     if let (Some(base), Some(_)) = (&base, frame) {
         for item in visible.iter().filter_map(|at| items.get(*at)) {

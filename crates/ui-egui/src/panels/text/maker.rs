@@ -6,12 +6,13 @@
 //! Automation ids: `text.maker.language`, `.quality`, `.style`, `.words`, `.make`, `.remove`,
 //! `text.making` (the notice while it runs; `.cancel`), `text.maker.<clip>.text` and `.goto`.
 
-use craft::behavior::keyed;
+use craft::behavior::{IconId, keyed};
 use craft::theme::Variant;
 use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
+use craft::ui::choice::Segmented;
 use craft::ui::contract::{
-    Bind, CollectionEvent, Entry, Gap, LabelScheme, Pad, Politeness, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+    Bind, CollectionEvent, Entry, Gap, LabelScheme, Pad, Politeness, Props as _, Scroll, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
 use craft::ui::display::{Progress, Shade, Text};
 use craft::ui::form::{Field, FieldGroup};
@@ -19,7 +20,7 @@ use craft::ui::layout_components::{Row, Stack};
 use craft::ui::list::{LeadColumn, List, ListRow, RowEvent};
 use craft::ui::notices::{Notice, NoticeAction, NoticeLayout};
 use craft::ui::pickers::Select;
-use craft::ui::primitives::SubmitKey;
+use craft::ui::primitives::{IconSpec, SubmitKey};
 use craft::ui::style::{SurfaceKind, TypeRole};
 use craft::ui::text::{FieldLook, TextField};
 use filmcraft_engine::auto_captions::{self as captions, Choices};
@@ -105,12 +106,7 @@ fn form(app: &mut FilmcraftApp, ui: &mut egui::Ui, choices: &mut Choices, any: b
     let mut actions = Vec::new();
     let languages = languages();
     let qualities = [Entry::new("best".to_string(), tl!("Best").to_string()), Entry::new("fast".to_string(), tl!("Fast").to_string())];
-    let styles: Vec<Entry<String>> = filmcraft_project::text_style::builtin_styles()
-        .iter()
-        .filter(|s| s.section == "Captions")
-        .map(|s| Entry::new(s.id.to_string(), crate::i18n::t(s.name).to_string()))
-        .collect();
-    let counts: Vec<Entry<usize>> = [(1, tl!("1 word")), (2, tl!("2 words")), (3, tl!("3 words")), (4, tl!("4 words")), (0, tl!("Whole lines"))]
+    let counts: Vec<Entry<usize>> = [(1, tl!("1")), (2, tl!("2")), (3, tl!("3")), (4, tl!("4")), (0, tl!("Whole lines"))]
         .map(|(n, t)| Entry::new(n, t.to_string()))
         .into();
     let hinglish = choices.language == "hi-Latn";
@@ -126,19 +122,18 @@ fn form(app: &mut FilmcraftApp, ui: &mut egui::Ui, choices: &mut Choices, any: b
                 .show(ui);
         });
         row(ui, tl!("Quality"), &mut |ui| {
-            Select::new(tl!("Quality"), Bind::bound(&mut choices.quality), &qualities)
-                .enabled(!hinglish)
-                .sizing(Sizing::FillWidth)
-                .automation_key("text.maker.quality")
-                .show(ui);
-        });
-        row(ui, tl!("Look"), &mut |ui| {
-            Select::new(tl!("Look"), Bind::bound(&mut look), &styles).sizing(Sizing::FillWidth).automation_key("text.maker.style").show(ui);
+            let strip = Segmented::new(tl!("Quality"), Bind::bound(&mut choices.quality), &qualities).enabled(!hinglish);
+            crate::inspector::segmented(ui, strip.automation_key("text.maker.quality"));
         });
         row(ui, tl!("Words at a time"), &mut |ui| {
-            Select::new(tl!("Words at a time"), Bind::bound(&mut choices.words), &counts).sizing(Sizing::FillWidth).automation_key("text.maker.words").show(ui);
+            let strip = Segmented::new(tl!("Words at a time"), Bind::bound(&mut choices.words), &counts);
+            crate::inspector::segmented(ui, strip.automation_key("text.maker.words"));
         });
     });
+    Text::new(tl!("Look")).shade(Shade::Muted).show(ui);
+    if let Some(picked) = crate::panels::text_studio::caption_looks(app, ui, &look) {
+        look = picked;
+    }
     if look != choices.style {
         choices.style.clone_from(&look);
         // one click changes the captions that are there
@@ -146,6 +141,12 @@ fn form(app: &mut FilmcraftApp, ui: &mut egui::Ui, choices: &mut Choices, any: b
             actions.push(("captions.look".into(), json!({"style": look, "wait": false})));
         }
     }
+    actions
+}
+
+/// What it will take, the button that starts it, and where it happens.
+fn make_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, choices: &Choices, any: bool) -> Vec<(String, Value)> {
+    let mut actions = Vec::new();
     let about = captions::plan_for(&app.session, choices).map(|plan| {
         let mut parts = vec![plan.model.name.to_string()];
         if !plan.ready {
@@ -160,22 +161,15 @@ fn form(app: &mut FilmcraftApp, ui: &mut egui::Ui, choices: &mut Choices, any: b
         Text::new(about).role(TypeRole::Caption).shade(Shade::Muted).automation_key("text.maker.about").show(ui);
     }
     let mut make = false;
-    let mut remove = false;
     Row::new().fill_width().show(ui, |ui, _| {
         let label = if any { tl!("Make Again") } else { tl!("Make Captions") };
-        let button = Button::new(label).automation_key("text.maker.make");
+        let button = Button::new(label).icon(IconSpec::svg(IconId::new("sparkles"))).automation_key("text.maker.make");
         make = if any { button } else { button.variant(Variant::PRIMARY) }.show(ui).clicked();
-        if any {
-            remove = Button::new(tl!("Remove All")).automation_key("text.maker.remove").show(ui).clicked();
-        }
     });
     Text::new(tl!("Made on this computer. Your sound is never sent anywhere.")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
     if make {
         let params = json!({"language": choices.language, "quality": choices.quality, "style": choices.style, "words": choices.words, "wait": false});
         actions.push(("captions.make".into(), params));
-    }
-    if remove {
-        actions.push(("captions.clear".into(), json!({})));
     }
     actions
 }
@@ -230,11 +224,16 @@ fn list(app: &FilmcraftApp, ui: &mut egui::Ui) -> Vec<(String, Value)> {
 /// The way to subtitles as a track of their own: the one there is, or for files people bring.
 fn subtitles(app: &mut FilmcraftApp, ui: &mut egui::Ui, any: bool, actions: &mut Vec<(String, Value)>) {
     let tracks = app.session.active_sequence().is_some_and(|q| !q.caption_tracks.is_empty());
-    if tracks {
-        if Button::new(tl!("Show Subtitle Track")).automation_key("text.captions.showTrack").show(ui).clicked() {
-            app.ui.caption_subtitles = Some(true);
-        }
-    } else if !any {
+    if tracks || any {
+        Row::new().fill_width().show(ui, |ui, _| {
+            if any && Button::new(tl!("Remove All")).automation_key("text.maker.remove").show(ui).clicked() {
+                actions.push(("captions.clear".into(), json!({})));
+            }
+            if tracks && Button::new(tl!("Show Subtitle Track")).automation_key("text.captions.showTrack").show(ui).clicked() {
+                app.ui.caption_subtitles = Some(true);
+            }
+        });
+    } else {
         Text::new(tl!("Or use subtitles as a separate track:")).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
         Row::new().fill_width().show(ui, |ui, _| {
             if Button::new(tl!("Import Subtitle File…")).automation_key("text.captions.import").show(ui).clicked() {
@@ -247,12 +246,32 @@ fn subtitles(app: &mut FilmcraftApp, ui: &mut egui::Ui, any: bool, actions: &mut
     }
 }
 
+/// The height of the button that makes captions with the lines around it.
+const FOOT: f32 = 98.0;
+/// The choices are unfolded although there are captions.
+const AGAIN: &str = "captions:again";
+
 pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let mut choices = chosen(app);
     let running = captions::running(&app.session);
     let asking = app.ui.speech_download.as_ref().is_some_and(|d| d.then_command == "captions.make");
     let any = captions::titles(&app.session).next().is_some();
     let mut actions = Vec::new();
+    if running.is_none() && !asking && !any {
+        // the button stays in sight however low the panel is
+        let room = ui.available_rect_before_wrap();
+        let foot = room.with_min_y((room.bottom() - FOOT).max(room.top()));
+        Stack::new().pad(Pad::Regular).fill().scroll(Scroll::vertical()).show_at(ui, room.with_max_y(foot.top()), |ui, _| {
+            Text::new(tl!("Captions from speech")).role(TypeRole::BodyStrong).show(ui);
+            Text::new(tl!("Cutkala listens to your video and writes down what is said, word by word.")).shade(Shade::Muted).show(ui);
+            actions.extend(form(app, ui, &mut choices, any));
+            subtitles(app, ui, any, &mut actions);
+        });
+        Stack::new().pad(Pad::Regular).fill().show_at(ui, foot, |ui, _| actions.extend(make_row(app, ui, &choices, any)));
+        app.ui.caption_choices = Some(choices);
+        super::run(app, ui, actions);
+        return;
+    }
     Stack::new().fill().show(ui, |ui, _| {
         Stack::new().pad(Pad::Regular).fill_width().gap(Gap::Item).show(ui, |ui, _| {
             if let Some(id) = running {
@@ -260,7 +279,24 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
             } else if asking {
                 crate::panels::speech_model::show(app, ui);
             } else {
-                actions.extend(form(app, ui, &mut choices, any));
+                // what was made comes first; how it is made waits behind its title
+                let mut open = app.ui.expanded_fx.iter().any(|k| k == AGAIN);
+                let group = crate::inspector::Group {
+                    title: tl!("Look, Language and Words").to_string(),
+                    key: "text.maker.settings".into(),
+                    open: &mut open,
+                    switch: None,
+                    changed: false,
+                    reset: None,
+                };
+                crate::inspector::group(ui, group, |ui| {
+                    actions.extend(form(app, ui, &mut choices, any));
+                    actions.extend(make_row(app, ui, &choices, any));
+                });
+                app.ui.expanded_fx.retain(|k| k != AGAIN);
+                if open {
+                    app.ui.expanded_fx.push(AGAIN.to_owned());
+                }
                 subtitles(app, ui, any, &mut actions);
             }
         });

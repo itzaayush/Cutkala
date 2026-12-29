@@ -11,13 +11,13 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use craft::ui::list::ThumbAspect;
 use craft::ui::tile_grid::Tile;
-use egui::{Rect, TextureHandle, pos2, vec2};
+use egui::TextureHandle;
 use filmcraft_engine::text_studio::Sample;
 use filmcraft_project::HexColor;
 use filmcraft_project::text_theme::{TextTheme, from_oklch, oklch};
 
+use crate::cards::Cards;
 use crate::scope_worker::{Done, ScopeWorker};
 
 /// Frames of a moving card in a second.
@@ -107,18 +107,13 @@ impl Previews {
     }
 
     /// `tile` with its picture, which tells `under` when the pointer is on it.
-    pub fn face<'a>(&self, tile: Tile<'a>, id: &str, at: usize, aspect: f32, under: &Rc<Cell<Option<usize>>>) -> Tile<'a> {
+    pub fn face<'a>(&self, tile: Tile<'a>, id: &str, at: usize, aspect: f32, under: &Rc<Cell<Option<usize>>>, cards: &Cards) -> Tile<'a> {
         let (texture, under) = (self.texture(id), under.clone());
-        tile.thumb(ThumbAspect::from_ratio(aspect), move |cx, rect| {
+        cards.watched(tile, at, aspect, texture, move |cx, rect| {
             let ctx = cx.painter.ctx();
             let over = ctx.input(|i| i.pointer.hover_pos()).filter(|p| rect.intersect(cx.painter.clip_rect()).contains(*p));
             if over.is_some_and(|p| ctx.layer_id_at(p) == Some(cx.painter.layer_id())) {
                 under.set(Some(at));
-            }
-            if let Some((id, size)) = texture {
-                let scale = (rect.width() / size.x).max(rect.height() / size.y);
-                let part = vec2(rect.width() / size.x, rect.height() / size.y) / scale;
-                cx.picture(id, rect, Rect::from_center_size(pos2(0.5, 0.5), part), 0.0);
             }
         })
     }

@@ -114,15 +114,12 @@ impl Shown {
 
 fn slider(ui: &mut egui::Ui, actions: &Actions, label: &str, key: &str, value: f64, shown: Shown, enabled: bool) {
     let Shown { range, scale, unit, step } = shown;
-    // The value as plain text at the row's end, framed only while edited, with its step's decimals ("5.0"), as
-    // production read its sound values beside their sliders; a slot's slider, whose switch above names it, has its
-    // value on its own line, as production's.
-    let layout = if label.is_empty() { SliderFieldLayout::Inline } else { SliderFieldLayout::Stacked };
+    // One line: the name, the slider, and the value at the row's end with its step's decimals ("5.0"). A slot's
+    // slider has its name in the switch above it.
     let mut field = SliderField::new(label.to_string(), Bind::given(value), range)
         .step(step)
-        .layout(layout)
+        .layout(SliderFieldLayout::Inline)
         .field_decimals(FieldDecimals::Step)
-        .field_sizing(craft::ui::contract::Sizing::Content)
         .enabled(enabled)
         .automation_key(format!("essentialSound.{key}"));
     match unit {
@@ -135,9 +132,17 @@ fn slider(ui: &mut egui::Ui, actions: &Actions, label: &str, key: &str, value: f
         |overrides| {
             overrides.values.set(NumberLook::Plain);
         },
-        |ui| field.show(ui),
+        |ui| {
+            if label.is_empty() {
+                return Some(field.show(ui));
+            }
+            let mut field = Some(field);
+            Field::new(label.to_string()).show(ui, |ui, _| field.take().map(|f| f.show(ui))).inner.flatten()
+        },
     );
-    edits(actions, key, out.edit.events, scale);
+    if let Some(out) = out {
+        edits(actions, key, out.edit.events, scale);
+    }
 }
 
 fn slot(ui: &mut egui::Ui, actions: &Actions, label: &str, key: &str, value: Slot, enabled: bool) {
@@ -161,7 +166,8 @@ fn pick(ui: &mut egui::Ui, actions: &Actions, key: &str, value: &str, names: &[&
 
 fn choice(ui: &mut egui::Ui, actions: &Actions, key: &str, value: u32, entries: &[Entry<u32>], enabled: bool) {
     // The segments are as wide as their words, as production's two-segment choices.
-    let out = Segmented::new(key.to_string(), Bind::given(value), entries).enabled(enabled).automation_key(format!("essentialSound.{key}")).show(ui);
+    let strip = Segmented::new(key.to_string(), Bind::given(value), entries).enabled(enabled).automation_key(format!("essentialSound.{key}"));
+    let out = crate::inspector::segmented(ui, strip);
     edits(actions, key, out.events, 1.0);
 }
 
@@ -208,11 +214,13 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
             if tab == 0 {
                 browse(ui, &actions, &presets, !items.is_empty());
             } else if items.is_empty() {
-                super::empty_state(tl!("Select audio clips to edit them here")).show(ui);
+                crate::inspector::empty(ui, "audio", tl!("No sound selected"), tl!("Select audio clips to edit them here"), None);
             } else {
-                let title = if items.len() > 1 { tl!("Multiple Clips Selected").to_string() } else { items[0].name.clone() };
-                // The clip's name heads the edit view in emphasised text, as production's bold clip line.
-                TitleRow::new(title).strength(HeaderStrength::Section).show(ui);
+                if items.len() > 1 {
+                    TitleRow::new(tl!("Multiple Clips Selected").to_string()).strength(HeaderStrength::Section).show(ui);
+                } else {
+                    crate::inspector::header(app, ui, &items[0], filmcraft_project::TrackKind::Audio, |_, _| {});
+                }
                 if same_type && let Some(st) = &typed {
                     typed_body(ui, &actions, st, &items, &presets, &mut preset_state, &disclosure);
                 } else {
@@ -414,7 +422,7 @@ fn beats(ui: &mut egui::Ui, actions: &Actions, items: &[TrackItem], progress: Op
                 Entry::new(2, tl!("Every 2nd")).full_key("beats.every.2"),
                 Entry::new(4, tl!("Every Bar")).full_key("beats.every.4"),
             ];
-            let out = Segmented::new(tl!("Marked beats"), Bind::given(u32::from(b.every)), &entries).automation_key("beats.every").show(ui);
+            let out = crate::inspector::segmented(ui, Segmented::new(tl!("Marked beats"), Bind::given(u32::from(b.every)), &entries).automation_key("beats.every"));
             for event in out.events {
                 if let Some(n) = event.value().copied() {
                     actions.borrow_mut().push(Action::Beats(event.map(|n| json!(n)), json!({"every": n})));

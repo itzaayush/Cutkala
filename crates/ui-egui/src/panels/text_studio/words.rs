@@ -49,7 +49,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
         let rows = title.rows();
         if rows.len() > 1 {
             let entries: Vec<_> = rows.iter().map(|(l, name)| Entry::new(*l, name.clone()).key(l.to_string())).collect();
-            Segmented::new(tl!("Line"), Bind::bound(&mut layer), &entries).automation_key("textStudio.layer").show(ui);
+            crate::inspector::segmented(ui, Segmented::new(tl!("Line"), Bind::bound(&mut layer), &entries).automation_key("textStudio.layer"));
         }
         let words = text(&cx, "text");
         let out = TextField::new(tl!("Your Words"), Bind::given(words.clone()))
@@ -116,7 +116,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
 /// The bundled families of one mood, each in its own letters.
 fn fonts(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, current: &str, picked: &mut Option<&'static str>) {
     let moods: Vec<_> = MOODS.iter().enumerate().map(|(i, m)| Entry::new(i, crate::i18n::t(m).to_string()).key(*m)).collect();
-    Segmented::new(tl!("Mood"), Bind::bound(&mut state.mood), &moods).size(ControlSize::Sm).automation_key("textStudio.mood").show(ui);
+    crate::inspector::segmented(ui, Segmented::new(tl!("Mood"), Bind::bound(&mut state.mood), &moods).size(ControlSize::Sm).automation_key("textStudio.mood"));
     let mood = MOODS.get(state.mood).copied().unwrap_or(MOODS[0]);
     let fonts: Vec<_> = BUNDLED.iter().filter(|f| f.mood == mood).collect();
     let cards = fonts.len();
@@ -127,6 +127,7 @@ fn fonts(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, current:
         .column_rule(columns)
         .card()
         .card_text(CardText::Library)
+        .card_mark(craft::ui::tile_grid::CardMark::Card)
         .natural_height(true)
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
@@ -134,13 +135,15 @@ fn fonts(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, current:
     let fonts = &fonts[..shown];
     let source = keyed(fonts, |f| f.family.to_string());
     let (over, previews) = (under(), &state.previews);
+    let (faces, since) = (crate::cards::Cards::default(), crate::retouch::Since::now(ui));
     let mut visible = Vec::new();
     let out = grid.show_items(ui, &source, &mut |_, cx| {
         let font = fonts[cx.at];
         visible.push(cx.at);
         let tile = Tile::new(font.family).automation_key(format!("textStudio.font.{}", font.family));
-        previews.face(tile, &format!("font:{}", font.family), cx.at, SHAPE, &over)
+        previews.face(tile, &format!("font:{}", font.family), cx.at, SHAPE, &over, &faces)
     });
+    faces.finish(ui, since, "fonts", fonts.iter().position(|f| f.family == current), None);
     for event in out.response.events {
         if let CollectionEvent::Activate(family) = event {
             *picked = fonts.iter().map(|f| f.family).find(|f| *f == family);
@@ -206,7 +209,7 @@ fn look(ui: &mut egui::Ui, cx: &mut Ctx<'_>, family: &str, face: &Face) {
         [(0u32, tl!("Left"), "align_left"), (1, tl!("Centre"), "align_center"), (2, tl!("Right"), "align_right"), (3, tl!("Fill the Line"), "align_justify")]
             .map(|(v, label, icon)| Entry::new(v, label).icon(IconId::new(icon)).key(v.to_string()));
     Field::new(tl!("Line Up")).show(ui, |ui, _| {
-        let out = Segmented::new(tl!("Line Up"), Bind::given(align), &entries).size(ControlSize::Sm).automation_key("textStudio.align").show(ui);
+        let out = crate::inspector::segmented(ui, Segmented::new(tl!("Line Up"), Bind::given(align), &entries).size(ControlSize::Sm).automation_key("textStudio.align"));
         for event in out.events {
             cx.edit("align", event.map(Value::from), json!(align));
         }

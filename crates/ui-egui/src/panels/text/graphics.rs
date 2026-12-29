@@ -154,6 +154,13 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: egui::Rect) 
     let mut picked = None::<ClipId>;
     // The row the list scrolls to, with the track and time announced for it.
     let mut revealed = None::<(String, Tick)>;
+    if entries.is_empty() {
+        let message = tl!("Add text with the Type tool, or take a style from Text Studio.");
+        if crate::inspector::empty(&mut child, "text", tl!("No text yet"), message, Some((tl!("Open Text Studio"), "text.graphics.studio"))) {
+            app.show_panel(PanelKind::TextStudio);
+        }
+        return;
+    }
     Stack::new().fill().show(&mut child, |ui, _| {
         Bar::new(tl!("Graphics"), BarKind::Tool).show(ui, |ui, _| {
             // Select Find Box focuses the shown tab's search field by the Text panel's find key.

@@ -123,7 +123,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
     });
     let sides = [tl!("In"), tl!("Out"), tl!("Keep Moving"), tl!("Highlight")];
     let entries: Vec<_> = sides.iter().enumerate().map(|(i, name)| Entry::new(i, name.to_string()).key(i.to_string())).collect();
-    Segmented::new(tl!("Movement"), Bind::bound(&mut state.side), &entries).sizing(Sizing::FillWidth).automation_key("textStudio.side").show(ui);
+    crate::inspector::segmented(ui, Segmented::new(tl!("Movement"), Bind::bound(&mut state.side), &entries).sizing(Sizing::FillWidth).automation_key("textStudio.side"));
 
     let side = state.side.min(3);
     page(ui, "animate", |ui| {
@@ -174,26 +174,29 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
 /// The movements to pick from, the one under the pointer moving; the one clicked.
 fn tiles(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, side: usize, current: u32) -> Option<u32> {
     let names: Vec<(u32, &str)> = [MOVE_OPTS, MOVE_OPTS, LOOP_OPTS, HIGHLIGHT_OPTS][side].iter().enumerate().map(|(i, n)| (i as u32, *n)).collect();
-    let (columns, shown, folds) = few(ui, if names.len() > 10 { 98.0 } else { 120.0 }, names.len(), Some(current as usize), state.all[2]);
+    let (columns, shown, folds) = few(ui, 124.0, names.len(), Some(current as usize), state.all[2]);
     let grid = TileGrid::new(tl!("Movements"))
         .automation_key("textStudio.moves")
         .aspect(SHAPE)
         .column_rule(columns)
         .card()
         .card_text(CardText::Library)
+        .card_mark(craft::ui::tile_grid::CardMark::Card)
         .natural_height(true)
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
         .current(Some(current));
     let source = keyed(&names[..shown], |(i, _)| *i);
     let (over, previews) = (under(), &state.previews);
+    let (cards, since) = (crate::cards::Cards::default(), crate::retouch::Since::now(ui));
     let mut visible = Vec::new();
     let out = grid.show_items(ui, &source, &mut |kind, cx| {
         visible.push(cx.at);
         let name = crate::i18n::t(names[cx.at].1).to_string();
         let tile = Tile::new(name.clone()).automation_key(format!("textStudio.move.{kind}")).tooltip(name);
-        previews.face(tile, &format!("move:{side}:{kind}"), cx.at, SHAPE, &over)
+        previews.face(tile, &format!("move:{side}:{kind}"), cx.at, SHAPE, &over, &cards)
     });
+    cards.finish(ui, since, "moves", Some(current as usize), None);
     more(ui, "moves", names.len(), folds, &mut state.all[2]);
     if let Some(theme) = state.library.theme().cloned() {
         let (ctx, playing) = (ui.ctx().clone(), app.playback.playing);
