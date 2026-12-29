@@ -671,7 +671,10 @@ impl DockPanels<PanelKind> for FilmPanels<'_> {
     fn group_header(&mut self, panels: &[PanelKind], active: usize, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
         if panels == [PanelKind::AudioMeters] {
             use craft::ui::contract::Show as _;
-            craft::ui::display::Text::new(tl!("Meters")).role(craft::theme::TypeRole::Label).show(ui);
+            let place = craft::ui::layout::place_in_flow(ui, egui::vec2(60.0, ui.available_height().min(38.0)));
+            let mut title = craft::ui::display::Text::new(tl!("Meters")).role(craft::theme::TypeRole::Label);
+            let size = title.measure_in(ui, craft::behavior::Proposal::Ideal);
+            title.show_at(ui, Rect::from_min_size(egui::pos2(place.left() + 14.0, place.center().y - size.y / 2.0), size));
             return;
         }
         if panels.get(active) != Some(&PanelKind::Timeline) || self.open.is_empty() {

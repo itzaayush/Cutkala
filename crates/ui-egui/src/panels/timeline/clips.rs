@@ -327,7 +327,7 @@ fn thumbnails(
         if let Some((block, corners)) = rounded.filter(|_| painted) {
             // The shade is the label's own colour, darker: it says what kind of clip this is.
             let shade = Rect::from_min_max(block.min, pos2(block.max.x, (block.min.y + 30.0).min(block.max.y)));
-            let ink = face.fill.0.lerp_to_gamma(Color32::BLACK, 0.25).gamma_multiply(0.94);
+            let ink = face.fill.0.lerp_to_gamma(Color32::BLACK, 0.25).gamma_multiply(0.86);
             cx.data_shapes([crate::retouch::shade_down(shade, corners, ink)]);
         }
     });

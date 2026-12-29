@@ -566,6 +566,7 @@ fn offline_badges_proxy_toggle_and_dialogs() {
     }
     let jobs = d.exec("jobs.list", json!({}));
     assert_eq!(d.app().session.project.items.values().filter(|i| i.as_media().is_some_and(|m| m.proxy.is_some())).count(), 2, "proxies attached; jobs: {jobs}");
+    d.click("program.transport.more");
     d.click("program.transport.media.toggleProxies");
     assert!(d.app().session.prefs.media.enable_proxies);
     assert_eq!(d.ids("project.item.").into_iter().filter(|i| i.ends_with(".proxy")).count(), 2, "proxy badges");

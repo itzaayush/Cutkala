@@ -104,17 +104,18 @@ pub(crate) fn corner_inset(r: f32, along: f32) -> f32 {
     if along >= r { 0.0 } else { r - (r * r - (r - along.max(0.0)).powi(2)).max(0.0).sqrt() }
 }
 
-/// A fade from `top` to nothing down `rect`, inside its rounded top corners.
+/// A shade of `top` down `rect`, whole for the height of a line and then fading, inside its rounded top corners.
 pub(crate) fn shade_down(rect: Rect, corners: CornerRadius, top: Color32) -> Shape {
     let mut mesh = Mesh::default();
     let r = f32::from(corners.nw.max(corners.ne));
     let mut steps: Vec<f32> = [0.0, 0.1, 0.25, 0.5, 0.75, 1.0].map(|share| share * r).to_vec();
-    steps.push(rect.height());
+    let whole = (rect.height() * 0.4).max(r);
+    steps.extend([whole, rect.height()]);
     steps.retain(|y| *y <= rect.height());
     for y in steps {
         let left = rect.left() + corner_inset(f32::from(corners.nw), y);
         let right = rect.right() - corner_inset(f32::from(corners.ne), y);
-        let ink = top.gamma_multiply(1.0 - y / rect.height().max(1.0));
+        let ink = top.gamma_multiply(1.0 - ((y - whole) / (rect.height() - whole).max(1.0)).clamp(0.0, 1.0));
         let at = mesh.vertices.len() as u32;
         mesh.colored_vertex(pos2(left, rect.top() + y), ink);
         mesh.colored_vertex(pos2(right, rect.top() + y), ink);

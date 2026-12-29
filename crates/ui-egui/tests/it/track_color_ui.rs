@@ -41,10 +41,10 @@ fn the_track_header_strip_sets_a_colour_label() {
     for id in ["timeline.track.V1.color", "timeline.track.A1.color"] {
         assert!(ids.iter().any(|i| i == id), "{id} missing from {ids:?}");
     }
-    // the strip sits left of the source patch, inside the header
+    // the strip sits left of the first switch, inside the header
     let strip = d.element("timeline.track.V1.color").unwrap();
-    let patch = d.element("timeline.track.V1.sourcePatch").unwrap();
-    assert!(strip[0] + strip[2] <= patch[0], "strip {strip:?} overlaps the source patch {patch:?}");
+    let lock = d.element("timeline.track.V1.locked").unwrap();
+    assert!(strip[0] + strip[2] <= lock[0], "strip {strip:?} overlaps the lock {lock:?}");
     d.open_strip("V1");
     d.pick("Forest");
     assert_eq!(label(&mut d, "video", 0), json!("Forest"));
