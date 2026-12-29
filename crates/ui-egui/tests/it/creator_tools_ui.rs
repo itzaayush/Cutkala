@@ -89,6 +89,43 @@ fn a_fade_is_dragged_out_of_a_clip_s_corner() {
     }
 }
 
+/// A clicked clip, track button or fade handle has the keyboard: Space plays all the same, and only a
+/// control the keyboard went to takes it.
+#[test]
+fn space_plays_after_a_click_on_the_timeline() {
+    let mut d = two_clips();
+    let first = clip(&mut d, TrackKind::Video, 0);
+    let space = |d: &mut Driver, raw: bool| {
+        for want in [true, false] {
+            if raw {
+                let key = |pressed| egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+                d.harness.input_mut().events.push(key(true));
+                d.frames(1);
+                d.harness.input_mut().events.push(key(false));
+            } else {
+                d.ok("ui.key", json!({"key": "Space"}));
+            }
+            d.frames(1);
+            assert_eq!(d.app().playback.playing, want, "raw: {raw}");
+        }
+    };
+    let at = d.rect(&format!("timeline.clip.{}", first.0)).center();
+    d.pointer(at, None);
+    d.pointer(at, Some(true));
+    d.pointer(at, Some(false));
+    d.frames(2);
+    assert_eq!(d.app().session.state.selection.first(), Some(&first));
+    space(&mut d, true);
+    d.click(&format!("timeline.clip.{}", first.0));
+    space(&mut d, false);
+    assert_eq!(d.app().session.state.selection.first(), Some(&first), "the clip stays selected");
+    d.ok("ui.focus", json!({"id": "timeline.crossDissolve"}));
+    d.frames(2);
+    d.ok("ui.key", json!({"key": "Space"}));
+    d.frames(2);
+    assert!(!d.app().playback.playing, "Space presses the button the keyboard is on");
+}
+
 #[test]
 fn the_toolbar_and_the_cut_s_menu_put_a_transition_on_the_cut() {
     let mut d = two_clips();

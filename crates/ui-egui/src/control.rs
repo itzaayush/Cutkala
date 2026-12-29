@@ -987,6 +987,7 @@ fn window_method(_host: &WindowHost, _method: &str, _p: &Value) -> Option<Result
 pub fn handle(app: &mut FilmcraftApp, ctx: &egui::Context, req: &ControlRequest) -> Reply {
     let p = &req.params;
     let s = |k: &str| p.get(k).and_then(Value::as_str);
+    app.keep_injected_space(ctx, &req.method, p);
     match req.method.as_str() {
         "engine.execute" | "ui.menu.invoke" => {
             let Some(id) = s("command").or(s("id")) else { return err("missing `command`") };

@@ -462,6 +462,8 @@ pub struct FilmcraftApp {
     /// The opt-in per-frame timing log's state for the current UI pass ([`frame_timing`]).
     pub timing: frame_timing::PassTimer,
     last_time: f64,
+    /// The keyboard moved the focus since the last press of the mouse (`keep_space_for_playback`).
+    keyboard_moved: bool,
     pub tl: panels::timeline::TlState,
     /// The audio meters' levels per strip.
     pub meters: std::collections::HashMap<u64, Vec<craft::audio::ui::meter::ChannelLevel>>,

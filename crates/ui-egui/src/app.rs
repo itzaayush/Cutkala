@@ -161,6 +161,7 @@ impl FilmcraftApp {
             fps: 60.0,
             timing: crate::frame_timing::PassTimer::default(),
             last_time: 0.0,
+            keyboard_moved: false,
             tl: Default::default(),
             meters: Default::default(),
             clipped: Default::default(),
@@ -580,6 +581,7 @@ impl eframe::App for FilmcraftApp {
         crate::framework::restore_dropped_paste_press(ctx, raw_input);
         crate::framework::note_press_suffix(ctx, &raw_input.events);
         crate::framework::note_escape(ctx, &raw_input.events);
+        self.keep_space_for_playback(ctx, &raw_input.events);
     }
 
     /// Eframe's hidden logic callback: run the logic pass. The root window's close path runs last.
