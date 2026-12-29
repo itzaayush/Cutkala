@@ -48,7 +48,7 @@ pub use canvas::visible_layers;
 
 pub(crate) use canvas::unscale;
 use canvas::{screen_scale, sp};
-pub(crate) use overlay::{canvas_controls, deselect_on_monitor, select_layer_at};
+pub(crate) use overlay::{canvas_controls, deselect_on_monitor, layer_at, select_layer_at};
 pub use properties::properties;
 pub(crate) use properties::{color_hex, property_section, section_rows};
 pub(crate) use tools::{GraphicsTools, active_tool, finish, select_tool};

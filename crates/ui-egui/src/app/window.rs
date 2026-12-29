@@ -146,7 +146,13 @@ impl FilmcraftApp {
                     .find(|k| self.ui.dock.contains(k))
                     .unwrap_or(PanelKind::Program),
                 PanelKind::Luts if self.ui.dock.contains(&PanelKind::LumetriColor) => PanelKind::LumetriColor,
-                PanelKind::LumetriColor | PanelKind::Luts | PanelKind::EssentialGraphics | PanelKind::EssentialSound | PanelKind::Properties => PanelKind::Program,
+                PanelKind::Sphere if self.ui.dock.contains(&PanelKind::Luts) => PanelKind::Luts,
+                PanelKind::LumetriColor
+                | PanelKind::Luts
+                | PanelKind::Sphere
+                | PanelKind::EssentialGraphics
+                | PanelKind::EssentialSound
+                | PanelKind::Properties => PanelKind::Program,
                 PanelKind::Source
                 | PanelKind::EffectControls
                 | PanelKind::AudioClipMixer

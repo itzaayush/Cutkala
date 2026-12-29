@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use filmcraft_geom::Vec2;
 use filmcraft_media::FrameRequest;
-use filmcraft_project::{ClipId, EffectInstance, Interpolation, ItemId, Label, Marker, MarkerId, MarkerKind, MediaRef, ParamValue, Project, TrackItem, TrackKind, sphere};
+use filmcraft_project::{
+    ClipId, EffectInstance, Interpolation, ItemId, Label, Marker, MarkerId, MarkerKind, MediaRef, ParamValue, Project, TrackItem, TrackKind, sphere,
+};
 use filmcraft_sphere::stitch::{COLUMNS, Column, measure};
 use filmcraft_sphere::{Layout, Look, Quat, Rig, Sphere, Steady, Stitch, Vec3, View, follow};
 use filmcraft_time::Tick;
@@ -50,6 +52,8 @@ pub(crate) struct State {
     seen: std::sync::Weak<Project>,
     seams: Vec<PendingSeam>,
     follows: Vec<PendingFollow>,
+    /// Where on the timeline the subject last followed in a clip was lost.
+    lost: BTreeMap<ClipId, Tick>,
     changes: u64,
 }
 
@@ -79,30 +83,22 @@ impl State {
     pub(crate) fn busy(&self) -> bool {
         !self.seams.is_empty() || !self.follows.is_empty()
     }
-    /// How often a seam was found since the start: pictures made before still show it.
+    /// How often a seam was found, or other copies of the footage were read, since the start: pictures made
+    /// before are out of date.
     pub(crate) fn changes(&self) -> u64 {
         self.changes
     }
 }
 
 pub(crate) fn commands() -> Vec<CommandSpec> {
-    let spec = |id, label, params, run, journal| CommandSpec {
-        id,
-        label,
-        menu: &[],
-        shortcut: None,
-        params,
-        enabled: has_seq,
-        run,
-        journal,
-        named: NamedKeys::NONE,
-    };
+    let spec =
+        |id, label, params, run, journal| CommandSpec { id, label, menu: &[], shortcut: None, params, enabled: has_seq, run, journal, named: NamedKeys::NONE };
     vec![
         spec("sphere.info", "360 View Info", r#"{"clip":id?,"time":ticks?}"#, info, false),
         spec(
             "sphere.setView",
             "360 View",
-            r#"{"clip":id?,"pan":deg?,"tilt":deg?,"roll":deg?,"fov":deg?,"curve":0..100?,"look":"flat|wide|ultraWide|tinyPlanet|crystalBall"?,"time":ticks?,"keyframe":bool=false,"merge":str?,"begin":bool?}"#,
+            r#"{"clip":id?,"pan":deg?,"tilt":deg?,"roll":deg?,"fov":deg?,"curve":0..100?,"look":"flat|wide|ultraWide|tinyPlanet|crystalBall"?,"time":ticks?,"keyframe":bool=false,"interp":"linear|bezier|…"?,"merge":str?,"begin":bool?}"#,
             set_view,
             true,
         ),
@@ -176,9 +172,13 @@ fn running(s: &Session, job: u64) -> bool {
 }
 
 fn info(s: &mut Session, p: &Value) -> Result<Value> {
+    let clip = target(s, p, "sphere.info")?;
+    describe(s, clip, time_p(s, p, "").unwrap_or(s.playhead()))
+}
+
+/// What `sphere.info` says about `clip` at timeline `at`.
+pub fn describe(s: &Session, clip: ClipId, at: Tick) -> Result<Value> {
     const CMD: &str = "sphere.info";
-    let clip = target(s, p, CMD)?;
-    let at = time_p(s, p, "").unwrap_or(s.playhead());
     let (_, it) = s.active_sequence().and_then(|q| q.find_item(clip)).ok_or(EngineError::NoSequence)?;
     let e = sphere::reframe_of(it).ok_or_else(|| bad(CMD, "the clip has no 360 View"))?;
     let t = clip_time(it, at);
@@ -204,7 +204,7 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
         "maxFov": view.max_fov(),
         "look": LOOKS.iter().find(|(_, l)| same(*l)).map(|l| l.0),
         "keyframes": keyframes,
-        "atKeyframe": keys.iter().any(|k| k.time == t),
+        "atKeyframe": has_keyframe(e, t),
         "steady": {"mode": MODES.iter().find(|m| m.1 == steady).map(|m| m.0), "strength": strength * 100.0, "available": gyro},
         "seam": {
             "softness": e.f64_at("seam_softness", t),
@@ -212,6 +212,7 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
             "measured": s.media.stitch(root).is_some_and(|s| s.measured),
             "job": s.sphere.seams.iter().find(|j| j.item == root && running(s, j.job)).map(|j| j.job),
         },
+        "lostAt": s.sphere.lost.get(&clip).map(|t| t.0),
         "followJob": s.sphere.follows.iter().find(|j| j.clip == clip && running(s, j.job)).map(|j| j.job),
     }))
 }
@@ -229,6 +230,7 @@ fn set_view(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let at = time_p(s, p, "").unwrap_or(s.playhead());
     let key = bool_p(p, "keyframe").unwrap_or(false);
+    let interp = str_p(p, "interp").map(parse_interpolation);
     if bool_p(p, "begin").unwrap_or(false) {
         s.history.merge_key = None;
     }
@@ -245,10 +247,27 @@ fn set_view(s: &mut Session, p: &Value) -> Result<Value> {
             curve: curve.map_or(now.curve, |c| c / 100.0),
         }
         .clamped();
+        let new = !has_keyframe(e, t);
         sphere::set_view(e, t, &view, key);
+        if let Some(interp) = interp.filter(|_| new) {
+            ease_keyframe(e, t, interp);
+        }
         view
     })?;
     Ok(json!({"clip": clip.0, "view": view_json(&view)}))
+}
+
+fn has_keyframe(e: &EffectInstance, t: Tick) -> bool {
+    e.param("pan").is_some_and(|p| p.keyframes.iter().any(|k| k.time == t))
+}
+
+/// Set how the view's keyframe at `t` goes on to the next one.
+fn ease_keyframe(e: &mut EffectInstance, t: Tick, interp: Interpolation) {
+    for id in sphere::VIEW_PARAMS {
+        for k in e.param_mut(id).into_iter().flat_map(|p| &mut p.keyframes).filter(|k| k.time == t) {
+            k.interp = interp;
+        }
+    }
 }
 
 fn add_keyframe(s: &mut Session, p: &Value) -> Result<Value> {
@@ -259,11 +278,7 @@ fn add_keyframe(s: &mut Session, p: &Value) -> Result<Value> {
         let view = sphere::view_at(e, t);
         sphere::set_view(e, t, &view, true);
         if let Some(interp) = interp {
-            for id in sphere::VIEW_PARAMS {
-                for k in e.param_mut(id).into_iter().flat_map(|p| &mut p.keyframes).filter(|k| k.time == t) {
-                    k.interp = interp;
-                }
-            }
+            ease_keyframe(e, t, interp);
         }
         view
     })?;
@@ -399,9 +414,23 @@ fn follow_subject(s: &mut Session, p: &Value) -> Result<Value> {
         let r = follow().map(|f| *lock(&out) = Some(f));
         finish_job(&prog, &res, start, r);
     };
+    s.sphere.lost.remove(&clip);
     s.sphere.follows.push(PendingFollow { job: id, seq: seq_id, clip, epoch: s.document_epoch, range, found });
     start_job(s, job, "cutkala-follow", bool_p(p, "wait").unwrap_or(false), run)?;
     Ok(json!({"job": id, "clip": clip.0, "frames": total}))
+}
+
+/// Read 360° footage from its light copies while `on` (it plays, or the playhead moves), and from the
+/// recordings themselves otherwise.
+pub fn use_light_copies(s: &mut Session, on: bool) {
+    if s.media.light_sphere() == on {
+        return;
+    }
+    s.media.set_light_sphere(on);
+    let has_copy = |it: &filmcraft_project::ProjectItem| it.as_media().is_some_and(|m| m.interpret.sphere.is_some() && m.proxy.is_some() && !m.offline);
+    if !s.media.use_proxies() && s.project.items.values().any(has_copy) {
+        s.sphere.changes += 1;
+    }
 }
 
 /// Write the views a finished follow found as the clip's keyframes, in one undo step.
@@ -618,6 +647,9 @@ pub(crate) fn poll(s: &mut Session) {
         }
         let j = s.sphere.follows.remove(i);
         let Some(found) = lock(&j.found).take().filter(|_| !stopped && j.epoch == epoch) else { continue };
+        if let Some(lost) = found.1 {
+            s.sphere.lost.insert(j.clip, lost);
+        }
         if let Err(e) = write_follow(s, &j, found) {
             s.error_toast("sphere.follow", format!("Follow Subject: {e}"));
         }

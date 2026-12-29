@@ -134,6 +134,38 @@ impl View {
         Some([ray.x * k, ray.z * k])
     }
 
+    /// The view after a hand on a `width` x `height` frame pulled the point `from` to `to` (right of and
+    /// above the middle): what was at `from` shows at `to`. The horizon stays as it leans, unless the view
+    /// is a planet's, which turns like a ball.
+    pub fn dragged(&self, from: [f64; 2], to: [f64; 2], width: f64, height: f64) -> View {
+        let v = self.clamped();
+        let ray = |p: [f64; 2]| v.ray(p[0], p[1], width, height).normalized();
+        let turn = v.rotation();
+        let held = turn.rotate(ray(from));
+        if v.curve > 0.8 && v.tilt.abs() > 60.0 {
+            return v.turned_to(Quat::between(turn.rotate(ray(to)), held) * turn);
+        }
+        // tilt first, so that the point has the right height, then pan
+        let at = Quat::about(Vec3::Y, v.roll.to_radians()).rotate(ray(to));
+        let (reach, lean) = (at.y.hypot(at.z), at.z.atan2(at.y));
+        let up = (held.z / reach.max(1e-9)).clamp(-1.0, 1.0).asin();
+        let half = std::f64::consts::PI;
+        let near = |a: f64| a - ((a - v.tilt.to_radians()) / (2.0 * half)).round() * 2.0 * half;
+        let (a, b) = (near(up - lean), near(half - up - lean));
+        let off = |a: f64| (a - v.tilt.to_radians()).abs();
+        let tilt = if off(a) <= off(b) { a } else { b }.clamp(-half / 2.0, half / 2.0);
+        let level = Quat::about(Vec3::X, tilt).rotate(at);
+        let pan = (held.x.atan2(held.y) - level.x.atan2(level.y)).to_degrees();
+        View { pan: pan + ((v.pan - pan) / 360.0).round() * 360.0, tilt: tilt.to_degrees(), ..v }
+    }
+
+    /// The view `factor` times as close, evenly to the eye.
+    pub fn zoomed(&self, factor: f64) -> View {
+        let v = self.clamped();
+        let fov = ((v.fov * 0.25).to_radians().tan() / factor.max(1e-6)).atan().to_degrees() * 4.0;
+        View { fov, ..v }.clamped()
+    }
+
     /// `u` (0..=1) of the way to `to`: the whole direction turns as one, the short way round, and the
     /// zoom changes evenly to the eye.
     pub fn towards(&self, to: &View, u: f64) -> View {
@@ -177,6 +209,35 @@ mod tests {
             let back = v.turned_to(v.rotation());
             assert!((back.pan - pan).abs() < 1e-5 && (back.tilt - tilt).abs() < 1e-5 && (back.roll - roll).abs() < 1e-5, "{v:?}: {back:?}");
         }
+    }
+
+    #[test]
+    fn a_pulled_point_stays_under_the_hand() {
+        let off = |v: &View, from: [f64; 2], to: [f64; 2]| {
+            let after = v.dragged(from, to, SIZE.0, SIZE.1);
+            let ray = v.rotation().rotate(v.ray(from[0], from[1], SIZE.0, SIZE.1));
+            let p = after.point(after.rotation().inverse().rotate(ray), SIZE.0, SIZE.1).unwrap();
+            ((p[0] - to[0]).hypot(p[1] - to[1]), after)
+        };
+        for look in Look::ALL {
+            for (pan, tilt, roll) in [(0.0, 0.0, 0.0), (170.0, 20.0, 0.0), (-40.0, -35.0, 25.0)] {
+                let v = look.applied(View { pan, tilt, roll, ..View::default() });
+                for (from, to) in [([0.0, 0.0], [200.0, 100.0]), ([-300.0, 200.0], [-100.0, -150.0]), ([100.0, -300.0], [90.0, -310.0])] {
+                    let (px, after) = off(&v, from, to);
+                    // a level horizon leaves some points near the edge of a crystal ball out of reach
+                    let near = if look == Look::CrystalBall { 20.0 } else { 1e-3 };
+                    assert!(px < near, "{look:?} {v:?}: {px} pixels off");
+                    assert!((after.pan - v.pan).abs() < 180.0 && (look == Look::TinyPlanet || after.roll == v.roll), "{after:?}");
+                }
+            }
+        }
+        // straight up is as far as it goes
+        let v = Look::Flat.applied(View { tilt: 75.0, ..View::default() });
+        let up = v.dragged([0.0, 800.0], [0.0, -800.0], SIZE.0, SIZE.1);
+        assert!(up.tilt == 90.0 && up.pan.is_finite(), "{up:?}");
+        let near = v.zoomed(2.0);
+        assert!(near.fov < v.fov && (near.zoomed(0.5).fov - v.fov).abs() < 1e-9);
+        assert_eq!(v.zoomed(1e9).fov, MIN_FOV);
     }
 
     #[test]

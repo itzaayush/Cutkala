@@ -63,9 +63,28 @@ struct Uploaded {
     alpha_scale: f32,
     chroma: (u32, u32),
     last_used: u64,
+    bytes: u64,
     /// The uploaded pixel buffers, kept alive while cached: the cache key is the buffer address,
     /// and a freed buffer's address can be reused by a different frame (stale texture).
     _pixels: PixelData,
+}
+
+/// Source textures the monitors keep between pictures: about ten lens pictures of 8K 360° footage.
+const UPLOAD_BUDGET: u64 = 512 << 20;
+
+/// Bits of texture for each pixel of a picture.
+fn upload_pixel_bits(data: &PixelData) -> u64 {
+    let planar = |chroma: &Chroma, alpha: bool, bits: u64| {
+        let (x, y) = chroma.shifts();
+        bits + (2 * bits >> (x + y)) + if alpha { bits } else { 0 }
+    };
+    match data {
+        PixelData::Nv12(_) => 24,
+        PixelData::Rgba8(_) => 32,
+        PixelData::RgbaF32(_) => 64,
+        PixelData::Yuv8 { chroma, alpha, .. } => planar(chroma, alpha.is_some(), 8),
+        PixelData::Yuv16 { chroma, alpha, .. } => planar(chroma, alpha.is_some(), 16),
+    }
 }
 
 pub struct GpuCompositor {
@@ -91,6 +110,10 @@ pub struct GpuCompositor {
     output_readback_buf: Option<(wgpu::Buffer, u64)>,
     uploads: HashMap<(usize, u32, u32), Uploaded>,
     clock: u64,
+    /// The clock when the picture being drawn began.
+    picture_clock: u64,
+    /// Bytes of source textures kept between pictures.
+    pub upload_budget: u64,
     /// The resolve pass's display transform (`set_display_transform`), as plain numbers.
     display: [f32; DISPLAY_FLOATS],
     dummy: wgpu::TextureView,
@@ -626,6 +649,8 @@ impl GpuCompositor {
             output_readback_buf: None,
             uploads: HashMap::new(),
             clock: 0,
+            picture_clock: 0,
+            upload_budget: UPLOAD_BUDGET,
             display: [0.0; DISPLAY_FLOATS],
             dummy,
             fx,
@@ -741,6 +766,7 @@ impl GpuCompositor {
         let (w, h) = (f.width, f.height);
         let d0 = self.dummy.clone();
         let dummy = || d0.clone();
+        let bytes = u64::from(w) * u64::from(h) * upload_pixel_bits(&f.data) / 8;
         let up = match &f.data {
             PixelData::Nv12(surface) => {
                 let textures = surface.textures().downcast_ref::<Nv12Textures>().filter(|v| v.device == self.device);
@@ -752,6 +778,7 @@ impl GpuCompositor {
                         alpha_scale: 0.0,
                         chroma: (w / 2, h / 2),
                         last_used: self.clock,
+                        bytes,
                         _pixels: f.data.clone(),
                     }
                 } else if let Ok(cpu) = f.cpu_pixels() {
@@ -770,6 +797,7 @@ impl GpuCompositor {
                     alpha_scale: 0.0,
                     chroma: (w, h),
                     last_used: self.clock,
+                    bytes,
                     _pixels: f.data.clone(),
                 }
             }
@@ -790,6 +818,7 @@ impl GpuCompositor {
                     alpha_scale: 0.0,
                     chroma: (w, h),
                     last_used: self.clock,
+                    bytes,
                     _pixels: f.data.clone(),
                 }
             }
@@ -808,6 +837,7 @@ impl GpuCompositor {
                     alpha_scale,
                     chroma: (cw, ch),
                     last_used: self.clock,
+                    bytes,
                     _pixels: f.data.clone(),
                 }
             }
@@ -848,6 +878,7 @@ impl GpuCompositor {
                     alpha_scale,
                     chroma: (cw, ch),
                     last_used: self.clock,
+                    bytes,
                     _pixels: f.data.clone(),
                 }
             }
@@ -857,14 +888,21 @@ impl GpuCompositor {
         key
     }
 
-    /// Keep the most recent uploads (enough for several stacked layers + playback lookahead).
+    /// Keep the most recent uploads (enough for several stacked layers + playback lookahead), within
+    /// [`upload_budget`](Self::upload_budget); those of the picture being drawn always stay.
     fn evict_uploads(&mut self) {
-        if self.uploads.len() > 24 {
-            let mut v: Vec<(u64, (usize, u32, u32))> = self.uploads.iter().map(|(k, u)| (u.last_used, *k)).collect();
-            v.sort_unstable();
-            for (_, k) in v.into_iter().take(self.uploads.len() - 24) {
-                self.uploads.remove(&k);
+        let mut bytes: u64 = self.uploads.values().map(|u| u.bytes).sum();
+        if self.uploads.len() <= 24 && bytes <= self.upload_budget {
+            return;
+        }
+        let mut v: Vec<(u64, (usize, u32, u32))> =
+            self.uploads.iter().map(|(k, u)| (u.last_used, *k)).filter(|(used, _)| *used <= self.picture_clock).collect();
+        v.sort_unstable();
+        for (_, k) in v {
+            if self.uploads.len() <= 24 && bytes <= self.upload_budget {
+                break;
             }
+            bytes -= self.uploads.remove(&k).map_or(0, |u| u.bytes);
         }
     }
 
@@ -1144,6 +1182,7 @@ impl GpuCompositor {
         let t_upload = mark(self.measure);
         self.last_timing.cpu_fx += since(t_fx, t_upload);
         let bytes0 = self.uploaded_bytes;
+        self.picture_clock = self.clock;
         // the front lens's picture of the 360° views whose lenses have one each
         let fronts: Vec<Option<(usize, u32, u32)>> = layers.iter().map(|l| self.upload_front(l)).collect();
         let keys: Vec<(usize, u32, u32)> = layers
@@ -1552,6 +1591,7 @@ impl GpuCompositor {
     /// applied, read back as linear premultiplied RGBA f32 (what `LayerFx` ops produce on the
     /// CPU from the same frame). None when the working image does not fit in a texture.
     pub fn effect_image(&mut self, frame: &VideoFrame, fx: &filmcraft_render::plan::LayerFx) -> Option<(u32, u32, Vec<f32>)> {
+        self.picture_clock = self.clock;
         let front = fx.view().and(frame.halves()).map(|h| self.upload(&h[1], None));
         let frame = fx.view().and(frame.halves()).map_or(frame, |h| &*h[0]);
         let key = self.upload(frame, None);

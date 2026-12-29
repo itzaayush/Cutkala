@@ -72,6 +72,7 @@ impl FilmcraftApp {
         // not poll a background queue.
         panels::tts::follow_selection(self);
         panels::graphics::session::reconcile(self);
+        panels::sphere::each_frame(self, &ctx);
         // One request per bring-forward: this pass's dock runs all pass it, and a later pass does
         // not take the stacking back.
         self.dock_focus_pass = self.dock_focus.take();
@@ -114,6 +115,8 @@ impl FilmcraftApp {
                                 format!("{} {clip}", tl!("Stabilizing"))
                             } else if job.label.starts_with("Transcribe ") {
                                 tl!("Transcribing").to_string()
+                            } else if job.kind == filmcraft_engine::JobKind::Other {
+                                job.label.clone()
                             } else {
                                 tl!("Exporting").to_string()
                             };

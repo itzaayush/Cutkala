@@ -4598,6 +4598,7 @@ dependencies = [
  "filmcraft-project",
  "filmcraft-render",
  "filmcraft-scopes",
+ "filmcraft-sphere",
  "filmcraft-testkit",
  "filmcraft-text",
  "filmcraft-time",

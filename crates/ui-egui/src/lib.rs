@@ -315,6 +315,10 @@ pub struct FilmcraftApp {
     pub scope_worker: scope_worker::ScopeWorker,
     /// The LUTs panel: the library as shown and its pictures.
     pub lut_gallery: panels::luts::LutGallery,
+    /// The 360 panel's pictures.
+    pub sphere_panel: panels::sphere::SpherePanel,
+    /// Looking around in a 360° clip on the Program monitor.
+    pub(crate) look: panels::sphere_look::LookTool,
     pub playback: Playback,
     pub source_playback: source_playback::SourcePlayback,
     pub audio: Option<Box<dyn AudioOut>>,

@@ -131,3 +131,24 @@ fn a_view_shows_the_world_where_it_looks() {
         }
     }
 }
+
+/// 8K pictures are 44 MB of texture for each lens: only as many stay as the budget has room for.
+#[test]
+fn large_pictures_leave_when_the_next_ones_come() {
+    let Some((dev, q)) = device() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    let mut c = GpuCompositor::new(&dev, &q);
+    let one = 256 * 256 * 3;
+    c.upload_budget = one * 5;
+    let stitch = Arc::new(Stitch::default());
+    for _ in 0..6 {
+        let (_, layout, frame) = frames(256).swap_remove(0);
+        let ops = vec![FxOp::Reframe(Arc::new(pass(layout, View::default(), &stitch)))];
+        let (_, _, px) = c.effect_image(&frame, &LayerFx { size: (54, 96), decimation: 1, turns: 0, ops }).expect("a view");
+        assert!(px.as_chunks::<4>().0.iter().any(|p| p[0] > 0.1), "both lenses' pictures are there");
+        assert!(c.uploads.values().map(|u| u.bytes).sum::<u64>() <= one * 5);
+    }
+    assert!(c.uploads.len() >= 4, "the last ones stay");
+}

@@ -69,6 +69,8 @@ pub mod settings;
 pub(crate) mod shortcuts;
 pub mod slip_monitor;
 pub mod speech_model;
+pub mod sphere;
+pub(crate) mod sphere_look;
 pub mod text;
 pub mod time_display;
 pub mod timecode;
@@ -213,6 +215,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: PanelKind, rect: egui:
         PanelKind::Events => events::events(app, ui, rect),
         PanelKind::Progress => events::progress(app, ui, rect),
         PanelKind::ReferenceMonitor => reference::show(app, ui, rect),
+        PanelKind::Sphere => sphere::show(app, ui, rect),
         PanelKind::Text => text::show(app, ui, rect),
         PanelKind::Script => script::show(app, ui, rect),
         PanelKind::EssentialSound => essential_sound::show(app, ui),

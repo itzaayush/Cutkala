@@ -172,6 +172,11 @@ fn selected_effect(app: &FilmcraftApp) -> Option<(Target, &TrackItem, &EffectIns
     Some(((sel.clip, index), it, e, e.def()?))
 }
 
+/// Whether the picture shows a box: Motion's, Transform's or Corner Pin's.
+pub(crate) fn has_box(app: &FilmcraftApp) -> bool {
+    selected_effect(app).is_some_and(|s| matches!(s.3.id, "motion" | "transform" | "corner_pin"))
+}
+
 /// The selected effect (its clip and index) and its box in document units, while it is Motion or
 /// Transform of a selected clip under the playhead.
 pub(crate) fn selected_placement(app: &FilmcraftApp, frame: (u32, u32)) -> Option<(Target, &'static EffectDef, Placement)> {
@@ -335,7 +340,9 @@ fn select_motion(app: &mut FilmcraftApp, clip: ClipId) -> bool {
         app.ui.status = err.to_string();
         return false;
     }
-    execute(app, "effects.select", json!({"clip": clip.0, "effect": "motion"}));
+    // a 360° clip is looked around in; its Motion box shows once it is picked in Effect Controls
+    let view = app.session.active_sequence().and_then(|q| q.find_item(clip)).is_some_and(|(_, it)| filmcraft_project::sphere::reframe_of(it).is_some());
+    execute(app, "effects.select", json!({"clip": clip.0, "effect": if view { filmcraft_project::sphere::REFRAME } else { "motion" }}));
     true
 }
 

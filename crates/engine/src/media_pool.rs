@@ -262,6 +262,8 @@ pub struct MediaPool {
     proxies: RwLock<HashMap<ItemId, (String, SharedSource, String)>>,
     offline: Arc<RwLock<HashMap<ItemId, Option<OfflineStatus>>>>,
     use_proxies: AtomicBool,
+    /// 360° footage is read from its light copies ([`Self::set_light_sphere`]).
+    light_sphere: AtomicBool,
     /// Per item: video frames that failed in a row in the monitors (see [`Self::monitor_source`]).
     failures: Arc<Mutex<HashMap<ItemId, u32>>>,
     /// Openers tried before the built-in ones (MP4/MOV + codecs register here).
@@ -282,6 +284,7 @@ impl Default for MediaPool {
             proxies: RwLock::new(HashMap::new()),
             offline: Arc::new(RwLock::new(HashMap::new())),
             use_proxies: AtomicBool::new(false),
+            light_sphere: AtomicBool::new(false),
             failures: Arc::default(),
             openers: RwLock::new(filmcraft_codecs::openers()),
             stored: RwLock::default(),
@@ -785,7 +788,18 @@ impl MediaPool {
 
     /// Resolve (and cache) the source for a project item, using proxies when they are enabled.
     pub fn source_for(&self, p: &Project, item: ItemId, services: &dyn Services) -> Option<SharedSource> {
-        self.resolve(p, item, services, self.use_proxies())
+        let light = || self.light_sphere() && p.resolve_media(item).is_some_and(|(_, m, _)| m.interpret.sphere.is_some());
+        self.resolve(p, item, services, self.use_proxies() || light())
+    }
+
+    /// Whether 360° footage is read from its light copies while proxies are off: it is too large to
+    /// play or to scrub.
+    pub fn light_sphere(&self) -> bool {
+        self.light_sphere.load(Ordering::Relaxed)
+    }
+
+    pub fn set_light_sphere(&self, on: bool) {
+        self.light_sphere.store(on, Ordering::Relaxed);
     }
 
     /// The path whose bytes supply audio for the resolved source, including proxy audio or the
@@ -831,7 +845,7 @@ impl MediaPool {
 
     /// The source for work that needs little detail: the item's proxy when it has one, whether proxies
     /// are on or not.
-    pub(crate) fn light_source(&self, p: &Project, item: ItemId, services: &dyn Services) -> Option<SharedSource> {
+    pub fn light_source(&self, p: &Project, item: ItemId, services: &dyn Services) -> Option<SharedSource> {
         self.resolve(p, item, services, true)
     }
 
@@ -1117,12 +1131,17 @@ impl MediaPool {
 
     /// A render-side provider bound to a project snapshot (proxies when enabled).
     pub fn provider(self: &Arc<Self>, project: Arc<Project>, services: Arc<dyn Services>) -> PoolProvider {
-        PoolProvider { pool: self.clone(), as_of: self.last_change(), project, services, full_res: false, used: None, own: None }
+        PoolProvider { pool: self.clone(), as_of: self.last_change(), project, services, full_res: false, light: false, used: None, own: None }
+    }
+
+    /// A provider for small pictures, which reads proxies whether they are enabled or not.
+    pub fn light_provider(self: &Arc<Self>, project: Arc<Project>, services: Arc<dyn Services>) -> PoolProvider {
+        PoolProvider { light: true, ..self.provider(project, services) }
     }
 
     /// A provider that always reads full-resolution media (export).
     pub fn full_res_provider(self: &Arc<Self>, project: Arc<Project>, services: Arc<dyn Services>) -> PoolProvider {
-        PoolProvider { pool: self.clone(), as_of: self.last_change(), project, services, full_res: true, used: None, own: None }
+        PoolProvider { pool: self.clone(), as_of: self.last_change(), project, services, full_res: true, light: false, used: None, own: None }
     }
 }
 
@@ -1146,6 +1165,7 @@ pub struct PoolProvider {
     pub services: Arc<dyn Services>,
     /// Ignore proxies (export always renders full resolution).
     pub full_res: bool,
+    light: bool,
     /// The media items asked for so far, when recording ([`PoolProvider::recording`]), each with
     /// the offline record it first had as the pool's source was handed out for it: the pool keeps
     /// only the item's latest, which a change of the item while the job runs clears.
@@ -1230,6 +1250,7 @@ impl filmcraft_render::SourceProvider for PoolProvider {
         let src = match own {
             Some(copy) => Some(copy.source),
             None if self.full_res => self.pool.full_res_source(&self.project, item, &*self.services),
+            None if self.light => self.pool.light_source(&self.project, item, &*self.services),
             None => self.pool.source_for(&self.project, item, &*self.services),
         };
         if let (Some(used), Some(media)) = (&self.used, media) {

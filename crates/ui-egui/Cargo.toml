@@ -43,6 +43,7 @@ craft-ui = { workspace = true }
 craft-behavior = { workspace = true }
 filmcraft-time = { workspace = true }
 filmcraft-geom = { workspace = true }
+filmcraft-sphere = { workspace = true }
 filmcraft-color = { workspace = true }
 filmcraft-frame = { workspace = true }
 filmcraft-media = { workspace = true }

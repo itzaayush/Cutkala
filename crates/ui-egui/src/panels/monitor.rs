@@ -277,6 +277,9 @@ fn picture_canvas(app: &mut FilmcraftApp, ui: &mut egui::Ui, picture: PicturePas
     let targets = SnapTargets::new().with_document(&options, doc, guides.iter().map(|g| (g.along, g.position)), None);
     let mut navigation = NavigationOptions::default();
     navigation.wheel = WheelScheme::Zoom;
+    if which == Which::Program && !reference {
+        crate::panels::sphere_look::navigation(app, &mut navigation);
+    }
     let mut zero = Point::ZERO;
     let rulers = (mv.show_rulers && !reference && !cinema).then(|| {
         // The monitors' rulers count from the frame's corner, as production's did: no zero point to drag.
@@ -322,6 +325,7 @@ fn picture_canvas(app: &mut FilmcraftApp, ui: &mut egui::Ui, picture: PicturePas
                 crate::panels::graphics::session::show(app, ui);
                 crate::panels::masks::canvas_controls(app, ui);
                 crate::panels::transform_handles::canvas_controls(app, ui, frame);
+                crate::panels::sphere_look::take_wheel(app, ui, body);
             }
             if !reference && !cinema {
                 if let Some(space) = canvas_space(&body.env) {
@@ -357,6 +361,8 @@ fn picture_canvas(app: &mut FilmcraftApp, ui: &mut egui::Ui, picture: PicturePas
                             app.stop_source();
                         }
                         hosted = Some(response);
+                    } else if let Some(tool) = crate::panels::sphere_look::tool(app, ui.ctx(), |at| pass.space.map_or(Point::ZERO, |s| s.view.to_doc(at))) {
+                        hosted = Some(ToolHost::new().run(ui, &pass, tool));
                     } else if let Some(tool) = crate::panels::graphics::active_tool(app, pass.id) {
                         hosted = Some(ToolHost::new().run(ui, &pass, tool));
                     }
@@ -429,6 +435,7 @@ fn picture_canvas(app: &mut FilmcraftApp, ui: &mut egui::Ui, picture: PicturePas
         if which == Which::Program && !armed {
             crate::panels::masks::pen_events(app);
             crate::panels::graphics::finish(app);
+            crate::panels::sphere_look::finish(app);
         }
         if source_double_click {
             app.ui.status = name.to_owned();

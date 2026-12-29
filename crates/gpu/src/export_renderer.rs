@@ -172,7 +172,9 @@ impl ExportRenderer {
         if device_failed() {
             return None;
         }
-        let compositor = GpuCompositor::new(&device, &queue);
+        let mut compositor = GpuCompositor::new(&device, &queue);
+        // an export draws each picture once, and several of these run at a time
+        compositor.upload_budget = 96 << 20;
         Some(Self { _instance: instance, device, queue, shared_with_encoder, compositor })
     }
 

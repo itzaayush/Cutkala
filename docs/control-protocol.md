@@ -224,10 +224,11 @@ first selected clip with a view. `time` is timeline ticks and defaults to the pl
 - `sphere.info {clip?, time?}` → `{clip, item, layout: equirect|dualFisheye|none, view: {pan, tilt, roll, fov,
   curve}, maxFov, look (null once adjusted), keyframes: [{time (timeline ticks, null outside the clip), clipTime,
   interp, view}], atKeyframe, steady: {mode, strength, available (the file has gyro data)}, seam: {softness,
-  distance, measured, job}, followJob}`.
+  distance, measured, job}, lostAt (timeline ticks: where the subject last followed was lost), followJob}`.
 - `sphere.setView {clip?, pan?, tilt?, roll?, fov?, curve?, look?: flat|wide|ultraWide|tinyPlanet|crystalBall, time?,
-  keyframe?, merge?, begin?}` → `{clip, view}`: `look` first, then the numbers; what is left out stays. A view
-  with keyframes gets one at `time`; one without changes as a whole unless `keyframe` is set. Calls with the same
+  keyframe?, interp?, merge?, begin?}` → `{clip, view}`: `look` first, then the numbers; what is left out stays. A view
+  with keyframes gets one at `time`; one without changes as a whole unless `keyframe` is set. `interp` is how a
+  keyframe made here goes on to the next (`sphere.addKeyframe`). Calls with the same
   `merge` text are one undo step until something else is edited; `begin: true` starts a new one.
 - `sphere.addKeyframe {clip?, time?, interp?}` holds the view of that moment (and sets how it goes on to the next
   one, also on a keyframe that is there); `sphere.removeKeyframe {clip?, time?, all?}` → `{removed}`.

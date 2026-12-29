@@ -98,6 +98,8 @@ impl FilmcraftApp {
             frames,
             scope_worker: scope_worker::ScopeWorker::new(),
             lut_gallery: Default::default(),
+            sphere_panel: Default::default(),
+            look: Default::default(),
             playback: Playback { speed: 1.0, ..Default::default() },
             source_playback: Default::default(),
             audio: None,
