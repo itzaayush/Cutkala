@@ -225,9 +225,12 @@ pub fn before_input(ctx: &Context, app: &mut FilmcraftApp) {
             }
             Err(error) => app.ui.status = error.to_string(),
         }
-        let states = menus::command_states(app);
-        if *app.command_states != states {
-            app.command_states.edit(|held| *held = states);
+        let version = app.quiet.version("command states");
+        if version.is_none() || std::mem::replace(&mut app.commands_version, version) != version {
+            let states = menus::command_states(app);
+            if *app.command_states != states {
+                app.command_states.edit(|held| *held = states);
+            }
         }
         let commands = commands.states(&app.command_states).overrides(app.session.shortcuts.overrides_for_current()).paste_reads_clipboard(true);
         let mut root = appearance::app_root_env(app, &system).scale(Scale::new(ctx.zoom_factor()));

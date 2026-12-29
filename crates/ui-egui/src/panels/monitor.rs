@@ -131,6 +131,9 @@ fn prepare_picture(app: &mut FilmcraftApp, ctx: &egui::Context, which: Which, mv
     }
     app.timing.stop(crate::frame_timing::Stage::Schedule, sched_t0);
     let asked = asked_before(app, prefix, key, playing);
+    // Frames nearer than this to the picture on screen come soon, and a strip picture can lie
+    // farther from the playhead than what is shown.
+    let near = (rate.as_f64() / 4.0) as i64;
     let tex_name = if channel {
         format!("monitor-{prefix}-{display:?}")
     } else if grid {
@@ -141,14 +144,31 @@ fn prepare_picture(app: &mut FilmcraftApp, ctx: &egui::Context, which: Which, mv
     // behind the playhead in the play direction: in reverse playback the pictures still
     // finishing (kept running by `schedule_playback`) are above it
     let back = crate::frames::Lookback { frames: app.frames.plan_lookback(key.target, rate.as_f64()), dir: dir.unwrap_or(1) };
+    let last = if use_gpu { app.gpu.as_ref().and_then(|g| g.last_key) } else { app.texture_key(&tex_name) };
+    let jumped = last.is_none_or(|k| k.target != key.target || (k.frame - frame).abs() > near);
+    let strip = if !playing && jumped && !app.frames.is_ready(&key) { app.frames.request_strip(key, rate.tick_of(frame), scale, &project) } else { None };
+    // The newest position asked for whose picture is ready, exact or from the strips: the picture on
+    // screen never gives way to an older one.
+    let strip_first: Vec<FrameKey> = match strip {
+        Some(_) => std::iter::once(&key).chain(&asked).flat_map(|k| [Some(*k), k.target.strip().map(|target| FrameKey { target, ..*k })]).flatten().collect(),
+        None => Vec::new(),
+    };
+    // While paused, what stands in never lies farther from the playhead than what is on screen.
+    let farther = |k: &FrameKey| {
+        let away = |k: &FrameKey| (k.frame - frame).abs();
+        !playing && last.is_some_and(|l| FrameKey { target: key.target, frame, ..l } == key && away(&l) < away(k))
+    };
     let (shown, on_screen) = if use_gpu {
         let found = app
             .frames
             .get_plan(&key)
             .map(|p| (key, p))
+            .or_else(|| strip.and_then(|_| app.frames.nearest_plan(key, crate::frames::Lookback { frames: near.min(back.frames), ..back })))
+            .or_else(|| strip_first.iter().find_map(|k| app.frames.get_plan(k).map(|p| (*k, p))))
             .or_else(|| app.frames.nearest_plan(key, back))
             .or_else(|| asked.iter().find_map(|k| app.frames.get_plan(k).map(|p| (*k, p))))
-            .or_else(|| playing_recent(app, key, dir).and_then(|k| app.frames.get_plan(&k).map(|p| (k, p))));
+            .or_else(|| playing_recent(app, key, dir).and_then(|k| app.frames.get_plan(&k).map(|p| (k, p))))
+            .filter(|(k, _)| !farther(k));
         match found {
             // a frame the GPU couldn't show (over its texture limit) is not on screen
             Some((k, plan)) => app.gpu_present(k, &plan).map_or((None, None), |(id, _)| (Some(id), Some(k))),
@@ -158,7 +178,11 @@ fn prepare_picture(app: &mut FilmcraftApp, ctx: &egui::Context, which: Which, mv
     } else {
         let t = crate::frame_timing::start().filter(|_| program);
         let recent = playing_recent(app, key, dir);
-        let r = cpu_texture_as(app, ctx, &tex_name, key, &asked, recent, display, grid, back);
+        let newest = strip_first.iter().find(|k| app.frames.is_ready(k)).copied();
+        let r = match newest.and_then(|k| app.frames.get(&k).map(|img| (k, img))) {
+            Some((k, img)) if !display.is_channel() && !grid => (Some(app.texture_for(ctx, &tex_name, k, &img)), Some(k)),
+            _ => cpu_texture_as(app, ctx, &tex_name, key, &asked, recent, display, grid, back),
+        };
         app.timing.stop(crate::frame_timing::Stage::CpuTexture, t);
         r
     };

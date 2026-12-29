@@ -33,6 +33,8 @@ pub fn stats(app: &FilmcraftApp) -> Value {
     frames["queued"] = json!(app.frames.queue_len());
     frames["renderCostMs"] = json!(app.frames.render_cost() * 1e3);
     frames["cache"] = json!({"images": images, "imageMB": image_bytes as f64 / 1e6, "plans": plans, "planMB": plan_bytes as f64 / 1e6});
+    let (ready, waiting, bytes) = app.frames.strip_counts();
+    frames["strips"] = json!({"ready": ready, "waiting": waiting, "MB": bytes as f64 / 1e6});
     v["frames"] = frames;
     v["gpu"] = app.gpu.as_ref().map_or(Value::Null, |g| {
         let (reads, bytes) = g.compositor.readback_stats();
@@ -51,8 +53,11 @@ pub fn stats(app: &FilmcraftApp) -> Value {
         })
     });
     // the Program monitor's picture against what is due: how far a drag or a scrub is ahead of it
+    let (strip, picture) = (app.program_picture().filter(|k| k.target.is_strip()), app.program_picture().filter(|k| !k.target.is_strip()));
     v["monitor"] = json!({
-        "frame": app.program_picture().map(|k| k.frame),
+        "frame": picture.map(|k| k.frame),
+        // the frame a strip picture stands in for, while one is shown
+        "stripFrame": strip.map(|k| k.frame),
         "revision": app.program_picture().map(|k| k.revision),
         "projectRevision": app.session.render_revision(),
         "playheadFrame": app.session.active_sequence().map(|q| q.settings.frame_rate.frame_at(app.session.playhead())),

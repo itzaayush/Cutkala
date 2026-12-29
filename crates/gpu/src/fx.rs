@@ -14,13 +14,16 @@
 //!
 //! Lumetri's Input LUT and Look LUT run as a LUT pass before and after its grade pass. The pass
 //! reads the table from a storage buffer (the 1D shaper's entries, then the cube's), uploaded once
-//! per LUT and kept while frames use it.
+//! per LUT and kept while frames use it. Look, wheels and curves are the next pass, with the curves'
+//! tables in the same kind of buffer; HSL Secondary makes its key, refines it with median and box
+//! passes, and corrects the picture kept aside meanwhile (as Unsharp Mask keeps its original).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use filmcraft_color::{GradeSpace, Lut};
 use filmcraft_render::gpufx::{FxOp, LumetriLut};
+use filmcraft_render::lumetri_stages::{Advanced, CurveTables, Secondary};
 use filmcraft_render::plan::LayerFx;
 
 /// Working texture format.
@@ -64,6 +67,10 @@ const OP_BOKEH: u32 = 34;
 const OP_BOKEH_UP: u32 = 35;
 const OP_THREE_WAY: u32 = 36;
 const OP_LUT: u32 = 37;
+const OP_GRADE_STAGES: u32 = 40;
+const OP_HSL_KEY: u32 = 41;
+const OP_HSL_MEDIAN: u32 = 42;
+const OP_HSL: u32 = 43;
 
 type Target = (wgpu::Texture, wgpu::TextureView);
 
@@ -79,9 +86,9 @@ pub(crate) struct FxStage {
     frames: u32,
     /// Working textures created so far (a steady stream of frames creates none).
     created: u64,
-    /// LUT tables by the address of their `Arc<Lut>`, which the entry keeps alive (so a new LUT
-    /// can't take a freed one's address and be drawn with its table).
-    luts: HashMap<usize, (Arc<Lut>, wgpu::Buffer)>,
+    /// LUT and curve tables by the address of their `Arc`, which the entry keeps alive (so a new
+    /// one can't take a freed one's address and be drawn with its table).
+    luts: HashMap<usize, (Table, wgpu::Buffer)>,
     luts_used: HashSet<usize>,
     /// Bound as the table of passes that read none.
     no_lut: wgpu::Buffer,
@@ -118,8 +125,39 @@ struct Step {
     /// Bokeh Blur's gather: its kernel (`filmcraft_render::vfx::bokeh_kernel`), read as the aux
     /// texture.
     kernel: Vec<(i32, i32, f32)>,
-    /// The table of a LUT pass.
-    lut: Option<Arc<Lut>>,
+    /// The table of a LUT or curves pass.
+    lut: Option<Table>,
+}
+
+/// A table a pass reads from its storage buffer.
+#[derive(Clone)]
+enum Table {
+    Lut(Arc<Lut>),
+    Curves(Arc<CurveTables>),
+}
+
+impl Table {
+    fn address(&self) -> usize {
+        match self {
+            Table::Lut(l) => Arc::as_ptr(l) as usize,
+            Table::Curves(c) => Arc::as_ptr(c) as usize,
+        }
+    }
+
+    /// `vec4`s it holds.
+    fn entries(&self) -> usize {
+        match self {
+            Table::Lut(l) => l.shaper.as_ref().map_or(0, |s| s.data.len()).saturating_add(l.cube.as_ref().map_or(0, |c| c.data.len())),
+            Table::Curves(c) => c.data.len(),
+        }
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        match self {
+            Table::Lut(l) => lut_bytes(l),
+            Table::Curves(c) => c.data.iter().flatten().flat_map(|v| v.to_le_bytes()).collect(),
+        }
+    }
 }
 
 fn step(code: u32, i1: [u32; 4], p: &[f32]) -> Step {
@@ -202,8 +240,50 @@ fn lut_step(l: &LumetriLut) -> Step {
         g1,
     ];
     let mut s = step(OP_LUT, [cube_n, shaper_n, mode, l.mix.is_some() as u32], &p);
-    s.lut = Some(l.lut.clone());
+    s.lut = Some(Table::Lut(l.lut.clone()));
     s
+}
+
+/// Set in a LUT pass's mix word: leave the signal encoded for the pass that follows.
+const LUT_KEEP_SIGNAL: u32 = 2;
+
+/// Look, wheels and curves (`Advanced::apply`): i1 = flags (1 wheels, 2 the picture is the grading
+/// signal already, 256 << c curve c), look, grading mode; p0 / p1 / p2 = the wheels, the look's
+/// Intensity in p0.w, and the grading numbers where `grade_enc` reads them.
+fn stages_step(a: &Advanced) -> Step {
+    let (mode, g0, g1) = grade_mode(a.grade);
+    let [sh, md, hi] = a.wheels.unwrap_or_default();
+    let present = a.curves.as_ref().map_or(0, |c| c.present);
+    let flags = a.wheels.is_some() as u32 | (a.look_lut.is_some() as u32) << 1 | present << 8;
+    let p = [sh[0], sh[1], sh[2], a.look_k, md[0], md[1], md[2], 0.0, hi[0], hi[1], hi[2], 0.0, 0.0, 0.0, 0.0, g0, 0.0, 0.0, 0.0, g1];
+    let mut s = step(OP_GRADE_STAGES, [flags, a.look, mode, 0], &p);
+    s.lut = a.curves.clone().map(Table::Curves);
+    s
+}
+
+/// HSL Secondary (`Secondary::apply`): the key, its refinement and the correction, or one pass when
+/// the key is used as it is.
+fn secondary_steps(h: &Secondary, out: &mut Vec<Step>) {
+    let (mode, g0, g1) = grade_mode(h.grade);
+    let p = [h.hue, h.hue_range, h.sat_min, h.luma_min, h.luma_max, h.soft, h.hue_shift, h.sat, h.temp, h.tint, 0.0, 0.0, 0.0, 0.0, 0.0, g0, 0.0, 0.0, 0.0, g1];
+    let mut refine = Vec::new();
+    if h.denoise > 0.0 {
+        refine.push(step(OP_HSL_MEDIAN, [h.median, 0, 0, 0], &[h.denoise.min(1.0)]));
+    }
+    boxes(&h.blur, false, true, &mut refine);
+    boxes(&h.blur, true, true, &mut refine);
+    let refined = !refine.is_empty();
+    if refined {
+        refine.insert(0, step(OP_HSL_KEY, [0, 0, mode, 0], &p));
+        // the picture is kept aside until the correction reads it
+        for s in &mut refine {
+            s.unsharp_blur = true;
+        }
+        out.append(&mut refine);
+    }
+    let mut s = step(OP_HSL, [h.show_mask, refined as u32, mode, 0], &p);
+    s.combine = refined;
+    out.push(s);
 }
 
 /// A LUT's table as the LUT pass reads it: the shaper's entries, then the cube's (red fastest),
@@ -358,6 +438,9 @@ fn steps(op: &FxOp, w: u32, h: u32) -> Vec<Step> {
             specular,
             input_lut,
             look_lut,
+            advanced,
+            secondary,
+            sharpen,
             ..
         } => {
             // the grading signal: mode 0 sRGB, 1 PQ (p3.w = norm), 2 HLG (p3.w = white, p4.w = OOTF exponent)
@@ -402,7 +485,20 @@ fn steps(op: &FxOp, w: u32, h: u32) -> Vec<Step> {
             ];
             out.push(step(OP_LUMETRI, [*creative_on as u32, *vignette_on as u32, mode, 0], &p));
             if let Some(l) = look_lut {
-                out.push(lut_step(l));
+                let mut s = lut_step(l);
+                if advanced.is_some() {
+                    s.i1[3] |= LUT_KEEP_SIGNAL;
+                }
+                out.push(s);
+            }
+            if let Some(a) = advanced {
+                out.push(stages_step(a));
+            }
+            if let Some(h) = secondary {
+                secondary_steps(h, &mut out);
+            }
+            if let Some(op) = sharpen {
+                out.extend(steps(op, w, h));
             }
         }
     }
@@ -554,22 +650,22 @@ impl FxStage {
         self.pool.is_empty() && self.luts.is_empty()
     }
 
-    /// The storage buffer holding `lut`'s table (uploaded on first use). None when the table is
+    /// The storage buffer holding a table (uploaded on first use). None when the table is
     /// larger than the device lets a shader read (`LumetriLut::gpu_ok` keeps such tables on the
     /// CPU; this guards callers that did not ask it).
-    fn lut_buffer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, lut: &Arc<Lut>) -> Option<wgpu::Buffer> {
-        let key = Arc::as_ptr(lut) as usize;
+    fn lut_buffer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, lut: &Table) -> Option<wgpu::Buffer> {
+        let key = lut.address();
         self.luts_used.insert(key);
         if let Some((_, buf)) = self.luts.get(&key) {
             return Some(buf.clone());
         }
-        let entries = lut.shaper.as_ref().map_or(0, |s| s.data.len()).saturating_add(lut.cube.as_ref().map_or(0, |c| c.data.len()));
+        let entries = lut.entries();
         let limits = device.limits();
         let max = limits.max_storage_buffer_binding_size.min(limits.max_buffer_size);
         if (entries as u64).saturating_mul(16) > max {
             return None;
         }
-        let bytes = lut_bytes(lut);
+        let bytes = lut.bytes();
         let buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("fx-lut"),
             size: bytes.len() as u64,

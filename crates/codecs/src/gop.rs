@@ -286,6 +286,9 @@ struct State {
     /// Highest pts output in this run. Earlier pictures can still be in flight
     /// when a later disposable sample is skipped.
     out_max: i64,
+    /// Pictures of this run shown before this may have been left out of the output
+    /// ([`VideoDecoder::skip_output_before`]).
+    out_from: i64,
     skipped: VecDeque<usize>,
     /// Decoded frames by presentation pts (bounded).
     frames: BTreeMap<i64, Arc<VideoFrame>>,
@@ -329,7 +332,7 @@ impl State {
         // If a gap aged out of the history, restart for an earlier index rather
         // than waiting for a picture that might never have been submitted.
         let known = self.skipped.len() < SKIP_HISTORY || self.skipped.front().is_some_and(|&oldest| i >= oldest);
-        self.start <= i && pts > self.out_max && known && self.skipped.binary_search(&i).is_err()
+        self.start <= i && pts > self.out_max && pts >= self.out_from && known && self.skipped.binary_search(&i).is_err()
     }
 
     /// Give up the decoder (and the spare intra decoders): the next request that has to decode
@@ -808,6 +811,7 @@ impl GopCache {
                 next: usize::MAX,
                 start: 0,
                 out_max: i64::MIN,
+                out_from: i64::MIN,
                 skipped: VecDeque::new(),
                 frames: BTreeMap::new(),
                 drafts: Default::default(),
@@ -1234,6 +1238,7 @@ impl GopCache {
             st.next = key;
             st.start = key;
             st.out_max = i64::MIN;
+            st.out_from = i64::MIN;
             st.skipped.clear();
         }
         let limit = (i.max(st.next) + 64).min(n);
@@ -1242,6 +1247,9 @@ impl GopCache {
             return Err(CodecError::Decode("no video decoder".into()));
         };
         decoder.set_draft(draft);
+        if decoder.skip_output_before(late) {
+            st.out_from = st.out_from.max(late);
+        }
         // what this decode produced, kept apart from the cache: eviction may drop the only eligible fallback
         let mut mine: Option<Taken> = None;
         let keep = |mine: &mut Option<Taken>, t: Option<Taken>| {
@@ -1358,6 +1366,45 @@ impl GopCache {
             *next = usize::MAX;
         }
         Ok(out)
+    }
+
+    /// The pictures of the sync samples, at least `spacing` (track units) apart, in order, on a
+    /// decoder of their own: `each` gets a picture's timestamp, the picture and the clockwise
+    /// quarter turns still to apply, and ends the walk with false. The cache is left alone, so a
+    /// request never waits for this. A sync sample that does not decode is left out.
+    pub fn key_pictures(&self, s: &dyn VideoSamples, spacing: i64, each: &mut dyn FnMut(i64, &VideoFrame, u8) -> bool) -> crate::Result<()> {
+        let mut decoder: Option<Box<dyn VideoDecoder>> = None;
+        let mut last: Option<i64> = None;
+        for i in 0..s.count() {
+            let pts = s.pts(i);
+            if s.sync_before(i) != i || last.is_some_and(|l| pts.saturating_sub(l) < spacing) {
+                continue;
+            }
+            if filmcraft_media::cancel::cancelled() {
+                return Err(CodecError::Cancelled);
+            }
+            let data = s.read(i)?;
+            let d = match &mut decoder {
+                Some(d) => {
+                    d.reset();
+                    d
+                }
+                none => none.insert(decoder_for(s, false)?),
+            };
+            let shown = |pictures: Vec<crate::video::DecodedFrame>| pictures.into_iter().find(|p| p.pts == pts);
+            let Ok(out) = d.decode(&data, pts) else { continue };
+            let Some(picture) = shown(out).or_else(|| shown(d.flush())) else { continue };
+            let pixels = picture.frame.cpu_pixels().map_err(CodecError::Decode)?;
+            last = Some(pts);
+            let more = match self.crop {
+                Some(_) => each(pts, &self.finish(pixels), 0),
+                None => each(pts, &self.colored(pixels), self.rotation),
+            };
+            if !more {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// Intra-only streams: decode the one sample outside the lock, so several frame workers

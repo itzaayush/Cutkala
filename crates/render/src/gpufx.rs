@@ -18,6 +18,7 @@ use rayon::prelude::*;
 
 use crate::effects::{FxCtx, b, choice, color, dec, enc, f, gaussian_boxes, grade_space, lift_scale, on, point, text, within_unit};
 use crate::image::Image;
+use crate::lumetri_stages::{Advanced, Secondary};
 
 /// The largest 3D cube (entries per side) a [`LumetriLut`] takes to the GPU; larger ones (a
 /// 129³ cube is 34 MB of storage per layer) stay on the CPU.
@@ -287,7 +288,13 @@ pub enum FxOp {
         input_lut: Option<LumetriLut>,
         /// Creative ▸ Look LUT, applied after the grade.
         look_lut: Option<LumetriLut>,
-        gpu_capable: bool,
+        /// Look, wheels and curves, when there is more than a Look LUT. It includes that LUT, which
+        /// the GPU runs as `look_lut` just before.
+        advanced: Option<Advanced>,
+        /// HSL Secondary, after them.
+        secondary: Option<Secondary>,
+        /// Creative ▸ Sharpen, last: an [`FxOp::Unsharp`].
+        sharpen: Option<Box<FxOp>>,
     },
 }
 
@@ -656,7 +663,6 @@ impl FxOp {
                 FxOp::VideoLimiter { max: 1.0 + clip_level / 100.0, comp: comp_val, axis, warn, warning_color: wc }
             }
             "lumetri" => {
-                use crate::effects::{curve_param, is_identity_curve, wheel_rgb};
                 let (basic_on, creative_on, vignette_on) = (on(e, "basic_on"), on(e, "creative_on"), on(e, "vignette_on"));
                 let gs = grade_space(e, cx, "hdr_white");
                 let is_hdr = gs.is_hdr();
@@ -664,28 +670,12 @@ impl FxOp {
                 // entry that is gone) applies none, and then the procedural Look menu applies
                 let input_lut = if basic_on { crate::luts::resolve(cx.project, text(e, "input_lut")) } else { None };
                 let look_lut = if creative_on { crate::luts::resolve(cx.project, text(e, "look_lut")) } else { None };
-                let look = if creative_on && look_lut.is_none() { choice(e, "look") } else { 0 };
                 let sharpen = if creative_on { f(e, "sharpen", cx) / 100.0 } else { 0.0 };
-
-                let curves_on = on(e, "curves_on");
-                let has_curves = curves_on && {
-                    ["curve_luma", "curve_red", "curve_green", "curve_blue"].iter().any(|id| curve_param(e, id, cx).is_some_and(|c| !is_identity_curve(&c)))
-                        || ["hue_vs_sat", "hue_vs_hue", "hue_vs_luma", "luma_vs_sat", "sat_vs_sat"]
-                            .iter()
-                            .any(|id| curve_param(e, id, cx).is_some_and(|c| !c.is_empty()))
-                };
-
-                let wheels_on = on(e, "wheels_on");
-                let has_wheels = wheels_on && {
-                    let v2 = |id: &str| e.param(id).map(|p| p.vec2_at(cx.t)).unwrap_or_default();
-                    let (ws, wm, wh) = (wheel_rgb(v2("wheel_shadows")), wheel_rgb(v2("wheel_midtones")), wheel_rgb(v2("wheel_highlights")));
-                    let (ls, lm, lh) = (f(e, "wheel_shadows_l", cx) / 100.0, f(e, "wheel_midtones_l", cx) / 100.0, f(e, "wheel_highlights_l", cx) / 100.0);
-                    ws.iter().chain(&wm).chain(&wh).any(|v| v.abs() > 1e-5) || (ls.abs() + lm.abs() + lh.abs() > 1e-5)
-                };
-
-                let hsl_on = b(e, "hsl_on");
-
-                let gpu_capable = look == 0 && sharpen.abs() <= 1e-3 && !has_curves && !has_wheels && !hsl_on;
+                let sharpen = (sharpen.abs() > 1e-3).then(|| {
+                    let r = 1.2 * cx.px_scale.max(0.35);
+                    let (rx, ry) = gaussian_boxes(w, h, r, r);
+                    Box::new(FxOp::Unsharp { rx, ry, amount: sharpen.max(-1.0), threshold: 0.0 })
+                });
 
                 let bf = |id: &str| if basic_on { f(e, id, cx) } else { 0.0 };
                 let temp = bf("temperature") / 100.0;
@@ -736,7 +726,9 @@ impl FxOp {
                         grade: grade_space(e, cx, "curves_hdr_range"),
                         mix: Some(f(e, "look_intensity", cx) / 100.0),
                     }),
-                    gpu_capable,
+                    advanced: Advanced::eval(e, cx).filter(|a| !a.only_a_lut()),
+                    secondary: Secondary::eval(e, cx),
+                    sharpen,
                 }
             }
             _ => return None,
@@ -808,10 +800,14 @@ impl FxOp {
                 specular,
                 input_lut,
                 look_lut,
-                gpu_capable,
+                advanced,
+                secondary,
+                sharpen,
                 ..
             } => {
-                *gpu_capable
+                advanced.as_ref().is_none_or(Advanced::gpu_ok)
+                    && secondary.as_ref().is_none_or(Secondary::gpu_ok)
+                    && sharpen.as_ref().is_none_or(|op| op.gpu_ok())
                     && input_lut.as_ref().is_none_or(LumetriLut::gpu_ok)
                     && look_lut.as_ref().is_none_or(LumetriLut::gpu_ok)
                     && specular.is_finite()
@@ -1178,6 +1174,9 @@ impl FxOp {
                 specular,
                 input_lut,
                 look_lut,
+                advanced,
+                secondary,
+                sharpen,
                 ..
             } => {
                 let (gs, specular) = (*grade, *specular);
@@ -1255,10 +1254,18 @@ impl FxOp {
                     }
                     gs.decode(v)
                 });
-                // the Look is a pass of its own after the grade, as `lumetri_advanced` after
-                // `fn lumetri`'s pass (and the GPU's LUT pass after its grade pass)
-                if let Some(l) = look_lut {
-                    img.map_rgb(|c, _, _| l.apply(c));
+                // the Look is a pass of its own after the grade, as in `fn lumetri` (and the GPU's
+                // LUT pass after its grade pass)
+                match (advanced, look_lut) {
+                    (Some(stages), _) => stages.apply(img),
+                    (None, Some(l)) => img.map_rgb(|c, _, _| l.apply(c)),
+                    (None, None) => {}
+                }
+                if let Some(secondary) = secondary {
+                    secondary.apply(img);
+                }
+                if let Some(op) = sharpen {
+                    op.apply(img);
                 }
             }
         }

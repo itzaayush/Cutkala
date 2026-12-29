@@ -16,7 +16,8 @@ M2_LIKE_AFFINITY = 0xF0055  # i7-13850HX: fast cores 0,2,4,6 (one thread each) +
 
 
 class App:
-    def __init__(self, exe, data_dir, port=9886, env=None, affinity=None):
+    def __init__(self, exe, data_dir, port=None, env=None, affinity=None):
+        port = port or int(os.environ.get("CUTKALA_PORT", 9886))
         os.makedirs(data_dir, exist_ok=True)
         self.token = secrets.token_hex(32)
         full_env = {**os.environ, "FILMCRAFT_CONTROL_TOKEN": self.token, **(env or {})}

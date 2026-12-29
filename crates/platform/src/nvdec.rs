@@ -159,6 +159,11 @@ impl VideoDecoder for NvDecoder {
         self.session.reset();
     }
 
+    fn skip_output_before(&mut self, pts: i64) -> bool {
+        self.session.skip_output_before(pts);
+        true
+    }
+
     fn name(&self) -> &str {
         self.name
     }

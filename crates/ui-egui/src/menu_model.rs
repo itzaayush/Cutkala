@@ -245,22 +245,10 @@ pub(crate) fn sync(app: &mut FilmcraftApp, ctx: &egui::Context) {
     // The rows read the preferences, the workspaces and the theme client, which carry no revision to key on, so the
     // bar is laid out and given its keymap and states each pass, and `app.menu_bar` is written (its revision moves)
     // only when the result differs from what it holds.
-    let mut fresh = Tracked::new(build(app));
-    apply_keymap(&mut fresh, app.session.shortcuts.keymap());
-    let states: std::collections::HashMap<String, (bool, Option<bool>)> =
-        fresh.items().into_iter().map(|it| (it.command.id.clone(), menus::state_of(app, &it.command.id))).collect();
-    apply_state(&mut fresh, |command| {
-        let (mut enabled, checked) = states.get(&command.id).copied().unwrap_or((true, None));
-        // AppKit sends no disabled item's command, so the Edit items a text editor takes stay enabled
-        enabled |= editing && menus::text_keeps_enabled(&command.id, field);
-        let mut state = ItemState::default();
-        state.enabled = enabled;
-        state.checked = checked;
-        state
-    });
-    if *fresh != *app.menu_bar {
-        let built = (*fresh).clone();
-        app.menu_bar.edit(|current| *current = built);
+    // While the picture moves this is done a few times a second.
+    let version = app.quiet.version("menu bar");
+    if version.is_none() || std::mem::replace(&mut app.menu_version, version) != version {
+        refresh(app, field, editing);
     }
     let gate = Gate::default().text_editing(editing);
     let generation = menus::catalog_generation(app);
@@ -287,6 +275,28 @@ pub(crate) fn sync(app: &mut FilmcraftApp, ctx: &egui::Context) {
         if let Err(e) = menus::invoke(app, ctx, &command.id, command.params) {
             app.ui.status = e;
         }
+    }
+}
+
+/// Lay out `app.menu_bar` with its keymap and states; `field` and `editing` say whether text is being
+/// edited, in a field or on the monitor.
+fn refresh(app: &mut FilmcraftApp, field: bool, editing: bool) {
+    let mut fresh = Tracked::new(build(app));
+    apply_keymap(&mut fresh, app.session.shortcuts.keymap());
+    let states: std::collections::HashMap<String, (bool, Option<bool>)> =
+        fresh.items().into_iter().map(|it| (it.command.id.clone(), menus::state_of(app, &it.command.id))).collect();
+    apply_state(&mut fresh, |command| {
+        let (mut enabled, checked) = states.get(&command.id).copied().unwrap_or((true, None));
+        // AppKit sends no disabled item's command, so the Edit items a text editor takes stay enabled
+        enabled |= editing && menus::text_keeps_enabled(&command.id, field);
+        let mut state = ItemState::default();
+        state.enabled = enabled;
+        state.checked = checked;
+        state
+    });
+    if *fresh != *app.menu_bar {
+        let built = (*fresh).clone();
+        app.menu_bar.edit(|current| *current = built);
     }
 }
 

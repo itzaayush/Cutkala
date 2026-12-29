@@ -68,6 +68,7 @@ impl FilmcraftApp {
         }
         let ctx = ui.ctx().clone();
         self.settle_project_open();
+        self.frames.want_strips(&self.session.project, || self.session.media_cache_dir());
         // Text to Speech panel selection and its repaint cadence are presentation state; they do
         // not poll a background queue.
         panels::tts::follow_selection(self);

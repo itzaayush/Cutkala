@@ -45,6 +45,12 @@ pub trait VideoDecoder: Send {
     /// shortcuts that only change pictures nothing references, which come out flagged
     /// [`DecodedFrame::draft`]. Decoders without such a mode ignore it.
     fn set_draft(&mut self, _on: bool) {}
+    /// Pictures shown before `pts` are only wanted as references from now on: they may be left out
+    /// of the output, which on a hardware decoder saves copying each one out. False when the
+    /// decoder outputs them all the same.
+    fn skip_output_before(&mut self, _pts: i64) -> bool {
+        false
+    }
     /// The decoder has not made its session yet and takes its parameters from the first key
     /// frame (a lazily set-up hardware VP9 decoder). False once it is running, and for decoders
     /// set up from the sample entry up front.
@@ -226,6 +232,9 @@ impl VideoDecoder for WithTolerance {
     }
     fn set_draft(&mut self, on: bool) {
         self.0.set_draft(on);
+    }
+    fn skip_output_before(&mut self, pts: i64) -> bool {
+        self.0.skip_output_before(pts)
     }
     fn thread_limited(&self) -> bool {
         self.0.thread_limited()

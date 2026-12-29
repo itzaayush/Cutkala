@@ -870,6 +870,14 @@ impl MediaSource for MkvSource {
         Ok(self.video.frame_late_unturned(&MkvVideo { src: self, track: ti }, target, late)?)
     }
 
+    fn key_pictures(&self, spacing: Tick, each: &mut dyn FnMut(Tick, &VideoFrame, u8) -> bool) -> Result<(), MediaError> {
+        let Some((ti, track)) = self.vtrack.and_then(|ti| Some((ti, self.file.tracks.get(ti)?))) else { return Ok(()) };
+        let (num, den) = tb(track);
+        let samples = MkvVideo { src: self, track: ti };
+        let shown = |pts: i64| Tick::from_rational(pts, num, den);
+        Ok(self.video.key_pictures(&samples, spacing.to_rational_round(num, den), &mut |pts, frame, turns| each(shown(pts), frame, turns))?)
+    }
+
     fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> Result<AudioBuffer, MediaError> {
         self.audio_stream(0, start, frames, sample_rate)
     }

@@ -304,6 +304,10 @@ impl VideoDecoder for HybridDecoder {
             self.vp9_baseline_deferred && matches!(&self.info, StreamInfo::Frame(i) if i.codec == filmcraft_codecs::hw::FrameCodec::Vp9);
     }
 
+    fn skip_output_before(&mut self, pts: i64) -> bool {
+        self.hw.as_mut().is_some_and(|hw| hw.skip_output_before(pts))
+    }
+
     fn name(&self) -> &str {
         match (&self.hw, &self.sw) {
             (Some(hw), _) => hw.name(),

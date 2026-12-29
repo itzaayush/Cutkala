@@ -21,6 +21,7 @@ pub mod raw;
 pub mod reader;
 pub mod sequence;
 pub mod still;
+pub mod strip;
 pub mod tga;
 pub mod wav;
 
@@ -272,6 +273,13 @@ pub trait MediaSource: Send + Sync {
     /// to it (0: upright, as `video_frame` returns it).
     fn video_frame_unturned(&self, req: FrameRequest) -> Result<(Arc<VideoFrame>, u8)> {
         self.video_frame(req).map(|f| (f, 0))
+    }
+    /// Decode the pictures the file stores whole (its key frames), those at least `spacing` apart,
+    /// in order. `each` gets the time a picture is shown from, the picture, and the clockwise
+    /// quarter turns still to apply to it; false ends the walk. A source that has no such pictures,
+    /// or doesn't know them, calls it for none. Requests for frames never wait for this.
+    fn key_pictures(&self, _spacing: Tick, _each: &mut dyn FnMut(Tick, &VideoFrame, u8) -> bool) -> Result<()> {
+        Ok(())
     }
     /// `frames` audio frames starting at sample index `start` (at `sample_rate`, media time).
     fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> Result<AudioBuffer>;
