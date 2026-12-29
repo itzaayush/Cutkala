@@ -211,6 +211,11 @@ fn frames_drawn_at_once_share_their_work_and_never_wait_for_themselves() {
                 all.into_iter().map(|t| t.join().unwrap()).collect()
             });
             assert!((0..4).all(|i| apart(&shots[i], &shots[i + 4]).0 == 0.0));
+            let LayerContent::Text(t) = eval_layer(&e, Tick::ZERO, (900, 600)).unwrap().content else { unreachable!() };
+            let mut spec = eval_layer(&e, Tick::ZERO, (900, 600)).unwrap();
+            spec.motion = TextMotion::of(&e, Tick::ZERO, 0.1, LENGTH);
+            let key = shape_key(&spec, &t, true, By::Letter);
+            assert!(SHELF.lock().unwrap().kept.iter().filter(|k| k.key == key).count() <= 1, "prepared once");
         }
         done.send(()).unwrap();
     });

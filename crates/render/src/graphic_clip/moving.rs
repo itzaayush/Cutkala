@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 
 use filmcraft_project::graphic::{Animated, LayerSpec, StrokeStyle, TextProps};
 use filmcraft_project::text_motion::{By, Place, Pose, TextMotion};
@@ -1468,29 +1468,65 @@ struct Kept {
     text: Arc<Prepared>,
 }
 
+#[derive(Default)]
+struct Shelf {
+    clock: u64,
+    kept: Vec<Kept>,
+    /// Texts some thread is preparing right now: key and transform.
+    making: Vec<(u64, Xform)>,
+}
+
+static SHELF: Mutex<Shelf> = Mutex::new(Shelf { clock: 0, kept: Vec::new(), making: Vec::new() });
+static MADE: Condvar = Condvar::new();
+
+/// Takes a text off the list of those in the making, also when preparing it failed.
+struct Making(u64, Xform);
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        let mut c = SHELF.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(i) = c.making.iter().position(|m| m.0 == self.0 && m.1 == self.1) {
+            c.making.swap_remove(i);
+        }
+        MADE.notify_all();
+    }
+}
+
+/// The text ready to be drawn under `m`: kept from an earlier frame, or prepared now. Frames that
+/// need the same text at once share one preparation.
 fn prepared(spec: &LayerSpec, t: &TextProps, m: &Xform, snap: bool, by: By) -> Arc<Prepared> {
-    static C: Mutex<(u64, Vec<Kept>)> = Mutex::new((0, Vec::new()));
     let key = shape_key(spec, t, snap, by);
-    {
-        let mut c = C.lock().unwrap_or_else(PoisonError::into_inner);
-        c.0 += 1;
-        let now = c.0;
-        if let Some(k) = c.1.iter_mut().find(|k| k.key == key && serves(&k.text.m, m, snap)) {
+    // a thread of the pool must not wait: the text may be waiting for that very thread
+    let may_wait = rayon::current_thread_index().is_none();
+    let mut c = SHELF.lock().unwrap_or_else(PoisonError::into_inner);
+    loop {
+        c.clock += 1;
+        let now = c.clock;
+        if let Some(k) = c.kept.iter_mut().find(|k| k.key == key && serves(&k.text.m, m, snap)) {
             k.used = now;
             return k.text.clone();
         }
+        if !(may_wait && c.making.iter().any(|(k, of)| *k == key && serves(of, m, snap))) {
+            break;
+        }
+        c = MADE.wait(c).unwrap_or_else(PoisonError::into_inner);
     }
+    c.making.push((key, *m));
+    drop(c);
+    let making = Making(key, *m);
     let text = Arc::new(Prepared::new(spec, t, m, snap, by, spec.motion.is_none()));
-    let mut c = C.lock().unwrap_or_else(PoisonError::into_inner);
-    let now = c.0;
-    c.1.push(Kept { key, used: now, text: text.clone() });
-    let mut held = c.1.iter().map(|k| k.text.bytes).sum::<usize>();
-    while c.1.len() > 1
-        && (c.1.len() > MAX_PREPARED || held > MAX_PREPARED_BYTES)
-        && let Some(i) = (0..c.1.len() - 1).min_by_key(|&i| c.1[i].used)
+    let mut c = SHELF.lock().unwrap_or_else(PoisonError::into_inner);
+    let used = c.clock;
+    c.kept.push(Kept { key, used, text: text.clone() });
+    let mut held = c.kept.iter().map(|k| k.text.bytes).sum::<usize>();
+    while c.kept.len() > 1
+        && (c.kept.len() > MAX_PREPARED || held > MAX_PREPARED_BYTES)
+        && let Some(i) = (0..c.kept.len() - 1).min_by_key(|&i| c.kept[i].used)
     {
-        held -= c.1.remove(i).text.bytes;
+        held -= c.kept.remove(i).text.bytes;
     }
+    drop(c);
+    drop(making);
     text
 }
 
