@@ -10,13 +10,14 @@
 //! At rest the pieces add up to the picture [`raster_layer`](super::raster_layer) draws: all
 //! shadows lie under all boxes, these under all strokes, and these under all fills.
 
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use filmcraft_project::graphic::{Animated, LayerSpec, StrokeStyle, TextProps};
 use filmcraft_project::text_motion::{By, Place, Pose, TextMotion};
 use filmcraft_text::raster::{Edges, IDENTITY, Window, Xform, apply, compose, fill_into, window_of, xform_scale};
-use filmcraft_text::{Layout, Mask, Path, StrokeKind, Units, layout_rich, mask, render};
+use filmcraft_text::{Glyph, Layout, Mask, Path, StrokeKind, Units, layout_rich, mask, render};
 use rayon::prelude::*;
 
 use super::{LayerRaster, background_boxes, invert_xform, stroke_kind, text_runs, text_styles};
@@ -29,6 +30,7 @@ const MIN_OPACITY: f32 = 1e-3;
 /// Prepared texts kept, and the most memory they may take together.
 const MAX_PREPARED: usize = 24;
 const MAX_PREPARED_BYTES: usize = 256 << 20;
+const MAX_FIELD_BYTES: usize = 96 << 20;
 
 /// One channel sampled on a grid: coverage, or distance to an outline. The outermost samples are
 /// empty, so sampling between them fades out.
@@ -62,6 +64,7 @@ impl Pic {
         }
         let straight = inv[0] * k == 1.0 && inv[1] == 0.0;
         let mut mixed: Vec<f32> = Vec::new();
+        let empty = value(0.0) == 0.0;
         for (row, y) in out.chunks_exact_mut(row_w).zip(win[1]..) {
             let (x0, y0) = apply(inv, win[0] as f32 + 0.5, y as f32 + 0.5);
             let (u, v) = ((x0 - self.at.0) * k - 0.5, (y0 - self.at.1) * k - 0.5);
@@ -104,6 +107,24 @@ impl Pic {
                 if mixed.len() < 2 {
                     continue;
                 }
+                if du <= 0.5 {
+                    // between two samples the values lie on a line
+                    let u = u - first as f32;
+                    let mut i = from;
+                    for (j, pair) in mixed.windows(2).enumerate() {
+                        let end = (((j as f32 + 1.0 - u) / du).ceil().max(0.0) as usize).min(to);
+                        if i >= end || pair[0] == 0.0 && pair[1] == 0.0 && empty {
+                            i = i.max(end);
+                            continue;
+                        }
+                        let (rise, v) = ((pair[1] - pair[0]) * du, pair[0] + (pair[1] - pair[0]) * (u + du * i as f32 - j as f32));
+                        for (n, o) in (0i32..).zip(&mut row[i..end]) {
+                            *o += value(v + rise * n as f32);
+                        }
+                        i = end;
+                    }
+                    continue;
+                }
                 let most = (mixed.len() - 2) as i32;
                 for (i, o) in (from as i32..).zip(&mut row[from..to.max(from)]) {
                     let x = u - first as f32 + du * i as f32;
@@ -144,6 +165,21 @@ impl Pic {
             return Pic { w, h, a: m.a, at, step: self.step, var };
         }
         Pic { w, h, a: m.a, at, step: self.step, var }.halved()
+    }
+
+    /// A share of the way from this picture to a softer one, on this one's grid.
+    fn mixed(&self, soft: &Pic, share: f32) -> Pic {
+        let (own, all) = (self.bounds(), soft.bounds());
+        let more = |v: f32| (v / self.step).ceil().max(0.0) as usize;
+        let (left, top) = (more(own[0] - all[0]), more(own[1] - all[1]));
+        let (w, h) = (self.w + left + more(all[2] - own[2]), self.h + top + more(all[3] - own[3]));
+        let at = (self.at.0 - left as f32 * self.step, self.at.1 - top as f32 * self.step);
+        let mut a = vec![0.0; w * h];
+        soft.draw(&[self.step, 0.0, 0.0, self.step, at.0, at.1], [0, 0, w as i32, h as i32], &mut a, |v| v * share);
+        for (to, from) in a.chunks_exact_mut(w).skip(top).zip(self.a.chunks_exact(self.w)) {
+            to[left..].iter_mut().zip(from).for_each(|(o, v)| *o += v * (1.0 - share));
+        }
+        Pic { w, h, a, at, step: self.step, var: self.var + (soft.var - self.var) * share }
     }
 
     /// The same on a grid twice as coarse, with an empty sample all around.
@@ -207,8 +243,16 @@ struct Part {
 #[derive(Debug)]
 struct Field {
     run: Option<u16>,
-    pic: Pic,
+    pic: Arc<Pic>,
+    /// Picture → pixels at rest.
+    place: Xform,
     soft: [Levels; 2],
+}
+
+impl Field {
+    fn bounds(&self) -> [f32; 4] {
+        bounds_under(self.pic.bounds(), &self.place)
+    }
 }
 
 /// What moves as one: a letter, word or line.
@@ -238,6 +282,8 @@ struct Prepared {
     glyphs: Vec<(Arc<Edges>, Xform)>,
     pieces: Vec<Piece>,
     boxes: Vec<Backing>,
+    /// The shadow of everything, if no part of it moves on its own.
+    shadow: Option<Pic>,
     /// Top and bottom of the ink of every line, in layer pixels.
     ink: Vec<[f32; 4]>,
     bytes: usize,
@@ -245,6 +291,11 @@ struct Prepared {
 
 fn meet(a: Window, b: Window) -> Window {
     [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
+}
+
+/// The whole pixels of `b` and `pad` more on every side.
+fn grown_window(b: [f32; 4], pad: f32) -> Window {
+    [(b[0] - pad).floor() as i32, (b[1] - pad).floor() as i32, (b[2] + pad).ceil() as i32, (b[3] + pad).ceil() as i32]
 }
 
 fn join(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
@@ -258,7 +309,7 @@ fn bounds_under(b: [f32; 4], m: &Xform) -> [f32; 4] {
 }
 
 impl Prepared {
-    fn new(spec: &LayerSpec, t: &TextProps, m: &Xform, snap: bool, by: By) -> Prepared {
+    fn new(spec: &LayerSpec, t: &TextProps, m: &Xform, snap: bool, by: By, whole: bool) -> Prepared {
         let ap = &spec.appearance;
         let s = xform_scale(m).max(1e-6);
         let (st, ps) = text_styles(t);
@@ -305,7 +356,7 @@ impl Prepared {
                 piece.parts[i].bounds = join(piece.parts[i].bounds, bounds_under(edges.bounds, place));
             }
         }
-        let mut lines: std::collections::BTreeMap<(usize, usize), Path> = Default::default();
+        let mut lines: BTreeMap<(usize, usize), Path> = Default::default();
         for (d, letter, r) in &units.decorations {
             let p = piece_of(*letter);
             let i = part(&mut pieces[p], layout.underline_runs.get(*d).copied().unwrap_or(0));
@@ -333,11 +384,15 @@ impl Prepared {
                 })
                 .collect()
         });
-        let mut p = Prepared { m: *m, layout, units, glyphs, pieces, boxes, ink: Vec::new(), bytes: 0 };
-        p.add_fields(spec, s, snap);
-        p.add_shadows(spec, s, snap);
+        let mut p = Prepared { m: *m, layout, units, glyphs, pieces, boxes, shadow: None, ink: Vec::new(), bytes: 0 };
+        p.add_fields(spec, s, snap, by == By::Letter && !snap);
+        if whole && !snap {
+            p.shadow = p.whole_shadow(spec, s);
+        } else {
+            p.add_shadows(spec, s, snap);
+        }
         p.add_ink(spec, s);
-        p.bytes = p.pieces.iter().flat_map(|p| p.fields.iter().map(|f| &f.pic).chain(p.shadow.iter().map(|s| &s.0))).map(Pic::bytes).sum::<usize>()
+        p.bytes = p.pieces.iter().flat_map(|p| p.fields.iter().map(|f| &*f.pic).chain(p.shadow.iter().map(|s| &s.0))).map(Pic::bytes).sum::<usize>()
             + p.boxes.iter().filter_map(|b| b.shadow.as_ref()).map(|s| s.0.bytes()).sum::<usize>();
         p
     }
@@ -349,7 +404,7 @@ impl Prepared {
         if b[0] > b[2] {
             return None;
         }
-        let win = [(b[0] - pad).floor() as i32, (b[1] - pad).floor() as i32, (b[2] + pad).ceil() as i32, (b[3] + pad).ceil() as i32];
+        let win = grown_window(b, pad);
         let (w, h) = ((win[2] - win[0]) as usize, (win[3] - win[1]) as usize);
         if w.saturating_mul(h) > 64 << 20 {
             return None;
@@ -377,7 +432,7 @@ impl Prepared {
         Some(Pic::new(cover, win[0], win[1]))
     }
 
-    fn add_fields(&mut self, spec: &LayerSpec, s: f32, snap: bool) {
+    fn add_fields(&mut self, spec: &LayerSpec, s: f32, snap: bool, letters: bool) {
         let ap = &spec.appearance;
         if ap.strokes.is_empty() {
             return;
@@ -389,14 +444,125 @@ impl Prepared {
         pieces.par_iter_mut().for_each(|piece| {
             let runs = piece.parts.iter().filter(|_| mixed).map(|p| Some(p.run));
             for run in whole.then_some(None).into_iter().chain(runs).collect::<Vec<_>>() {
-                if let Some(mut pic) = self.still_cover(piece, run, snap, widest * s + 3.0) {
+                let known = if letters { self.letter_field(piece, run, widest * s) } else { None };
+                if let Some((pic, place)) = known {
+                    piece.fields.push(Field { run, pic, place, soft: Default::default() });
+                } else if let Some(mut pic) = self.still_cover(piece, run, snap, widest * s + 3.0) {
                     let cover = Mask { w: pic.w, h: pic.h, a: std::mem::take(&mut pic.a) };
                     pic.a = mask::signed_distance(&cover);
-                    piece.fields.push(Field { run, pic, soft: Default::default() });
+                    piece.fields.push(Field { run, pic: Arc::new(pic), place: IDENTITY, soft: Default::default() });
                 }
             }
         });
         self.pieces = pieces;
+    }
+
+    /// Distances for one letter drawn at a round size, and how they lead to pixels at rest. Cached, so
+    /// letters that spread or grow by keyframes cost no new ones.
+    fn letter_field(&self, piece: &Piece, run: Option<u16>, width: f32) -> Option<(Arc<Pic>, Xform)> {
+        type Key = (Vec<(usize, u32, bool, bool, i32, i32)>, u32, u32);
+        static C: Mutex<(usize, BTreeMap<Key, Arc<Pic>>)> = Mutex::new((0, BTreeMap::new()));
+        let parts = || piece.parts.iter().filter(|p| run.is_none_or(|r| p.run == r));
+        if parts().any(|p| p.lines.is_some()) {
+            return None;
+        }
+        let glyphs: Vec<&Glyph> = parts().flat_map(|p| &p.glyphs).map(|&g| &self.layout.glyphs[g]).collect();
+        let first = *glyphs.first()?;
+        let (size, turn, at) = render::glyph_at_rest(first, &self.m, false);
+        let shown = size * xform_scale(&turn);
+        let even = (turn[0] - turn[3]).abs() < 1e-4 * turn[0].abs().max(1.0) && (turn[1] + turn[2]).abs() < 1e-4;
+        if !even || shown < 1.0 || glyphs.iter().any(|g| g.size != first.size) {
+            return None;
+        }
+        // half steps between the powers of two
+        let drawn = ((shown.log2() * 2.0).ceil() / 2.0).exp2();
+        let pad = (((width * drawn / shown) as u32) + 3).next_multiple_of(16);
+        let part = |v: f32| (v / first.size * 256.0).round() as i32;
+        let key: Key =
+            (glyphs.iter().map(|g| (g.face, g.id, g.synth_bold, g.synth_italic, part(g.x - first.x), part(g.y - first.y))).collect(), drawn.to_bits(), pad);
+        let k = size / drawn;
+        let place = [turn[0] * k, turn[1] * k, turn[2] * k, turn[3] * k, at.0, at.1];
+        if let Some(pic) = C.lock().unwrap_or_else(PoisonError::into_inner).1.get(&key) {
+            return Some((pic.clone(), place));
+        }
+        let outlines: Vec<(Arc<Edges>, Xform)> = glyphs
+            .iter()
+            .zip(&key.0)
+            .map(|(g, k)| {
+                let (edges, scale) = render::glyph_edges(g, drawn);
+                (edges, [scale, 0.0, 0.0, scale, k.4 as f32 / 256.0 * drawn, k.5 as f32 / 256.0 * drawn])
+            })
+            .collect();
+        let inked = outlines.iter().filter(|(e, _)| e.bounds[2] > e.bounds[0]);
+        let b = inked.fold(NOWHERE, |b, (e, m)| join(b, bounds_under(e.bounds, m)));
+        if b[0] > b[2] {
+            return None;
+        }
+        let win = grown_window(b, pad as f32);
+        let mut cover = Mask::new((win[2] - win[0]) as usize, (win[3] - win[1]) as usize);
+        let mut acc = Vec::new();
+        outlines.iter().for_each(|(e, m)| e.draw(m, win, &mut acc, &mut cover.a));
+        cover.a = mask::signed_distance(&cover);
+        let pic = Arc::new(Pic::new(cover, win[0], win[1]));
+        let mut c = C.lock().unwrap_or_else(PoisonError::into_inner);
+        if c.0 + pic.bytes() > MAX_FIELD_BYTES {
+            *c = Default::default();
+        }
+        c.0 += pic.bytes();
+        c.1.insert(key, pic.clone());
+        Some((pic, place))
+    }
+
+    /// The shadow of the whole text and its boxes, on a grid as coarse as its softness allows.
+    fn whole_shadow(&self, spec: &LayerSpec, s: f32) -> Option<Pic> {
+        let ap = &spec.appearance;
+        let sh = ap.shadow.as_ref()?;
+        let (size, sigma) = (sh.size * s, sh.blur * s / 3.0);
+        // a grid on which this blur is a whole number of samples wide
+        let r = if sigma < 0.3 { 0.0 } else { ((sigma * sigma + 0.25).sqrt() - 0.5).round().clamp(1.0, 3.0) };
+        let step = if r > 0.0 { (sigma / (r * r + r).sqrt()).max(0.7) } else { 1.0 };
+        let b = self.pieces.iter().fold(NOWHERE, |b, p| p.fields.iter().map(Field::bounds).chain(p.parts.iter().map(|p| p.bounds)).fold(b, join));
+        let b = self.boxes.iter().fold(b, |b, k| join(b, k.edges.bounds));
+        if b[0] > b[2] {
+            return None;
+        }
+        let win = grown_window(b.map(|v| v / step), (size / step).ceil() + 3.0 * r + 3.0);
+        let (w, h) = ((win[2] - win[0]) as usize, (win[3] - win[1]) as usize);
+        if w.saturating_mul(h) > 64 << 20 {
+            return None;
+        }
+        let (to, back) = ([1.0 / step, 0.0, 0.0, 1.0 / step, 0.0, 0.0], [step, 0.0, 0.0, step, 0.0, 0.0]);
+        let mut u = Mask::new(w, h);
+        const ROWS: usize = 16;
+        u.a.par_chunks_mut(w * ROWS).enumerate().for_each_init(Default::default, |(acc, one): &mut (Vec<f32>, Vec<f32>), (i, out)| {
+            let top = win[1] + (i * ROWS) as i32;
+            let band = [win[0], top, win[2], top + (out.len() / w) as i32];
+            if ap.fill.is_some() {
+                self.pieces.iter().flat_map(|p| &p.parts).for_each(|p| Cover::Part(self, p).draw(&to, &back, band, acc, out));
+            }
+            let strokes = self.pieces.iter().flat_map(|p| stroke_fields(spec, p)).map(|(_, style, field)| Cover::field(field, style, s, ap.fill.is_some()));
+            for cover in strokes.chain(self.boxes.iter().map(|b| Cover::Edges(&b.edges))) {
+                let part = meet(window_of(cover.bounds(), &to), band);
+                if part[0] >= part[2] || part[1] >= part[3] {
+                    continue;
+                }
+                let n = (part[2] - part[0]) as usize;
+                one.clear();
+                one.resize(n * (part[3] - part[1]) as usize, 0.0);
+                cover.draw(&to, &back, part, acc, one);
+                for (row, y) in one.chunks_exact(n).zip(part[1]..) {
+                    let at = (y - band[1]) as usize * w + (part[0] - band[0]) as usize;
+                    out[at..at + n].iter_mut().zip(row).for_each(|(o, v)| *o = o.max(*v));
+                }
+            }
+        });
+        if size > 0.0 {
+            u = mask::stroke(&u, size / step, StrokeKind::Outer);
+        }
+        if r > 0.0 {
+            u = mask::blur(&u, (r * r - 1.0).sqrt().max(0.31));
+        }
+        Some(Pic { w, h, a: u.a, at: (win[0] as f32 * step, win[1] as f32 * step), step, var: 0.0 })
     }
 
     /// Shadows are shared out among the pieces, so that at rest they add up to the shadow of the
@@ -413,12 +579,12 @@ impl Prepared {
         let strokes = !ap.strokes.is_empty();
         let own = |piece: &Piece| -> Option<Pic> {
             let b = piece.parts.iter().fold(NOWHERE, |b, p| join(b, p.bounds));
-            let b = piece.fields.iter().fold(b, |b, f| join(b, f.pic.bounds()));
+            let b = piece.fields.iter().fold(b, |b, f| join(b, f.bounds()));
             if b[0] > b[2] {
                 return None;
             }
             let pad = size + 3.0;
-            let win = [(b[0] - pad).floor() as i32, (b[1] - pad).floor() as i32, (b[2] + pad).ceil() as i32, (b[3] + pad).ceil() as i32];
+            let win = grown_window(b, pad);
             let (w, h) = ((win[2] - win[0]) as usize, (win[3] - win[1]) as usize);
             if w.saturating_mul(h) > 64 << 20 {
                 return None;
@@ -483,6 +649,9 @@ impl Prepared {
                 let at = (py as usize + y) * w + px as usize;
                 row.iter_mut().enumerate().for_each(|(x, v)| *v *= share(at + x));
             }
+            if pic.a.iter().all(|v| *v <= 0.0) {
+                return None;
+            }
             if sigma >= 5.0 && !snap {
                 // nothing to match to the pixel, and it may be needed anew for every frame
                 while pic.step * 5.0 <= sigma {
@@ -498,6 +667,10 @@ impl Prepared {
                 m.add(&Mask { w: pic.w, h: pic.h, a: pic.a }, pad as i32, pad as i32);
                 let m = mask::blur(&m, sigma);
                 pic = Pic::new(m, pic.at.0 as i32 - pad as i32, pic.at.1 as i32 - pad as i32);
+                while pic.step * 10.0 <= sigma {
+                    pic = pic.halved();
+                }
+                pic.var = 0.0;
             }
             Some((pic, Levels::default()))
         };
@@ -587,10 +760,10 @@ fn stroke_fields<'a>(spec: &'a LayerSpec, piece: &'a Piece) -> Vec<(usize, Strok
 #[derive(Clone, Copy)]
 enum Cover<'a> {
     Part(&'a Prepared, &'a Part),
-    /// Distances, half or full width in pixels at rest, where the stroke sits, and whether it runs
-    /// on under the fill.
+    /// Distances, the width of the stroke in pixels at rest, where it sits, and whether it runs on
+    /// under the fill.
     Field {
-        pic: &'a Pic,
+        field: &'a Field,
         width: f32,
         kind: StrokeKind,
         filled: bool,
@@ -601,13 +774,14 @@ enum Cover<'a> {
 
 impl<'a> Cover<'a> {
     fn field(f: &'a Field, style: StrokeStyle, s: f32, filled: bool) -> Cover<'a> {
-        Cover::Field { pic: &f.pic, width: style.width * s, kind: stroke_kind(style.kind), filled }
+        Cover::Field { field: f, width: style.width * s, kind: stroke_kind(style.kind), filled }
     }
 
     fn bounds(&self) -> [f32; 4] {
         match self {
             Cover::Part(_, p) => p.bounds,
-            Cover::Field { pic, .. } | Cover::Pic(pic) => pic.bounds(),
+            Cover::Field { field, .. } => field.bounds(),
+            Cover::Pic(pic) => pic.bounds(),
             Cover::Edges(e) => e.bounds,
         }
     }
@@ -626,15 +800,24 @@ impl<'a> Cover<'a> {
             }
             Cover::Edges(e) => e.draw(t, win, acc, out),
             Cover::Pic(pic) => pic.draw(inv, win, out, |v| v),
-            Cover::Field { pic, width, kind, filled } => {
+            Cover::Field { field, width, kind, filled } => {
+                let Some(back) = invert_xform(&field.place) else { return };
+                let own = xform_scale(&field.place);
                 // distances grow with the letter, so the edge stays one pixel soft
-                let k = xform_scale(t).max(0.5);
-                let own = move |d: f32| (0.5 - d * k).clamp(0.0, 1.0);
-                match kind {
-                    StrokeKind::Outer if filled => pic.draw(inv, win, out, |d| (0.5 + (width - d) * k).clamp(0.0, 1.0)),
-                    StrokeKind::Outer => pic.draw(inv, win, out, |d| (0.5 + (width - d) * k).clamp(0.0, 1.0).min(1.0 - own(d))),
-                    StrokeKind::Center => pic.draw(inv, win, out, |d| (0.5 + (width / 2.0 - d.abs()) * k).clamp(0.0, 1.0)),
-                    StrokeKind::Inner => pic.draw(inv, win, out, |d| (0.5 + (width + d) * k).clamp(0.0, 1.0).min(own(d))),
+                let (k, width) = (xform_scale(t) * own, width / own);
+                let (pic, inv) = (&field.pic, &compose(&back, inv));
+                let within = move |edge: f32, d: f32| (0.5 + (edge - d) * k).clamp(0.0, 1.0);
+                let (low, high) = match kind {
+                    StrokeKind::Outer if filled => return pic.draw(inv, win, out, |d| within(width, d)),
+                    StrokeKind::Outer => (0.0, width),
+                    StrokeKind::Center => (-width / 2.0, width / 2.0),
+                    StrokeKind::Inner => (-width, 0.0),
+                };
+                if k < 1.0 {
+                    // may be thinner than a pixel
+                    pic.draw(inv, win, out, |d| within(high, d) - within(low, d));
+                } else {
+                    pic.draw(inv, win, out, |d| within(high, d).min(1.0 - within(low, d)));
                 }
             }
         }
@@ -642,16 +825,22 @@ impl<'a> Cover<'a> {
 }
 
 /// A cover between two degrees of blur.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Soft<'a> {
     a: Cover<'a>,
     b: Option<(Cover<'a>, f32)>,
+    /// Both in one picture, where they are coarse enough to be mixed beforehand.
+    mixed: Option<Arc<Pic>>,
 }
 
 impl<'a> Soft<'a> {
+    fn sharp(a: Cover<'a>) -> Soft<'a> {
+        Soft { a, b: None, mixed: None }
+    }
+
     fn new(sharp: Cover<'a>, sigma: f32, levels: &'a Levels) -> Soft<'a> {
         if sigma < 0.05 {
-            return Soft { a: sharp, b: None };
+            return Soft::sharp(sharp);
         }
         let still = || -> Pic {
             let win = window_of(sharp.bounds(), &IDENTITY);
@@ -661,11 +850,12 @@ impl<'a> Soft<'a> {
             Pic::new(m, win[0], win[1])
         };
         let (below, above, share) = levels.around(sigma, &still);
-        Soft { a: below.map_or(sharp, Cover::Pic), b: Some((Cover::Pic(above), share)) }
+        let mixed = below.filter(|b| b.step >= 2.0).map(|below| Arc::new(below.mixed(above, share)));
+        Soft { a: below.map_or(sharp, Cover::Pic), b: Some((Cover::Pic(above), share)), mixed }
     }
 
     fn bounds(&self) -> [f32; 4] {
-        self.b.map_or(self.a.bounds(), |(b, _)| join(self.a.bounds(), b.bounds()))
+        self.b.as_ref().map_or(self.a.bounds(), |(b, _)| join(self.a.bounds(), b.bounds()))
     }
 
     /// Coverage of the pixels of `win`, into `out`.
@@ -673,6 +863,9 @@ impl<'a> Soft<'a> {
         let n = (win[2] - win[0]) as usize * (win[3] - win[1]) as usize;
         out.clear();
         out.resize(n, 0.0);
+        if let Some(mixed) = &self.mixed {
+            return mixed.draw(inv, win, out, |v| v);
+        }
         self.a.draw(t, inv, win, &mut scratch.acc, out);
         if let Some((b, share)) = &self.b {
             scratch.other.clear();
@@ -926,9 +1119,12 @@ pub(super) fn raster(spec: &LayerSpec, t: &TextProps, m: &Xform, cw: usize, ch: 
     }
     let ap = &spec.appearance;
     let motion = spec.motion.as_ref();
-    // words share the work of preparing out well
-    let by = motion.map_or(By::Word, TextMotion::finest);
     let snap = spec.animated != Animated::Place;
+    // Words share the work of preparing out well. The outlines of letters can be kept from frame to
+    // frame, but only those around the outside join without a seam.
+    let around = ap.fill.is_some()
+        && ap.strokes.iter().all(|k| k.runs.iter().chain([&k.style]).all(|k| !k.active() || matches!(stroke_kind(k.kind), StrokeKind::Outer)));
+    let by = motion.map_or(if around && !snap && !ap.strokes.is_empty() { By::Letter } else { By::Word }, TextMotion::finest);
     let prepared = prepared(spec, t, m, snap, by);
     let p: &Prepared = &prepared;
     let from_rest = invert_xform(&p.m)?;
@@ -985,26 +1181,29 @@ pub(super) fn raster(spec: &LayerSpec, t: &TextProps, m: &Xform, cw: usize, ch: 
         for b in &p.boxes {
             let (t, opacity) = f.backing(b.letters.clone(), fit, &present);
             let t = f.to_picture(&t);
-            passes.add(BOXES, Paint::Solid(premul_linear(color)), Item::new(Soft { a: Cover::Edges(&b.edges), b: None }, t, opacity));
+            passes.add(BOXES, Paint::Solid(premul_linear(color)), Item::new(Soft::sharp(Cover::Edges(&b.edges)), t, opacity));
             if let (Some((paint, by, _)), Some((pic, _))) = (shadow, &b.shadow) {
-                let mut item = Item::new(Soft { a: Cover::Pic(pic), b: None }, shifted(&t, by), opacity);
+                let mut item = Item::new(Soft::sharp(Cover::Pic(pic)), shifted(&t, by), opacity);
                 if opacity < 1.0 {
-                    item.over.push((Soft { a: Cover::Edges(&b.edges), b: None }, t, color[3]));
+                    item.over.push((Soft::sharp(Cover::Edges(&b.edges)), t, color[3]));
                 }
                 passes.add(SHADOWS, paint, item);
             }
         }
     }
+    if let (Some((paint, by, _)), Some(pic)) = (shadow, &p.shadow) {
+        passes.add(SHADOWS, paint, Item::new(Soft::sharp(Cover::Pic(pic)), shifted(&f.to_picture(&IDENTITY), by), 1.0));
+    }
     for (edges, t, opacity) in &marks {
-        passes.add(MARKS, Paint::Solid(lit_color), Item::new(Soft { a: Cover::Edges(edges), b: None }, *t, *opacity));
+        passes.add(MARKS, Paint::Solid(lit_color), Item::new(Soft::sharp(Cover::Edges(edges)), *t, *opacity));
     }
     for (stand, layers, shade) in &pieces {
         // through a soft letter nobody can tell
         let sharp = stand.blur < 2.0;
-        let over = |from: u32| layers.iter().filter(move |l| sharp && l.height > from).map(|l| (l.cover, stand.t, l.alpha));
+        let over = |from: u32| layers.iter().filter(move |l| sharp && l.height > from).map(|l| (l.cover.clone(), stand.t, l.alpha));
         if let (Some((paint, by, _)), Some(shade)) = (shadow, shade) {
             let shown = stand.masked.map_or(1.0, |(_, out)| (out * 3.0).min(1.0));
-            let mut item = Item::new(*shade, shifted(&stand.t, by), stand.opacity * shown);
+            let mut item = Item::new(shade.clone(), shifted(&stand.t, by), stand.opacity * shown);
             // the shadow comes out from behind the edge with its letter, and past it at the end
             let reach = ap.shadow.as_ref().map_or(0.0, |sh| sh.blur + sh.size + sh.offset.0.hypot(sh.offset.1));
             item.clip = stand.masked.map(|(line, out)| f.cut(line, reach * out * out * out));
@@ -1014,7 +1213,7 @@ pub(super) fn raster(spec: &LayerSpec, t: &TextProps, m: &Xform, cw: usize, ch: 
             passes.add(SHADOWS, paint, item);
         }
         for l in layers {
-            let mut item = Item::new(l.cover, stand.t, stand.opacity);
+            let mut item = Item::new(l.cover.clone(), stand.t, stand.opacity);
             item.clip = stand.masked.map(|(line, _)| f.cut(line, 0.0));
             if stand.opacity < 1.0 {
                 item.over.extend(over(l.height));
@@ -1086,9 +1285,13 @@ impl<'a> Item<'a> {
         }
         if let Some(clip) = &self.clip {
             for (row, y) in out.chunks_exact_mut((win[2] - win[0]) as usize).zip(win[1]..) {
+                let inside = |x: i32| clip.iter().map(|[a, b, c]| a * (x as f32 + 0.5) + b * (y as f32 + 0.5) + c).fold(f32::MAX, f32::min);
+                // what holds at both ends of a row holds between them
+                if inside(win[0]).min(inside(win[2] - 1)) >= 0.5 {
+                    continue;
+                }
                 for (v, x) in row.iter_mut().zip(win[0]..) {
-                    let inside = clip.iter().map(|[a, b, c]| a * (x as f32 + 0.5) + b * (y as f32 + 0.5) + c).fold(f32::MAX, f32::min);
-                    *v *= (inside + 0.5).clamp(0.0, 1.0);
+                    *v *= (inside(x) + 0.5).clamp(0.0, 1.0);
                 }
             }
         }
@@ -1139,7 +1342,8 @@ fn compose_passes(spec: &LayerSpec, p: &Prepared, passes: Passes) -> Option<Laye
         return None;
     }
     let opacity = spec.transform.opacity;
-    let rows = (h / (rayon::current_num_threads() * 3)).clamp(4, 32);
+    // a band fits a core's own cache
+    let rows = (h / (rayon::current_num_threads() * 3)).clamp(4, 32).min((384 << 10) / (w * 16)).max(4);
     // zeroed by the system page by page, on the core that draws there
     let mut px = vec![0.0f32; w * h * 4];
     px.par_chunks_mut(w * 4 * rows).enumerate().for_each_init(
@@ -1197,9 +1401,17 @@ fn draw_pass(spec: &LayerSpec, p: &Prepared, pass: &Pass, band: Window, s: &mut 
     for (row, sums) in out.chunks_exact_mut(w * 4).zip(sum.chunks_exact(sw * channels)) {
         let row = row[left..left + sw * 4].as_chunks_mut::<4>().0;
         if let Paint::Solid(c) = pass.paint {
-            for (o, &a) in row.iter_mut().zip(sums) {
-                let k = 1.0 - c[3] * a;
-                *o = [c[0] * a + o[0] * k, c[1] * a + o[1] * k, c[2] * a + o[2] * k, c[3] * a + o[3] * k];
+            // four at a time, over what is seen at all
+            for (px, a) in row.chunks_mut(4).zip(sums.chunks(4)) {
+                if a.iter().all(|a| *a < 1e-5) {
+                    continue;
+                }
+                for (o, &a) in px.iter_mut().zip(a) {
+                    let k = 1.0 - c[3] * a;
+                    for i in 0..4 {
+                        o[i] = c[i] * a + o[i] * k;
+                    }
+                }
             }
         } else {
             for (o, c) in row.iter_mut().zip(sums.as_chunks::<4>().0) {
@@ -1216,7 +1428,7 @@ fn shape_key(spec: &LayerSpec, t: &TextProps, snap: bool, by: By) -> u64 {
     let ap = &spec.appearance;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     let (st, ps) = text_styles(t);
-    (filmcraft_text::fonts::generation(), &t.text, &ps, text_runs(t, &st), st, snap, by as u8, ap.fill.is_some()).hash(&mut h);
+    (filmcraft_text::fonts::generation(), &t.text, &ps, text_runs(t, &st), st, snap, by as u8, spec.motion.is_none(), ap.fill.is_some()).hash(&mut h);
     let mut bits = |v: f32| v.to_bits().hash(&mut h);
     for k in &ap.strokes {
         for s in k.runs.iter().chain([&k.style]) {
@@ -1266,7 +1478,7 @@ fn prepared(spec: &LayerSpec, t: &TextProps, m: &Xform, snap: bool, by: By) -> A
             return k.text.clone();
         }
     }
-    let text = Arc::new(Prepared::new(spec, t, m, snap, by));
+    let text = Arc::new(Prepared::new(spec, t, m, snap, by, spec.motion.is_none()));
     let mut c = C.lock().unwrap_or_else(PoisonError::into_inner);
     let now = c.0;
     c.1.push(Kept { key, used: now, text: text.clone() });

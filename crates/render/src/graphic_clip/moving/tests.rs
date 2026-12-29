@@ -85,6 +85,29 @@ fn text_that_has_arrived_is_the_still_text() {
     }
 }
 
+/// Keyframed text is put together from letters kept at a round size, with one coarse shadow; it looks
+/// like the same text drawn word by word at its own size.
+#[test]
+fn letters_kept_for_keyframes_look_like_those_drawn_afresh() {
+    for (name, look) in looks() {
+        let e = layer("Hello fine\nनमस्ते", 700, 420, 83.0, &[&look[..], &[("in_move", pick(2))]].concat());
+        let mut spec = eval_layer(&e, Tick::ZERO, (700, 420)).unwrap();
+        let m = xform(&layer_matrix(&spec));
+        spec.animated = Animated::Place;
+        let mut draw = |motion| {
+            spec.motion = motion;
+            let mut img = Image::new(700, 420);
+            super::super::composite_raster(&mut img, &raster_layer_cached(&spec, &m, 700, 420).unwrap(), 0, 0);
+            img
+        };
+        let afresh = draw(TextMotion::of(&e, Tick::ZERO, 0.799_999, LENGTH));
+        let (most, mean) = apart(&draw(None), &afresh);
+        // distances measured on the pixels of a small letter are up to half a pixel off
+        let stroked = spec.appearance.strokes.iter().any(|k| k.style.active());
+        assert!((most < 0.1 || stroked) && mean < 0.0015, "{name}: {most} {mean}");
+    }
+}
+
 #[test]
 fn every_movement_draws_and_ends_where_it_should() {
     for text in ["One two 👍🏽", "नमस्ते दोस्त"] {
@@ -216,18 +239,32 @@ fn how_long_a_moving_title_takes() {
                 let mean = took.iter().sum::<f64>() / took.len() as f64;
                 eprintln!("{w}x{h} {name}, {} by {by}: {mean:.2} ms, at most {most:.2}; preparing {first:.1}", MOVE_OPTS[kind as usize]);
             }
-            // keyframes on the letter spacing: a new layout every frame
-            let mut spec = eval_layer(&layer(text, w, h, size, &look), Tick::ZERO, (w as u32, h as u32)).unwrap();
-            let m = xform(&layer_matrix(&spec));
-            for animated in [Animated::Place, Animated::Nothing] {
-                spec.animated = animated;
-                let t = std::time::Instant::now();
-                for i in 0..48 {
-                    let LayerContent::Text(t) = &mut spec.content else { unreachable!() };
-                    t.tracking = i as f32 * 0.7 + animated as u8 as f32 * 0.1;
-                    raster_layer_cached(&spec, &m, w, h);
-                }
-                eprintln!("{w}x{h} {name}, spacing keyframes ({animated:?}): {:.2} ms", t.elapsed().as_secs_f64() * 1e3 / 48.0);
+            // keyframes on the letters themselves: a new layout every frame
+            for id in ["tracking", "size", "weight", "color"] {
+                let mut spec = eval_layer(
+                    &layer(text, w, h, size, &[&look[..], &[("font", ParamValue::Text("Outfit".into()))]].concat()),
+                    Tick::ZERO,
+                    (w as u32, h as u32),
+                )
+                .unwrap();
+                let m = xform(&layer_matrix(&spec));
+                spec.animated = if id == "color" { Animated::Look } else { Animated::Place };
+                let mut took: Vec<f64> = (0..48)
+                    .map(|i| {
+                        let LayerContent::Text(t) = &mut spec.content else { unreachable!() };
+                        match id {
+                            "tracking" => t.tracking = i as f32 * 0.7,
+                            "size" => t.size = (size * (0.7 + 0.01 * i as f64)) as f32,
+                            "weight" => t.weight = 300.0 + 10.0 * i as f32,
+                            _ => spec.appearance.fill = Some([i as f32 / 48.0, 1.0, 1.0, 1.0]),
+                        }
+                        let t = std::time::Instant::now();
+                        raster_layer_cached(&spec, &m, w, h);
+                        t.elapsed().as_secs_f64() * 1e3
+                    })
+                    .collect();
+                took.sort_by(f64::total_cmp);
+                eprintln!("{w}x{h} {name}, {id} keyframes: {:.2} ms, at most {:.2}", took[24], took[47]);
             }
         }
     }
