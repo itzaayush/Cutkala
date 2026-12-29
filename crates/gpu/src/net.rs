@@ -84,7 +84,8 @@ impl Net {
             label: Some("net"),
             entries: &[entry(0, wgpu::BufferBindingType::Uniform), entry(1, storage(true)), entry(2, storage(true)), entry(3, storage(false))],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("net"), bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
+        let layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("net"), bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
         let pipelines = ["conv", "depthwise", "each", "channels", "resize", "rows", "columns"].map(|entry| {
             let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
@@ -96,8 +97,12 @@ impl Net {
             });
             (entry, pipeline)
         });
-        let nothing =
-            device.create_buffer(&wgpu::BufferDescriptor { label: Some("net-nothing"), size: 16, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+        let nothing = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("net-nothing"),
+            size: 16,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
         let mut net = Net {
             device: device.clone(),
             queue: queue.clone(),
@@ -155,8 +160,11 @@ impl Net {
         let size = |s: Shape| [s[0], s[1], groups(s[2]), s[2]].map(|v| v as u32);
         let mut contents: Vec<u8> = [size(a.shape), size(out.shape), told.k, told.e].iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
         contents.extend(told.f.iter().flat_map(|v| v.to_le_bytes()));
-        let uniform =
-            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("net-op"), contents: &contents, usage: wgpu::BufferUsages::UNIFORM });
+        let uniform = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("net-op"),
+            contents: &contents,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(entry),
             layout: &self.bgl,

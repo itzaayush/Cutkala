@@ -10,7 +10,8 @@ use super::ffi::{
     CUVID_PKT_ENDOFPICTURE, CUVID_PKT_ENDOFSTREAM, CUVID_PKT_TIMESTAMP, CUVIDDECODECAPS, CUVIDDECODECREATEINFO, CUVIDEOFORMAT, CUVIDPARSERDISPINFO,
     CUVIDPARSERPARAMS, CUVIDPICPARAMS, CUVIDPROCPARAMS, CUVIDSOURCEDATAPACKET, CreateDecoder, CreateVideoParser, DecodePicture, DestroyDecoder,
     DestroyVideoParser, GetDecoderCaps, MapVideoFrame, ParseVideoData, ShortRect, UnmapVideoFrame, cudaVideoChromaFormat_420, cudaVideoCodec_H264,
-    cudaVideoCodec_HEVC, cudaVideoCodec_VP8, cudaVideoCreate_PreferCUVID, cudaVideoDeinterlaceMode_Weave, cudaVideoSurfaceFormat_NV12, cudaVideoSurfaceFormat_P016,
+    cudaVideoCodec_HEVC, cudaVideoCodec_VP8, cudaVideoCreate_PreferCUVID, cudaVideoDeinterlaceMode_Weave, cudaVideoSurfaceFormat_NV12,
+    cudaVideoSurfaceFormat_P016,
 };
 use crate::biplanar::{Biplanar, Geometry, to_frame};
 use crate::nvenc::device::cuda::Device;
@@ -699,6 +700,8 @@ mod tests {
             decoder: ptr::null_mut(),
             codec: cudaVideoCodec_H264,
             coded: (640, 368),
+            out: (640, 368),
+            divisor: 1,
             geometry: geometry(),
             delay: 2,
             surfaces: 0,
@@ -717,6 +720,7 @@ mod tests {
         for (coded, bits, limit) in [((640, 368), 8, MAX_SURFACES as usize), ((8192, 8192), 8, 4), ((8192, 8192), 10, 2)] {
             let mut state = test_state();
             state.coded = coded;
+        state.out = state.coded;
             state.geometry.bits = bits;
             // These stand-ins keep the test small. Admission uses the coded dimensions of the
             // decoder, independent of how any picture currently in the queue is represented.

@@ -103,7 +103,8 @@ impl Mask {
     fn at(&self, x: f64, y: f64) -> f32 {
         let (x, y) = ((x * self.w as f64 - 0.5) as f32, (y * self.h as f64 - 0.5) as f32);
         let (x0, y0) = (x.floor(), y.floor());
-        let get = |x: f32, y: f32| f32::from(self.alpha[y.clamp(0.0, self.h as f32 - 1.0) as usize * self.w + x.clamp(0.0, self.w as f32 - 1.0) as usize]) / 255.0;
+        let get =
+            |x: f32, y: f32| f32::from(self.alpha[y.clamp(0.0, self.h as f32 - 1.0) as usize * self.w + x.clamp(0.0, self.w as f32 - 1.0) as usize]) / 255.0;
         let (fx, fy) = (x - x0, y - y0);
         let (a, b) = (get(x0, y0) + (get(x0 + 1.0, y0) - get(x0, y0)) * fx, get(x0, y0 + 1.0) + (get(x0 + 1.0, y0 + 1.0) - get(x0, y0 + 1.0)) * fx);
         a + (b - a) * fy
@@ -183,7 +184,7 @@ impl Pass {
             Fill::Blur(share) => {
                 let sigma = (share.clamp(0.0, 0.2) * sw as f32).max(1.0);
                 crate::effects::gaussian_boxes(sw, sw, sigma, sigma).0
-            },
+            }
             _ => SPILL_RADII.to_vec(),
         }
     }
@@ -359,7 +360,21 @@ mod tests {
 
     #[test]
     fn a_mask_keeps_its_runs_and_its_edges() {
-        let m = Mask { w: 70, h: 9, alpha: (0..630).map(|i| if i % 70 < 30 { 0 } else if i % 70 < 40 { (i * 37 % 251) as u8 } else { 255 }).collect() };
+        let m = Mask {
+            w: 70,
+            h: 9,
+            alpha: (0..630)
+                .map(|i| {
+                    if i % 70 < 30 {
+                        0
+                    } else if i % 70 < 40 {
+                        (i * 37 % 251) as u8
+                    } else {
+                        255
+                    }
+                })
+                .collect(),
+        };
         let mut bytes = Vec::new();
         m.pack(&mut bytes);
         m.pack(&mut bytes);

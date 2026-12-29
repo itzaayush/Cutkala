@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use filmcraft_export::Progress;
@@ -29,6 +29,10 @@ pub(crate) enum What {
 impl What {
     fn part_length(self) -> i64 {
         TICKS_PER_SECOND * if self == What::Motion { 8 } else { 1 }
+    }
+    /// How many parts the job looks for before it lets others have a turn.
+    fn at_once(self) -> usize {
+        if self == What::Motion { usize::MAX } else { 20 }
     }
     /// How many parts are looked for at once by someone who needs only the first right away.
     fn ahead(self) -> u32 {
@@ -186,6 +190,10 @@ pub(crate) struct Store {
     known: AtomicU64,
     /// The latest last.
     plans: Mutex<Vec<(PlanKey, Arc<Plan>)>>,
+    /// Held while masks are found.
+    turn: Mutex<()>,
+    /// How many wait for a part so that a picture can be written out: they go first.
+    urgent: AtomicUsize,
     /// What made masks last, ready to go on.
     matter: Mutex<Option<(&'static str, Box<dyn Matter>)>>,
 }
@@ -208,7 +216,7 @@ fn apart<R: Send>(f: impl FnOnce() -> R + Send) -> R {
 }
 
 /// Parts someone set out to find: those not found when it is dropped are there for others to find.
-struct Claim<'a> {
+pub(super) struct Claim<'a> {
     store: &'a Store,
     file: &'a File,
     what: What,
@@ -298,8 +306,12 @@ impl Store {
                 return None;
             }
             let last = file.part(what, file.length);
-            if let Some(claim) = self.claim(file, what, part..(part + what.ahead()).min(last + 1))
-                && let Err(e) = self.find(&claim, maker.as_ref(), None)
+            self.urgent.fetch_add(1, Ordering::Relaxed);
+            let claim = self.claim(file, what, part..(part + what.ahead()).min(last + 1));
+            let found = claim.as_ref().map_or(Ok(()), |claim| self.find(claim, maker.as_ref(), None));
+            self.urgent.fetch_sub(1, Ordering::Relaxed);
+            drop(claim);
+            if let Err(e) = found
                 && !cancel::cancelled()
             {
                 log::warn!("{what:?}: {e}");
@@ -311,7 +323,7 @@ impl Store {
     }
 
     /// The first of `parts` and those after it that nobody knows or looks for.
-    fn claim<'a>(&'a self, file: &'a File, what: What, parts: Range<u32>) -> Option<Claim<'a>> {
+    pub(super) fn claim<'a>(&'a self, file: &'a File, what: What, parts: Range<u32>) -> Option<Claim<'a>> {
         parts.clone().for_each(|p| {
             self.is_known(file, what, p);
         });
@@ -321,7 +333,9 @@ impl Store {
         parts.clone().for_each(|p| {
             all.insert((file.key, what, p), Part::Busy);
         });
-        (free > 0).then_some(Claim { store: self, file, what, parts })
+        drop(all);
+        // (only made when there is something in it: dropping one takes the lock again)
+        (free > 0).then(|| Claim { store: self, file, what, parts })
     }
 
     /// Find what isn't known of `range`, what is shown from `near` on first.
@@ -343,7 +357,10 @@ impl Store {
         prog.total.store(pictures.max(1.0) as u64, Ordering::Relaxed);
         let mut i = 0;
         while let Some(start) = missing.get(i).copied() {
-            let run = missing[i..].iter().zip(start..).take_while(|(a, b)| **a == *b).count() as u32;
+            let run = missing[i..].iter().zip(start..).take_while(|(a, b)| **a == *b).count().min(what.at_once()) as u32;
+            while self.urgent.load(Ordering::Relaxed) > 0 && !prog.cancel.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
             let Some(claim) = self.claim(file, what, start..start + run) else {
                 i += 1;
                 continue;
@@ -375,7 +392,11 @@ impl Store {
     fn find(&self, claim: &Claim, maker: Option<&(Maker, Option<PathBuf>)>, prog: Option<&Progress>) -> Result<(), String> {
         let context = cancel::Context::current();
         std::thread::scope(|scope| {
-            let found = scope.spawn(|| apart(|| context.run(|| self.find_here(claim, maker, prog))));
+            let found = scope.spawn(|| {
+                // one after the other: there is one graphics chip to find people with
+                let _turn = (claim.what != What::Motion).then(|| lock(&self.turn));
+                apart(|| context.run(|| self.find_here(claim, maker, prog)))
+            });
             found.join().unwrap_or_else(|_| Err("the footage could not be looked through".into()))
         })
     }
@@ -536,7 +557,9 @@ impl Calm {
     pub(super) fn next(&mut self, time: Tick, mask: Mask, (w, h, rgba): (usize, usize, &[u8])) -> Option<(Tick, Mask)> {
         let light = (0..mask.w * mask.h).map(|i| {
             let (x, y) = ((i % mask.w) * w / mask.w, (i / mask.w) * h / mask.h);
-            rgba.get((y * w + x) * 4..).and_then(|p| p.first_chunk::<3>()).map_or(0, |[r, g, b]| ((u32::from(*r) + 2 * u32::from(*g) + u32::from(*b)) / 4) as u8)
+            rgba.get((y * w + x) * 4..)
+                .and_then(|p| p.first_chunk::<3>())
+                .map_or(0, |[r, g, b]| ((u32::from(*r) + 2 * u32::from(*g) + u32::from(*b)) / 4) as u8)
         });
         let light = light.collect();
         self.waiting.push_back((time, mask, light));
