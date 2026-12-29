@@ -130,30 +130,37 @@ pub fn stroke(m: &Mask, width: f32, kind: StrokeKind) -> Mask {
     Mask { w: m.w, h: m.h, a }
 }
 
-/// How a box-filter pass walks a mask: `lanes` independent lines of `count` samples, `stride`
-/// apart within a line and `lane_stride` apart between lines.
-#[derive(Clone, Copy)]
-struct Lines {
-    stride: usize,
-    count: usize,
-    lanes: usize,
-    lane_stride: usize,
-}
-
-/// One running-sum box filter of radius `r` along every line of `src` into `dst`.
-fn box_pass(src: &[f32], dst: &mut [f32], lines: Lines, r: usize) {
-    let Lines { stride, count, lanes, lane_stride } = lines;
+/// One running-sum box filter of radius `r` along every row of `src` into `dst`.
+fn box_rows(src: &[f32], dst: &mut [f32], w: usize, r: usize) {
     let norm = 1.0 / (2 * r + 1) as f32;
-    for l in 0..lanes {
-        let base = l * lane_stride;
-        let at = |i: isize| -> f32 { if i < 0 || i as usize >= count { 0.0 } else { src[base + i as usize * stride] } };
+    for (src, dst) in src.chunks_exact(w).zip(dst.chunks_exact_mut(w)) {
+        let at = |i: usize| src.get(i).copied().unwrap_or(0.0);
         let mut acc = 0.0f32;
-        for i in -(r as isize)..=(r as isize) {
+        for i in 0..=r {
             acc += at(i);
         }
-        for i in 0..count {
-            dst[base + i * stride] = acc * norm;
-            acc += at(i as isize + r as isize + 1) - at(i as isize - r as isize);
+        for (i, d) in dst.iter_mut().enumerate() {
+            *d = acc * norm;
+            acc += at(i + r + 1) - if i >= r { src[i - r] } else { 0.0 };
+        }
+    }
+}
+
+/// [`box_rows`] down the columns, all of them at once so memory is read in order.
+fn box_columns(src: &[f32], dst: &mut [f32], w: usize, r: usize) {
+    let norm = 1.0 / (2 * r + 1) as f32;
+    let h = src.len() / w;
+    let empty = vec![0.0f32; w];
+    let row = |i: usize| if i < h { &src[i * w..(i + 1) * w] } else { &empty[..] };
+    let mut acc = vec![0.0f32; w];
+    for i in 0..=r.min(h) {
+        acc.iter_mut().zip(row(i)).for_each(|(a, v)| *a += v);
+    }
+    for (i, dst) in dst.chunks_exact_mut(w).enumerate() {
+        let (into, out) = (row(i + r + 1), if i >= r { row(i - r) } else { &empty[..] });
+        for (((d, a), v), o) in dst.iter_mut().zip(&mut acc).zip(into).zip(out) {
+            *d = *a * norm;
+            *a += v - o;
         }
     }
 }
@@ -168,9 +175,9 @@ pub fn blur(m: &Mask, sigma: f32) -> Mask {
     let mut a = m.a.clone();
     let mut b = vec![0.0f32; a.len()];
     for _ in 0..3 {
-        box_pass(&a, &mut b, Lines { stride: 1, count: m.w, lanes: m.h, lane_stride: m.w }, r);
+        box_rows(&a, &mut b, m.w, r);
         std::mem::swap(&mut a, &mut b);
-        box_pass(&a, &mut b, Lines { stride: m.w, count: m.h, lanes: m.w, lane_stride: 1 }, r);
+        box_columns(&a, &mut b, m.w, r);
         std::mem::swap(&mut a, &mut b);
     }
     Mask { w: m.w, h: m.h, a }

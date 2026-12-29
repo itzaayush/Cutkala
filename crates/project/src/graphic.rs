@@ -344,6 +344,33 @@ pub enum LayerContent {
     Shape(ShapeProps),
 }
 
+/// What of a layer keyframes change during its clip.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Animated {
+    #[default]
+    Nothing,
+    /// Colours, opacity and the like.
+    Look,
+    /// Its place, size or letters: it is drawn at sub-pixel positions, so it glides.
+    Place,
+}
+
+impl Animated {
+    fn of(e: &EffectInstance) -> Animated {
+        const LOOK: &[&str] = &["color", "opacity", "gradient", "shadow"];
+        let part = |id: &str| {
+            if id == "text" {
+                Animated::Nothing
+            } else if LOOK.iter().any(|l| id.contains(l)) {
+                Animated::Look
+            } else {
+                Animated::Place
+            }
+        };
+        e.params.iter().filter(|(_, p)| p.is_animated()).map(|(id, _)| part(id)).max().unwrap_or_default()
+    }
+}
+
 /// A layer evaluated at one time.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerSpec {
@@ -359,6 +386,7 @@ pub struct LayerSpec {
     /// How the text moves at this moment; None while it stands still. [`eval_layer`] doesn't know
     /// the clip's length and leaves it out: whoever evaluates a clip fills it in.
     pub motion: Option<crate::text_motion::TextMotion>,
+    pub animated: Animated,
 }
 
 fn val(e: &EffectInstance, id: &str, t: Tick) -> ParamValue {
@@ -501,6 +529,7 @@ pub fn eval_layer(e: &EffectInstance, t: Tick, frame: (u32, u32)) -> Option<Laye
             opacity: (ff(e, "opacity", t) / 100.0).clamp(0.0, 1.0),
         },
         motion: None,
+        animated: Animated::of(e),
     })
 }
 

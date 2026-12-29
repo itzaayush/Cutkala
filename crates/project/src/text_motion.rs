@@ -90,8 +90,8 @@ pub fn motion_params() -> Vec<ParamDef> {
     ]
 }
 
-/// What moves together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What moves together, from the finest to the coarsest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum By {
     Letter,
     Word,
@@ -284,6 +284,21 @@ impl TextMotion {
             || self.leave.is_some_and(|p| self.at > self.length - p.seconds)
     }
 
+    /// The smallest pieces that anything moves or lights up on their own at any time of the clip.
+    pub fn finest(&self) -> By {
+        let moved = [self.enter.map(|p| p.by), self.leave.map(|p| p.by), self.keep.map(|l| l.by)];
+        let lit = (self.highlight > 0).then_some(By::Word);
+        moved.into_iter().chain([lit]).flatten().min().unwrap_or(By::All)
+    }
+
+    /// How far a character has arrived, or has yet to leave, 0 to 1: what stands behind the text
+    /// fades with it, whichever way the text itself comes in.
+    pub fn presence(&self, place: &Place) -> f32 {
+        let part =
+            |p: &Option<Phase>, since: f64| p.as_ref().map_or(1.0, |p| if p.steps { p.done(since, place).ceil() } else { smooth(p.done(since, place) * 1.8) });
+        part(&self.enter, self.at).min(part(&self.leave, self.length - self.at)) as f32
+    }
+
     /// Where a character is now: a pose for each thing that moves it, to be applied in this order.
     /// Those at rest are left out.
     pub fn levels(&self, place: &Place) -> impl Iterator<Item = (By, Pose)> + use<> {
@@ -307,14 +322,24 @@ impl TextMotion {
         if self.highlight == 0 || own == 0 || all == 0 {
             return 0.0;
         }
-        let from = self.enter.map_or(0.0, |p| p.seconds * 0.5);
-        let to = (self.length - self.leave.map_or(0.0, |p| p.seconds * 0.5)).max(from + 1e-3);
-        let place = (self.at - from) / (to - from) * all as f64;
+        let (from, to, place) = self.light_place(all);
         const TURN: f64 = 0.09;
         let turn = (TURN / (to - from) * all as f64).max(1e-6);
         let rise = if before == 0 { 1.0 } else { smooth((place - before as f64) / turn + 0.5) };
         let fall = if before + own >= all { 1.0 } else { 1.0 - smooth((place - (before + own) as f64) / turn + 0.5) };
         rise.min(fall) as f32
+    }
+
+    /// Whether the light is on its way out of the word rather than into it.
+    pub fn light_leaves(&self, (before, own, all): (usize, usize, usize)) -> bool {
+        self.light_place(all).2 > before as f64 + own as f64 / 2.0
+    }
+
+    /// When the light starts and ends, and how many letters it has passed.
+    fn light_place(&self, all: usize) -> (f64, f64, f64) {
+        let from = self.enter.map_or(0.0, |p| p.seconds * 0.5);
+        let to = (self.length - self.leave.map_or(0.0, |p| p.seconds * 0.5)).max(from + 1e-3);
+        (from, to, (self.at - from) / (to - from) * all as f64)
     }
 }
 
@@ -353,13 +378,22 @@ fn away(kind: u32) -> Pose {
 }
 
 impl Phase {
-    /// `since` is the time since the text began to come in, or that is left until it has gone.
-    fn pose(&self, since: f64, place: &Place) -> Pose {
+    /// How much of its own time a character has had, 0 to 1. `since` is the time since the text
+    /// began to come in, or that is left until it has gone.
+    fn done(&self, since: f64, place: &Place) -> f64 {
         let (i, n) = place.of(self.by);
         let n = n.max(1);
         let own = self.seconds * (1.0 - self.spread * (n - 1) as f64 / n as f64);
+        if since >= self.seconds {
+            return 1.0;
+        }
         let wait = if n > 1 { (self.seconds - own) * rank(i, n, self.order) } else { 0.0 };
-        let done = ((since - wait) / own.max(1e-6)).clamp(0.0, 1.0);
+        ((since - wait) / own.max(1e-6)).clamp(0.0, 1.0)
+    }
+
+    fn pose(&self, since: f64, place: &Place) -> Pose {
+        let i = place.of(self.by).0;
+        let done = self.done(since, place);
         if self.steps {
             return if done > 0.0 { Pose::REST } else { Pose { opacity: 0.0, ..Pose::REST } };
         }
