@@ -12,6 +12,7 @@ use filmcraft_time::TimeDisplay;
 use serde_json::json;
 
 use crate::FilmcraftApp;
+use crate::dock::PanelKind;
 use crate::i18n::t;
 
 /// The display format of the active sequence (Timecode without one). The monitors, the Timeline
@@ -27,7 +28,21 @@ pub fn menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, field: &egui::Response, k
         return;
     }
     let shown = Menu::context(tl!("Display Format"), field).show(ui, |ui, _| rows(app, ui, key));
-    leave_untyped(ui, field, shown.inner.is_some(), shown.output.closed.is_some());
+    let (open, closed) = (shown.inner.is_some(), shown.output.closed.is_some());
+    let typing = leave_untyped(ui, field, open, closed);
+    // Space plays the panel in focus, and only a primary press moves that by itself: choosing a format
+    // on the Timeline's time while the Source monitor had it would play the source
+    if open || closed {
+        let panel = match key.split('.').next() {
+            Some("source") => PanelKind::Source,
+            Some("program") => PanelKind::Program,
+            _ => PanelKind::Timeline,
+        };
+        app.ui.focused = panel;
+        if closed && !typing {
+            app.dock_focus = Some(panel);
+        }
+    }
 }
 
 /// Passes after the menu is gone in which the framework may still hand its focus on.
@@ -45,8 +60,9 @@ struct MenuFocus {
 
 /// The closing menu gives the focus to its field, which then takes typing, so Space would no longer
 /// play: a field that was not being typed in when its menu opened lets go of it again. It does so
-/// from the pass the menu closes in, not once it has faded out (`shown` until then).
-fn leave_untyped(ui: &egui::Ui, field: &egui::Response, shown: bool, closed: bool) {
+/// from the pass the menu closes in, not once it has faded out (`shown` until then). Whether the field
+/// was being typed in.
+fn leave_untyped(ui: &egui::Ui, field: &egui::Response, shown: bool, closed: bool) -> bool {
     let ctx = ui.ctx();
     let focused = ctx.memory(|m| m.focused()).filter(|id| ctx.read_response(*id).is_some_and(|at| field.rect.contains_rect(at.rect)));
     let id = field.id.with("display format menu");
@@ -64,6 +80,7 @@ fn leave_untyped(ui: &egui::Ui, field: &egui::Response, shown: bool, closed: boo
         state = MenuFocus { typing: focused.is_some(), ..Default::default() };
     }
     ctx.data_mut(|d| d.insert_temp(id, state));
+    state.typing
 }
 
 /// The rows of that menu: the video display formats, the sequence's own one marked.
