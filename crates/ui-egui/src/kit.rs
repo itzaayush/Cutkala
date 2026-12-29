@@ -14,7 +14,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::KeyUse;
 use craft::ui::runtime::keys::Intent;
 use craft::ui::style::{ComponentStyle, DataColor, Flags, StyleCx, UiTokens};
-use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, Id, Painter, Pos2, Rect, Response, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, FontFamily, FontId, Id, Painter, Pos2, Rect, Response, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 // ------------------------------------------------------------------ movement
 
@@ -493,11 +493,6 @@ pub(crate) fn mix(a: Rgba, b: Rgba, t: f32) -> Color32 {
 pub(crate) fn fit(room: Rect, aspect: f32) -> Rect {
     let size = if room.width() / room.height().max(1.0) > aspect { vec2(room.height() * aspect, room.height()) } else { vec2(room.width(), room.width() / aspect) };
     Rect::from_center_size(room.center(), size)
-}
-
-/// Rounded only at the top.
-pub(crate) fn top_corners(radius: f32) -> CornerRadius {
-    CornerRadius { sw: 0, se: 0, ..UiTokens::corner(radius) }
 }
 
 #[cfg(test)]

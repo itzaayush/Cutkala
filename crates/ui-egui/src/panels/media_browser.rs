@@ -22,7 +22,7 @@ pub mod entries;
 pub mod tree;
 
 /// Frontend state of the Media Browser (`UiState::media_browser`).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MediaBrowserUi {
     /// Expanded directories in the tree.
@@ -35,6 +35,14 @@ pub struct MediaBrowserUi {
     pub tree_width: f32,
     /// The thumbnail under the pointer and the hovered fraction of its duration.
     pub hover: Option<(String, f32)>,
+    /// How large the pictures are on the Import page, as a factor of the usual size.
+    pub page_zoom: f32,
+}
+
+impl Default for MediaBrowserUi {
+    fn default() -> Self {
+        Self { expanded: Vec::new(), selection: Default::default(), tree_width: 0.0, hover: None, page_zoom: 1.7 }
+    }
 }
 
 /// Cached directory listings (refreshed every few seconds or on Refresh).
@@ -64,7 +72,7 @@ fn thumbnail_zoom(app: &FilmcraftApp) -> f64 {
 }
 
 /// The size slider's range, step and default: the engine's tile sizes as factors of the card side.
-fn zoom_steps() -> craft::ui::tile_grid::TileZoom {
+pub(crate) fn zoom_steps() -> craft::ui::tile_grid::TileZoom {
     let side = card_side();
     craft::ui::tile_grid::TileZoom::bounded(
         f64::from(mb::THUMBNAIL_SIZE_MIN) / side,
@@ -155,7 +163,7 @@ pub fn refresh(ctx: &egui::Context) {
     with_cache(ctx, |c| c.lists.clear());
 }
 
-fn listing(app: &FilmcraftApp, ctx: &egui::Context, dir: &str, filter: &str) -> Result<Arc<Vec<Entry>>, String> {
+pub(crate) fn listing(app: &FilmcraftApp, ctx: &egui::Context, dir: &str, filter: &str) -> Result<Arc<Vec<Entry>>, String> {
     let now = ctx.input(|i| i.time);
     let key = (dir.to_string(), filter.to_string());
     if let Some(v) = with_cache(ctx, |c| c.lists.get(&key).filter(|(t, _)| now - *t < CACHE_SECS).map(|(_, v)| v.clone())) {
@@ -166,7 +174,7 @@ fn listing(app: &FilmcraftApp, ctx: &egui::Context, dir: &str, filter: &str) -> 
     Ok(v)
 }
 
-fn exec(app: &mut FilmcraftApp, ctx: &egui::Context, cmd: &str, p: Value) -> Option<Value> {
+pub(crate) fn exec(app: &mut FilmcraftApp, ctx: &egui::Context, cmd: &str, p: Value) -> Option<Value> {
     match crate::menus::invoke(app, ctx, cmd, p) {
         Ok(v) => Some(v),
         Err(e) => {

@@ -1,32 +1,12 @@
 use super::{CUSTOM, FilmcraftApp, Value, json};
-use craft::behavior::{DisplayOrder, EditEvent, ItemSource, Mixed, Selection};
+use craft::behavior::{EditEvent, Mixed};
 use craft::theme::TypeRole;
 use craft::timeline::ui::{RenderItemId, RenderQueueEvent, RenderQueueItem, RenderQueueList, RenderStatus};
-use craft::ui::contract::{Bind, Props as _, SelectMode, Show as _, ShowCollection as _};
+use craft::ui::contract::{Bind, Show as _};
 use craft::ui::display::Text;
-use craft::ui::list::{List, ListRow};
 
-struct Destination;
-impl DisplayOrder<u8> for Destination {
-    fn len(&self) -> usize {
-        1
-    }
-    fn key(&self, _: usize) -> u8 {
-        0
-    }
-}
-impl ItemSource<u8> for Destination {}
-
+/// The render queue, folded away while it is empty.
 pub(super) fn queue_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
-    Text::new(tl!("Destinations")).role(TypeRole::BodyStrong).show(ui);
-    let mut selected = Selection::single(0u8);
-    List::new(tl!("Destinations"))
-        .natural_height(true)
-        .select(SelectMode::Single)
-        .selection(Bind::bound(&mut selected))
-        .automation_key("export.destination")
-        .show_items(ui, &Destination, &mut |_, _| ListRow::new(tl!("Media File")).automation_key("export.destination.mediaFile"));
-
     let values: Vec<Value> = app.session.execute("export.queue.list", json!({})).ok().and_then(|v| v["items"].as_array().cloned()).unwrap_or_default();
     let now = app.now();
     let items: Vec<_> = values
@@ -54,6 +34,9 @@ pub(super) fn queue_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         .collect();
     let n = items.len();
     let label = tlf!("Queue ({n})", n);
+    if n == 0 {
+        return;
+    }
     Text::new(label.clone()).role(TypeRole::BodyStrong).show(ui);
     let events = RenderQueueList::new(label, &items, Bind::bound(&mut app.ui.export.queue_selection))
         .running(app.session.export_queue.running)

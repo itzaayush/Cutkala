@@ -221,36 +221,22 @@ fn preset_rows(inputs: &PresetInputs, _: &Env) -> Vec<PresetRow<PresetKey<Preset
     rows
 }
 
-pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
-    let mut open_manager = false;
-    let mut chosen_preset: Option<String> = None;
-    let (seq_w, seq_h, seq_sr) =
-        app.session.active_sequence().map(|q| (q.settings.width, q.settings.height, q.settings.sample_rate)).unwrap_or((1920, 1080, 48_000));
-    let has_captions = app.session.active_sequence().is_some_and(|q| !q.caption_tracks.is_empty());
-    // an HDR sequence exports HDR (H.265 Main 10 where the hardware encoder has it) unless SDR is asked for
-    let seq_hdr = app.session.active_sequence().is_some_and(|q| q.settings.color.working.is_hdr());
-    let all_presets = app.session.export_presets.all();
-    let inputs =
-        PresetInputs { entries: all_presets.iter().map(|p| (p.name.clone(), p.category.clone(), app.session.export_presets.is_favorite(&p.name))).collect() };
-    let source = PresetSource::new(inputs, PresetFns::new(preset_rows));
-    let ex = &mut app.ui.export;
-    Text::new(tl!("Media File")).role(TypeRole::Title).show(ui);
-    // One label column down the page, through every section, as production's settings grid had. Its check boxes and
-    // uncaptioned rows (More presets…, Render at Maximum Depth, Export Audio) stand in the control column, under the
-    // controls, as production's did, apart from the app's dialogs, whose rows start under their captions.
-    // Production wrote the captions bare ("Format"), centred in their column.
+/// Runs `body` with one label column down the page, through every section. Check boxes and uncaptioned rows (More
+/// presets…, Render at Maximum Depth, Export Audio) stand in the control column, under the controls.
+fn with_columns<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let column = |overrides: &mut craft::ui::runtime::env::Overrides| {
         overrides.values.set(UncaptionedRows::ControlColumn);
-        overrides.values.set(craft::ui::contract::CaptionAlign::Centre);
         overrides.values.set(craft::ui::contract::CaptionColon::Bare);
-        // Production's caption column stood about 140 points wide, its values well clear of the longest caption.
         overrides.values.set(craft::ui::contract::FormLabelColumn::at_least(EXPORT_CAPTIONS));
     };
-    craft::ui::runtime::env::with_env(ui, column, |ui| {
-        FieldGroup::new(tl!("Media File")).show(ui, |ui, _| {
-            Field::new(tl!("Instagram")).show(ui, |ui, _| {
-                chosen_preset = super::instagram::preset_buttons(ui, &ex.preset);
-            });
+    craft::ui::runtime::env::with_env(ui, column, body)
+}
+
+/// The file's name, its folder and the part of the sequence that is exported.
+pub(super) fn file_rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, q: &filmcraft_engine::project::Sequence, locked: bool) {
+    with_columns(ui, |ui| {
+        FieldGroup::new(tl!("File")).show(ui, |ui, _| {
+            let ex = &mut app.ui.export;
             Field::new(tl!("File Name")).show(ui, |ui, _| {
                 TextField::with_codec(tl!("File Name"), Bind::bound(&mut ex.file_name), super::NonBlank)
                     .placeholder(tl!("Sequence name"))
@@ -279,6 +265,27 @@ pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                     ex.location_uses_default = false;
                 }
             });
+            Field::new(tl!("Range")).show(ui, |ui, _| super::preview::range_row(app, ui, q, locked));
+        });
+    });
+}
+
+/// Every other setting of the file.
+pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
+    let mut open_manager = false;
+    let mut chosen_preset: Option<String> = None;
+    let (seq_w, seq_h, seq_sr) =
+        app.session.active_sequence().map(|q| (q.settings.width, q.settings.height, q.settings.sample_rate)).unwrap_or((1920, 1080, 48_000));
+    let has_captions = app.session.active_sequence().is_some_and(|q| !q.caption_tracks.is_empty());
+    // an HDR sequence exports HDR (H.265 Main 10 where the hardware encoder has it) unless SDR is asked for
+    let seq_hdr = app.session.active_sequence().is_some_and(|q| q.settings.color.working.is_hdr());
+    let all_presets = app.session.export_presets.all();
+    let inputs =
+        PresetInputs { entries: all_presets.iter().map(|p| (p.name.clone(), p.category.clone(), app.session.export_presets.is_favorite(&p.name))).collect() };
+    let source = PresetSource::new(inputs, PresetFns::new(preset_rows));
+    let ex = &mut app.ui.export;
+    with_columns(ui, |ui| {
+        FieldGroup::new(tl!("Media File")).show(ui, |ui, _| {
             Field::new(tl!("Preset")).show(ui, |ui, _| {
                 let current = (ex.preset != super::CUSTOM).then(|| PresetKey::item(PresetCopy::Listed(ex.preset.clone())));
                 let result = PresetPicker::new(tl!("Preset"), Bind::given(current), &source, Bind::bound(&mut ex.picker))
@@ -316,6 +323,9 @@ pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
             // encoder): say so where the format is chosen, before the export fails
             if let Some(why) = unavailable_why(ex.settings.format) {
                 Text::new(why).role(TypeRole::Caption).tone(Tone::Bad).automation_key("export.format.unavailable").show(ui);
+            }
+            if ex.settings.has_video() {
+                super::preview::scaling_row(ex, ui, false);
             }
             let s = &mut ex.settings;
             if s.has_video() {

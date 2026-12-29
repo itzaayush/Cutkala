@@ -1,5 +1,5 @@
-//! The Instagram part of the Export page: the preset buttons, what a Reel or a Story of the chosen
-//! length needs before it can start, and the check of the finished files.
+//! The Instagram part of the Export page: what a Reel or a Story of the chosen length needs before it can start, and the
+//! check of the finished files.
 use craft::behavior::ColumnWidth;
 use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
@@ -16,29 +16,8 @@ use filmcraft_engine::time::TimeRange;
 
 use super::FilmcraftApp;
 
-/// The Instagram presets and their button labels.
-const PRESETS: [(&str, &str, &str); 3] =
-    [("Instagram Reel", "Reel", "reel"), ("Instagram Reel Max", "Reel Max", "reelMax"), ("Instagram Story", "Story", "story")];
-
 /// How many finished files the page lists the checks of.
 const SHOWN_CHECKS: usize = 10;
-
-/// One button per Instagram preset; returns the one clicked.
-pub(super) fn preset_buttons(ui: &mut egui::Ui, current: &str) -> Option<String> {
-    let mut chosen = None;
-    Row::new().wrap(true).show(ui, |ui, _| {
-        for (preset, label, key) in PRESETS {
-            let mut button = Button::new(crate::i18n::t(label).to_owned()).automation_key(format!("export.instagram.{key}"));
-            if preset == current {
-                button = button.variant(Variant::PRIMARY);
-            }
-            if clicked(&button.show(ui)) {
-                chosen = Some(preset.to_owned());
-            }
-        }
-    });
-    chosen
-}
 
 /// What an Instagram export of a range needs before it starts.
 pub(super) struct Need {
@@ -177,6 +156,35 @@ fn file_name(path: &str) -> String {
     std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// Keeps how the export ended for the page's foot, and how fast this computer exported.
+fn note_end(app: &mut FilmcraftApp, result: &Result<filmcraft_export::Report, String>) {
+    let ex = &mut app.ui.export;
+    let measured = ex.measured.take();
+    ex.finished = match result {
+        Ok(report) => {
+            if let Some((since, pixels)) = measured {
+                ex.speed = Some(pixels / since.elapsed().as_secs_f64().max(0.05)).filter(|speed| *speed > 0.0);
+            }
+            let instagram = report.instagram.as_ref().map(|check| check.passed);
+            Some(super::commit::Finished { path: report.path.clone(), instagram, error: None, since: None })
+        }
+        Err(e) if e == crate::jobs::CANCELLED => None,
+        Err(e) => Some(super::commit::Finished { path: super::output_path(ex), instagram: None, error: Some(e.clone()), since: None }),
+    };
+}
+
+/// Tells the end of an export away from the Export page.
+fn toast_end(app: &mut FilmcraftApp) {
+    use crate::toasts::{Mood, Offer, Toast};
+    let Some(finished) = &app.ui.export.finished else { return };
+    let name = std::path::Path::new(&finished.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let toast = match &finished.error {
+        Some(error) => Toast::new(Mood::Bad, tlf!("{name} was not exported", name)).detail(error.clone()).offer(Offer::Export),
+        None => Toast::new(Mood::Good, tlf!("{name} is ready", name)).offer(Offer::Reveal(finished.path.clone())),
+    };
+    app.toasts.push(toast);
+}
+
 /// Replace the "Exporting" status once the export started here is over. Its result comes a moment
 /// after its progress ends, so passes are asked for until it has one: without them the page would say
 /// "Exporting" until the mouse moved.
@@ -188,6 +196,10 @@ pub(crate) fn settle(app: &mut FilmcraftApp, ctx: &egui::Context) {
             None => waiting = true,
             Some(result) => {
                 app.ui.export.started = None;
+                note_end(app, &result);
+                if app.ui.mode != crate::state::Mode::Export {
+                    toast_end(app);
+                }
                 app.ui.status = match result {
                     Ok(report) => match report.instagram.map(|c| c.passed) {
                         Some(true) => tlf!("Exported and ready for Instagram: {path}", path = report.path),
@@ -197,6 +209,8 @@ pub(crate) fn settle(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     Err(e) if e == crate::jobs::CANCELLED => tl!("Export cancelled").into(),
                     Err(e) => tlf!("Export failed: {e}", e),
                 };
+                // the page or the toast has said it
+                app.status_told.clone_from(&app.ui.status);
             }
         }
     }
