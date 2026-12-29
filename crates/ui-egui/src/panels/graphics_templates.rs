@@ -107,9 +107,12 @@ fn library_rows(input: &LibraryRows, _: &Env) -> Vec<PresetRow<String>> {
                             let size = egui::vec2(pixels.0 as f32, pixels.1 as f32);
                             let scale = (rect.width() / size.x).min(rect.height() / size.y);
                             let picture = Rect::from_center_size(rect.center(), size * scale);
-                            // A template's frame is transparent: it stands on the canvas surface, as on the Program
-                            // monitor's canvas, so its white titles read.
-                            draw.fill(&craft::ui::primitives::PaintShape::Rect(rect, egui::CornerRadius::ZERO), draw.role(|c| c.surface.canvas));
+                            // A template's frame is transparent: it stands on a dark picture in both looks, so its
+                            // white titles read.
+                            draw.fill(
+                                &craft::ui::primitives::PaintShape::Rect(rect, egui::CornerRadius::from(crate::cards::PICTURE)),
+                                draw.role(|_| craft::theme::Rgba([20, 20, 23, 255])),
+                            );
                             draw.texture(picture, texture, Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)));
                         });
                     }),
@@ -190,10 +193,11 @@ fn browse(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let mut install = false;
     let state = &mut app.ui.gfx_templates;
     let category = &mut state.category;
+    let since = crate::retouch::Since::now(ui);
     // The category filter and Install share the search's row, after the search field.
     let out = PresetBrowser::new(tl!("Templates").to_string(), Bind::bound(&mut state.browser), &source)
         .selection(Bind::given(selection))
-        .search_hint(tl!("Search templates").to_string())
+        .search_hint(tl!("Search").to_string())
         .no_match(tl!("No templates match.").to_string())
         .view_lock(PresetView::Grid)
         // production's template cards: the picture large, the name and category under it
@@ -204,7 +208,8 @@ fn browse(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         .search_key("gfxTemplates.search")
         .tools(|ui| {
             Select::new(tl!("Category").to_string(), Bind::bound(&mut *category), &choices).automation_key("gfxTemplates.category").show(ui);
-            install = Button::new(tl!("Install…").to_string())
+            install = craft::ui::buttons::IconButton::new(craft::behavior::IconId::new("import"))
+                .label(tl!("Install…").to_string())
                 .tooltip(tl!("Install Motion Graphics Template (.fcgt)").to_string())
                 .automation_key("gfxTemplates.install")
                 .show(ui)
@@ -212,6 +217,7 @@ fn browse(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         })
         .drag_payload(|drag| Some(crate::drag::DragPayload::Template(drag.grabbed.clone())))
         .show(ui);
+    crate::cards::Cards::found(ui, since, 70.0).finish(ui, since, "templates", None, None);
     let mut apply = None;
     for event in out.events {
         match event {

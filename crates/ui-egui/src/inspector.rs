@@ -304,8 +304,9 @@ impl Slide<'_> {
                     let field = NumberField::new(label.to_owned(), Bind::given(Some(value)).reset(Some(rest)))
                         .range(typed.0..=typed.1)
                         .fixed_decimals(shown)
+                        // a drag on the number goes as far as one on the slider
+                        .scrub_step((range.1 - range.0) / 250.0)
                         .unit(unit.to_owned())
-                        .select_on_focus()
                         .automation_key(number_key.clone())
                         .show(ui);
                     place = field.edit.response.rect;
@@ -318,6 +319,14 @@ impl Slide<'_> {
         }
         events
     }
+}
+
+/// How wide a [`segmented`] of `words` is on one line.
+pub(crate) fn strip_width<'a>(ui: &Ui, words: impl Iterator<Item = &'a str>) -> f32 {
+    let brush = Brush::new(ui);
+    let pad = brush.tokens().space.pad.control;
+    let font = brush.font(TypeRole::Body, Weight::Regular);
+    words.map(|word| ui.painter().layout_no_wrap(word.to_owned(), font.clone(), egui::Color32::WHITE).size().x + 2.0 * pad + 6.0).sum()
 }
 
 /// `strip` in a well of its own, its chosen part marked by a tile that slides from the last one.

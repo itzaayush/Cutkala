@@ -63,6 +63,7 @@
     "text.on_strong": "#1d0f07",
     "data.clip_neutral": "#35353c",
     "data.luma": "#ffffff",
+    "data.scope": "#111112",
     "overlay.caret": "#ffffff",
     "overlay.ghost": "#ffffff",
     "overlay.guide": "#ff8a4c",

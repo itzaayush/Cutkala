@@ -529,7 +529,7 @@ pub fn reveal_in_panel<D: Drive>(d: &mut D, id: &str) {
         let e = d.expect_rect(id);
         let cx = e[0] + e[2] / 2.0;
         let panels = d.ok("ui.elements", json!({"prefix": "panel."}));
-        let panel = panels
+        let column: Vec<[f64; 4]> = panels
             .as_array()
             .into_iter()
             .flatten()
@@ -538,7 +538,11 @@ pub fn reveal_in_panel<D: Drive>(d: &mut D, id: &str) {
                 let r: Vec<f64> = p["rect"].as_array()?.iter().filter_map(Value::as_f64).collect();
                 (r.len() == 4).then(|| [r[0], r[1], r[2], r[3]])
             })
-            .find(|r| cx >= r[0] && cx <= r[0] + r[2] && e[1] >= r[1] && e[1] <= r[1] + r[3] + 40.0);
+            .filter(|r| cx >= r[0] && cx <= r[0] + r[2] && e[1] >= r[1])
+            .collect();
+        // far below every panel, it is in the lowest one
+        let lowest = column.iter().max_by(|a, b| (a[1] + a[3]).total_cmp(&(b[1] + b[3])));
+        let panel = column.iter().find(|r| e[1] <= r[1] + r[3] + 40.0).or(lowest);
         let Some(p) = panel else { return };
         if e[1] + e[3] <= p[1] + p[3] * 0.6 || last == Some(e[1]) {
             return;

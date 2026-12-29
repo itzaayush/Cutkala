@@ -250,6 +250,7 @@ fn section(
 fn picture_tools(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipId, it: &TrackItem) {
     use craft::ui::choice::Segmented;
     use craft::ui::contract::Entry;
+    use craft::ui::pickers::Select;
     use filmcraft_project::picture::{background_of, steady_of};
 
     if !filmcraft_engine::picture::takes(&app.session.project, it) {
@@ -275,6 +276,13 @@ fn picture_tools(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipId, it: &T
         {
             let entries: Vec<_> = names.iter().enumerate().map(|(i, (id, name))| Entry::new(i, (*name).to_owned()).key(*id)).collect();
             Field::new(label.to_owned()).show(ui, |ui, _| {
+                if inspector::strip_width(ui, names.iter().map(|(_, name)| *name)) > ui.available_width() {
+                    let list = Select::new(label.to_owned(), Bind::given(now), &entries).sizing(Sizing::FillWidth).automation_key(format!("properties.{key}"));
+                    if let Some(at) = list.show(ui).value().filter(|at| **at != now) {
+                        asked.push((key, json!({"clip": clip.0, (param): names[*at].0})));
+                    }
+                    return;
+                }
                 let strip = Segmented::new(label.to_owned(), Bind::given(now), &entries).automation_key(format!("properties.{key}"));
                 if let Some(at) = inspector::segmented(ui, strip).value().filter(|at| **at != now) {
                     asked.push((key, json!({"clip": clip.0, (param): names[*at].0})));

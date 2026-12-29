@@ -16,7 +16,7 @@ use crate::kit::{Brush, glide, ink};
 use crate::retouch::Since;
 
 const CARD: f32 = 9.0;
-const PICTURE: f32 = 5.0;
+pub(crate) const PICTURE: f32 = 5.0;
 /// How far a card rises under the pointer.
 const LIFT: f32 = 2.0;
 
@@ -51,6 +51,34 @@ impl Cards {
                 cx.painter.add(RectShape::filled(rect, CornerRadius::from(PICTURE), Color32::WHITE).with_texture(id, uv));
             }
         })
+    }
+
+    /// The pictures at least `least` wide among what was painted since `since`, for a grid of the library's own cards.
+    pub fn found(ui: &Ui, since: Since, least: f32) -> Self {
+        let cards = Self::default();
+        since.each(ui.ctx(), |_, shape| {
+            let at = cards.0.borrow().len();
+            let place = match shape {
+                Shape::Rect(r) if r.brush.is_some() => r.rect,
+                Shape::Mesh(mesh) if mesh.vertices.len() == 4 && mesh.texture_id != TextureId::default() => {
+                    let place = mesh.calc_bounds();
+                    let corner = |to: egui::Pos2| mesh.vertices.iter().min_by(|a, b| a.pos.distance(to).total_cmp(&b.pos.distance(to))).map(|v| v.uv);
+                    let (Some(from), Some(to)) = (corner(place.min), corner(place.max)) else { return };
+                    if place.width() >= least {
+                        *shape = RectShape::filled(place, CornerRadius::ZERO, mesh.vertices[0].color).with_texture(mesh.texture_id, Rect::from_min_max(from, to)).into();
+                    }
+                    place
+                }
+                _ => return,
+            };
+            if place.width() >= least {
+                if let Shape::Rect(r) = shape {
+                    r.corner_radius = CornerRadius::from(PICTURE);
+                }
+                cards.0.borrow_mut().push((at, place));
+            }
+        });
+        cards
     }
 
     /// The last touch on the cards painted since `since`: round corners, the lift, a ring round the `current` one, and

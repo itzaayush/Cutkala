@@ -4,6 +4,7 @@
 //! - A surface under the pointer fades to its hover, pressed and resting colour.
 //! - A slider's thumb grows a little, inside a soft halo, as the pointer comes to it.
 //! - Menus and popups grow out of where they were opened, dialogs rise into place.
+//! - A line that does not fit fades away before the edge instead of being cut through a letter.
 //! - Check boxes are rounded squares, and what opens has a fine chevron in place of a filled triangle.
 //!
 //! Only paint changes: what a press takes was settled when the parts were shown. A window at rest asks for no frame.
@@ -36,6 +37,8 @@ struct Marks {
     box_radius: CornerRadius,
     /// The colours of the keys in the Keyboard Shortcuts, the surface they go over into, and their words.
     keys: Option<([Color32; 5], Color32, Color32)>,
+    /// The ring round the row that holds the keyboard, or that is the current one.
+    focus: Color32,
     ink: [Color32; 3],
     moves: bool,
     fades: bool,
@@ -73,6 +76,7 @@ pub(crate) fn begin(ui: &egui::Ui) {
                 let s = &c.status;
                 ([c.accent.solid, c.accent.strong, s.warn.solid, s.bad.solid, s.info.solid].map(color), color(c.surface.raised), color(c.text.normal))
             }),
+            focus: color(c.accent.solid),
             ink: [color(c.text.normal), color(c.text.muted), color(c.text.faint)],
             moves: env.motion.mode.playback(MotionKind::Travel) == Playback::Run,
             fades: env.motion.mode.playback(MotionKind::Fade) == Playback::Run,
@@ -191,11 +195,19 @@ fn chevron(mesh: &egui::Mesh, inks: &[Color32]) -> Option<Shape> {
     if mesh.vertices.len() != 6 || mesh.indices.len() != 21 || mesh.texture_id != egui::TextureId::default() {
         return None;
     }
-    let ink = mesh.vertices[0].color;
     let corner = |at: usize| mesh.vertices[at * 2].pos.lerp(mesh.vertices[at * 2 + 1].pos, 0.5);
-    let [a, tip, b] = [corner(0), corner(1), corner(2)];
+    fine([corner(0), corner(1), corner(2)], mesh.vertices[0].color, inks)
+}
+
+/// The chevron in the place of the triangle of `corners`.
+fn fine(corners: [Pos2; 3], ink: Color32, inks: &[Color32]) -> Option<Shape> {
+    let corner = |at: usize| corners[at];
+    // the tip is where the two equal sides meet, whichever corner comes first
+    let uneven = |at: usize| (corner(at).distance(corner((at + 1) % 3)) - corner(at).distance(corner((at + 2) % 3))).abs();
+    let at = [1, 0, 2].into_iter().find(|at| uneven(*at) <= 0.8)?;
+    let [a, tip, b] = [corner((at + 2) % 3), corner(at), corner((at + 1) % 3)];
     let base = a.distance(b);
-    if !(4.0..=11.0).contains(&base) || (a.distance(tip) - b.distance(tip)).abs() > 0.8 || !inks.iter().any(|i| i.to_opaque() == ink.to_opaque()) {
+    if !(4.0..=11.0).contains(&base) || !inks.iter().any(|i| i.to_opaque() == ink.to_opaque()) {
         return None;
     }
     // the points of a fine line, a little flatter than the triangle and centred in its place
@@ -204,6 +216,35 @@ fn chevron(mesh: &egui::Mesh, inks: &[Color32]) -> Option<Shape> {
     let depth = reach * (half.length() / reach.length().max(0.1)).min(1.0) * 0.95;
     let back = foot + (reach - depth) * 0.5;
     Some(Shape::line(vec![back - half, back + depth, back + half], Stroke::new(1.5, ink)))
+}
+
+/// How far before its edge a cut word fades away.
+const CUT: f32 = 20.0;
+
+/// `text`, a line that runs on past `clip`, fading away before the edge instead of being cut through a letter.
+fn faded_end(text: &egui::epaint::TextShape, clip: Rect) -> Option<Shape> {
+    let mut place = Rect::from_min_size(text.pos, text.galley.size());
+    // letters left out without a sign: a crowded panel tab
+    let mut clip = clip;
+    if text.galley.elided && text.galley.job.wrap.overflow_character.is_none() {
+        clip.max.x = clip.right().min(place.right());
+        place.max.x = clip.right() + 2.0;
+    }
+    if place.right() < clip.right() + 1.0 || place.left() + CUT * 1.5 > clip.right() || clip.height() > 64.0 || text.galley.rows.len() != 1 || text.angle != 0.0 {
+        return None;
+    }
+    let mut text = text.clone();
+    let own = text.override_text_color.take();
+    let edge = clip.right() - text.pos.x;
+    let galley = std::sync::Arc::make_mut(&mut text.galley);
+    for placed in &mut galley.rows {
+        let left = placed.pos.x;
+        for vertex in &mut std::sync::Arc::make_mut(&mut placed.row).visuals.mesh.vertices {
+            let ink = own.unwrap_or(if vertex.color == Color32::PLACEHOLDER { text.fallback_color } else { vertex.color });
+            vertex.color = ink.gamma_multiply(((edge - left - vertex.pos.x) / CUT).clamp(0.0, 1.0));
+        }
+    }
+    Some(Shape::Text(text))
 }
 
 impl Kept {
@@ -235,6 +276,10 @@ impl Kept {
                 let mut change = |clip: Rect, shape: &Shape| -> Option<Shape> {
                     match shape {
                         Shape::Mesh(mesh) => chevron(mesh, &marks.ink),
+                        Shape::Path(path) if path.closed && path.stroke.is_empty() => {
+                            let corners = <[Pos2; 3]>::try_from(path.points.as_slice()).ok()?;
+                            fine(corners, path.fill, &marks.ink)
+                        }
                         Shape::Text(text) if !keys.is_empty() && layer.order != Order::Background => {
                             let at = text.visual_bounding_rect().center();
                             let (_, _, words) = marks.keys.filter(|_| keys.iter().any(|key| key.contains(at)))?;
@@ -242,6 +287,7 @@ impl Kept {
                             text.override_text_color = Some(words);
                             Some(Shape::Text(text))
                         }
+                        Shape::Text(text) => faded_end(text, clip),
                         Shape::Rect(key)
                             if marks.keys.is_some_and(|(colors, ..)| colors.contains(&key.fill))
                                 && layer.order != Order::Background
@@ -283,7 +329,7 @@ impl Kept {
                                 return Some(Shape::Vec(vec![halo, knob]));
                             }
                             let mut new = None;
-                            if square && (size.x - marks.box_side).abs() < 0.6 && *corner_radius == marks.box_radius && (fill.a() > 0 || stroke.width > 0.0) {
+                            if square && (12.0..=marks.box_side + 0.6).contains(&size.x) && *corner_radius == marks.box_radius && (fill.a() > 0 || stroke.width > 0.0) {
                                 let mut rounded = shape.clone();
                                 if let Shape::Rect(r) = &mut rounded {
                                     r.corner_radius = CornerRadius::from(size.x * 0.28);
@@ -294,7 +340,7 @@ impl Kept {
                                 new = Some(rounded);
                             }
                             // a chosen or lit row of a list or menu has the soft corners of a button
-                            if *corner_radius == CornerRadius::ZERO && (20.0..=52.0).contains(&size.y) && size.x > 56.0 && marks.rows.contains(fill) {
+                            if *corner_radius == CornerRadius::ZERO && (20.0..=96.0).contains(&size.y) && size.x > 56.0 && (marks.rows.contains(fill) || fill.a() == 0 && stroke.width > 0.0 && stroke.color == marks.focus) {
                                 let mut soft = shape.clone();
                                 if let Shape::Rect(r) = &mut soft {
                                     r.corner_radius = CornerRadius::same(6);

@@ -899,7 +899,7 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
             tabs(&[EssentialSound, TextToSpeech], 0),
         ),
         "Captions and Graphics" => hsplit(
-            Ratio(0.76),
+            Ratio(0.72),
             vsplit(
                 Ratio(0.5),
                 hsplit(Ratio(0.42), tabs(&[Text, Source, EffectControls], 0), tabs(&[Program], 0)),

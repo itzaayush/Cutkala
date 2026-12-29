@@ -43,7 +43,7 @@
     "space.gap.row": 6,
     "space.gap.stack": 8,
     "space.gap.section": 16,
-    "space.pad.control": 9,
+    "space.pad.control": 8,
     "space.pad.regular": 12,
     "space.pad.dialog": 14,
     "typography.body.size": 12.5,
