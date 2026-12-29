@@ -71,6 +71,7 @@ const OP_GRADE_STAGES: u32 = 40;
 const OP_HSL_KEY: u32 = 41;
 const OP_HSL_MEDIAN: u32 = 42;
 const OP_HSL: u32 = 43;
+const OP_PRIMARIES: u32 = 44;
 
 type Target = (wgpu::Texture, wgpu::TextureView);
 
@@ -317,6 +318,7 @@ fn steps(op: &FxOp, w: u32, h: u32) -> Vec<Step> {
     match op {
         // drawn as the source (`sphere.wgsl`)
         FxOp::Reframe(_) => {}
+        FxOp::Primaries([r, g, b]) => out.push(step(OP_PRIMARIES, [0; 4], &[r[0], r[1], r[2], 0.0, g[0], g[1], g[2], 0.0, b[0], b[1], b[2]])),
         FxOp::BrightnessContrast { br, co } => out.push(step(OP_BRIGHTNESS_CONTRAST, [0; 4], &[*br, *co])),
         FxOp::ProcAmp { br, co, hue, sat } => out.push(step(OP_PROC_AMP, [0; 4], &[*br, *co, *hue, *sat])),
         FxOp::Tint { black, white, amount } => {

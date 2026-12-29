@@ -4426,6 +4426,7 @@ dependencies = [
  "filmcraft-color",
  "filmcraft-export",
  "filmcraft-frame",
+ "filmcraft-geom",
  "filmcraft-gpu",
  "filmcraft-isobmff",
  "filmcraft-media",

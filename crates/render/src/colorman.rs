@@ -11,9 +11,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use filmcraft_color::{ColorPipeline, ColorSpace, InputTransform, OutputTransform, Range};
+use filmcraft_color::{ColorPipeline, ColorSpace, Gamut, InputTransform, OutputTransform, Range};
 use filmcraft_frame::VideoFrame;
-use filmcraft_project::{ItemId, Project};
+use filmcraft_project::{ItemId, ItemKind, Project};
+use rayon::prelude::*;
 
 use crate::Image;
 
@@ -31,6 +32,61 @@ pub fn source_space(project: &Project, item: ItemId, frame: &VideoFrame) -> Colo
 pub fn needs_management(pipe: &ColorPipeline, cs: ColorSpace, frame: &VideoFrame) -> bool {
     let default_decode = cs == ColorSpace::from_info(&frame.color) && matches!(cs, ColorSpace::Rec709 | ColorSpace::Srgb | ColorSpace::Linear709);
     !(pipe.is_plain() && default_decode)
+}
+
+/// How the layer of one item is made on a sequence with the pipeline `pipe`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayerPipe {
+    /// What the item is decoded and its effects run with.
+    pub pipe: ColorPipeline,
+    /// What takes the finished layer's linear light to the sequence's working primaries.
+    pub primaries: Option<[[f32; 3]; 3]>,
+}
+
+/// SDR footage, titles and nested SDR sequences on an HDR sequence are decoded and graded as on an SDR
+/// one, so a LUT or a grade made for Rec. 709 gives the picture it was made for. Their white then is
+/// reference white (203 cd/m², ITU-R BT.2408). All else works in the sequence's own space.
+pub fn layer_pipe(project: &Project, item: ItemId, pipe: &ColorPipeline) -> LayerPipe {
+    let own = LayerPipe { pipe: *pipe, primaries: None };
+    if !pipe.working.is_hdr() {
+        return own;
+    }
+    let from = match project.item(item).map(|p| &p.kind) {
+        Some(ItemKind::Graphic { .. }) => ColorPipeline::REC709,
+        Some(ItemKind::Sequence(nested)) if !nested.settings.color.working.is_hdr() => nested.settings.color,
+        Some(ItemKind::Media(_) | ItemKind::Subclip { .. }) => {
+            let space = override_of(project, item).or_else(|| {
+                let (_, media, _) = project.resolve_media(item)?;
+                Some(ColorSpace::from_info(&media.info.video.as_ref()?.color))
+            });
+            if space.is_some_and(|s| s.is_hdr() || s.is_log() || s.gamut() != Gamut::Bt709) {
+                return own;
+            }
+            ColorPipeline::REC709
+        }
+        _ => return own,
+    };
+    LayerPipe { pipe: from, primaries: Some(primaries(&from, pipe)) }
+}
+
+/// Linear light of one working space in another's primaries.
+fn primaries(from: &ColorPipeline, to: &ColorPipeline) -> [[f32; 3]; 3] {
+    filmcraft_color::spaces::to_f32(&filmcraft_color::spaces::gamut_matrix(from.working_gamut(), to.working_gamut()))
+}
+
+/// [`LayerPipe::primaries`] of what is drawn in Rec. 709 whatever the sequence is (captions).
+pub fn drawn_primaries(pipe: &ColorPipeline) -> Option<[[f32; 3]; 3]> {
+    pipe.working.is_hdr().then(|| primaries(&ColorPipeline::REC709, pipe))
+}
+
+/// Apply [`LayerPipe::primaries`] to premultiplied linear RGBA.
+pub fn convert_primaries(px: &mut [f32], m: &[[f32; 3]; 3]) {
+    px.par_chunks_mut(4 * 4096).for_each(|part| {
+        for p in part.as_chunks_mut::<4>().0 {
+            let [r, g, b] = filmcraft_color::spaces::apply3(m, [p[0], p[1], p[2]]);
+            *p = [r, g, b, p[3]];
+        }
+    });
 }
 
 type Key = (ColorSpace, Range, ColorPipeline, Option<u32>);

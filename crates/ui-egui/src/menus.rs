@@ -500,6 +500,7 @@ pub(crate) fn state_of(app: &FilmcraftApp, id: &str) -> (bool, Option<bool>) {
     let checked = match id {
         "sequence.snap" => Some(st.snapping),
         "sequence.linkedSelection" => Some(st.linked_selection),
+        "sequence.hdr" => Some(app.session.active_sequence().is_some_and(filmcraft_engine::hdr::is_hdr)),
         "sequence.selectionFollowsPlayhead" => Some(st.selection_follows_playhead),
         "sequence.showThroughEdits" => Some(st.show_through_edits),
         "markers.rippleSequenceMarkers" => Some(st.ripple_sequence_markers),

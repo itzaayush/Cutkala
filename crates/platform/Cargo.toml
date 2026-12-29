@@ -87,6 +87,7 @@ wgpu = { version = "30", default-features = false, features = ["std", "vulkan", 
 # The VP8 encoder, for the real key frame the VA-API front end is tested with.
 craft-video = { workspace = true, features = ["vp8-encode"] }
 filmcraft-testkit = { workspace = true }
+filmcraft-geom = { workspace = true }
 tempfile = "3"
 filmcraft-media = { workspace = true }
 filmcraft-frame = { workspace = true }

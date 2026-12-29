@@ -29,6 +29,7 @@ mod folder_edit;
 mod folder_recovery;
 pub mod graphic_templates;
 pub mod graphics;
+pub mod hdr;
 mod instagram;
 pub mod interchange;
 pub mod keyboard;
@@ -740,6 +741,7 @@ pub struct Session {
     pub stabilizer_jobs: Vec<stabilizer::PendingStabilizer>,
     /// The seams of 360° footage, and subjects being followed.
     pub(crate) sphere: sphere::State,
+    pub(crate) hdr_peaks: hdr::Peaks,
     /// Reads of files the pool opens anew, and what each path awaits until one lands
     /// ([`Session::read_anew`]).
     pub(crate) pending_reads: media_watch::PendingReads,
@@ -930,6 +932,7 @@ impl Session {
             scene_jobs: Vec::new(),
             stabilizer_jobs: Vec::new(),
             sphere: Default::default(),
+            hdr_peaks: Default::default(),
             pending_reads: Default::default(),
             transcribe_jobs: Vec::new(),
             media_revisions: Default::default(),

@@ -20,11 +20,19 @@ use super::FilmcraftApp;
 const PRESETS: [(&str, &str, &str); 3] =
     [("Instagram Reel", "Reel", "reel"), ("Instagram Reel Max", "Reel Max", "reelMax"), ("Instagram Story", "Story", "story")];
 
+/// What the name of a preset ends with when it is the HDR one.
+pub(super) const HDR: &str = " HDR";
+
+pub(super) fn is_preset(name: &str) -> bool {
+    PRESETS.iter().any(|(preset, _, _)| *preset == name)
+}
+
 /// How many finished files the page lists the checks of.
 const SHOWN_CHECKS: usize = 10;
 
-/// One button per Instagram preset; returns the one clicked.
-pub(super) fn preset_buttons(ui: &mut egui::Ui, current: &str) -> Option<String> {
+/// One button per Instagram preset; returns the one clicked, in HDR when the export is.
+pub(super) fn preset_buttons(ui: &mut egui::Ui, current: &str, hdr: bool) -> Option<String> {
+    let current = current.strip_suffix(HDR).unwrap_or(current);
     let mut chosen = None;
     Row::new().wrap(true).show(ui, |ui, _| {
         for (preset, label, key) in PRESETS {
@@ -33,7 +41,7 @@ pub(super) fn preset_buttons(ui: &mut egui::Ui, current: &str) -> Option<String>
                 button = button.variant(Variant::PRIMARY);
             }
             if clicked(&button.show(ui)) {
-                chosen = Some(preset.to_owned());
+                chosen = Some(if hdr { format!("{preset}{HDR}") } else { preset.to_owned() });
             }
         }
     });

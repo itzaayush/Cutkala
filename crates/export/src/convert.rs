@@ -1,3 +1,5 @@
+use rayon::iter::IntoParallelRefMutIterator;
+
 use super::{ExportError, IndexedParallelIterator, ParallelIterator, ParallelSliceMut, Result};
 
 /// A YUV matrix's luma coefficients: `kr` for red and `kb` for blue (green is the remainder).
@@ -364,6 +366,18 @@ pub fn rgbf_to_yuv420_10(rgb: &[f32], w: usize, h: usize, m: Matrix, y: &mut Vec
         }
     });
     Ok(())
+}
+
+/// [`rgbf_to_yuv420_10`] with the matrix of BT.2020, as P010 (see [`crate::VideoEncoder::encode_p010`]).
+pub(crate) fn rgbf_to_p010(rgb: &[f32], w: usize, h: usize) -> Option<Vec<u16>> {
+    if !w.is_multiple_of(2) || !h.is_multiple_of(2) {
+        return None;
+    }
+    let (mut y, mut u, mut v) = (filmcraft_frame::pool::take_u16(w * h / 2 * 3), Vec::new(), Vec::new());
+    rgbf_to_yuv420_10(rgb, w, h, Matrix::new(0.2627, 0.0593), &mut y, &mut u, &mut v).ok()?;
+    y.extend(u.iter().zip(&v).flat_map(|(u, v)| [*u, *v]));
+    y.par_iter_mut().for_each(|c| *c <<= 6);
+    Some(y)
 }
 
 #[cfg(test)]

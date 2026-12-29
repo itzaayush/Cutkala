@@ -22,7 +22,7 @@ use filmcraft_isobmff::{CodecConfig, SampleEntry};
 use filmcraft_media::generators::GeneratorSource;
 use filmcraft_media::{DemoScene, MediaSource};
 use filmcraft_platform::hardware_encode::{HardwareEncoder, config_for, hevc_available, videotoolbox_encoder_factory};
-use filmcraft_platform::videotoolbox_encode::{VtConfig, VtEncoder, VtProfile, VtRate};
+use filmcraft_platform::videotoolbox_encode::{VtColor, VtConfig, VtEncoder, VtProfile, VtRate};
 use filmcraft_project::{ItemKind, Label, MediaClip, MediaRef, Project, SequenceSettings, TrackKind};
 use filmcraft_render::SourceMap;
 use filmcraft_time::{FrameRate, Tick, TimeRange};
@@ -374,6 +374,7 @@ fn hostile_configurations_give_errors_not_crashes() {
         keyframe_interval: 30,
         profile: VtProfile::High,
         rate: VtRate::Vbr { target_kbps: 8000, max_kbps: 12_000 },
+        color: VtColor::Rec709,
     };
     let variants: Vec<(&str, VtConfig)> = vec![
         ("zero width", VtConfig { width: 0, ..base.clone() }),
@@ -665,6 +666,7 @@ fn hevc_hostile_configurations_give_errors_not_crashes() {
         keyframe_interval: 30,
         profile: VtProfile::HevcMain,
         rate: VtRate::Vbr { target_kbps: 6000, max_kbps: 9000 },
+        color: VtColor::Rec709,
     };
     let variants: Vec<(&str, VtConfig)> = vec![
         ("zero width", VtConfig { width: 0, ..base.clone() }),
@@ -805,6 +807,7 @@ fn the_sessions_run_on_the_hardware_encoder() {
         keyframe_interval: 30,
         profile,
         rate: VtRate::Vbr { target_kbps: 6000, max_kbps: 9000 },
+        color: VtColor::Rec709,
     };
     for (name, profile) in [("H.264", VtProfile::High), ("HEVC", VtProfile::HevcMain)] {
         match VtEncoder::new(config(profile)) {

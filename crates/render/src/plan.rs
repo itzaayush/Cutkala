@@ -304,7 +304,7 @@ pub fn plan_frame(project: &Project, seq_id: ItemId, t: Tick, opts: RenderOption
     if !layered_at(project, seq, t, opts.scale, caps) || crate::colorman::display_transform(&seq.settings.color).gpu_params().is_none() {
         return FramePlan::Image(crate::render_sequence(project, seq_id, t, opts, sources));
     }
-    let captions = if opts.captions { crate::caption_overlays(seq, t, w, h) } else { Vec::new() };
+    let captions = if opts.captions { crate::working_captions(seq, t, w, h, opts) } else { Vec::new() };
     // Captions go over the converted picture (`render_sequence`): as layers of an HDR / wide-gamut
     // sequence they would pass through its display transform, which turns white text grey.
     if !captions.is_empty() && !opts.working_output && !crate::colorman::display_is_identity(&seq.settings.color) {
@@ -337,14 +337,14 @@ pub fn plan_frame(project: &Project, seq_id: ItemId, t: Tick, opts: RenderOption
 /// the CPU only (the export's pool) use it to skip taking a GPU plan; [`plan_frame`] itself plans an
 /// HDR / wide-gamut frame as layers whenever the compositor can finish it.
 pub fn is_cpu_frame(project: &Project, seq_id: ItemId, t: Tick, opts: RenderOptions, caps: DeviceCaps) -> bool {
-    project.sequence(seq_id).is_none_or(|seq| whole_frame_on_cpu(project, seq, t, opts.scale, caps))
+    project.sequence(seq_id).is_none_or(|seq| whole_frame_on_cpu(project, seq, t, opts, caps))
 }
 
-/// The frames the CPU-only path ([`is_cpu_frame`]) covers: an HDR / wide-gamut sequence (its
-/// display transform and any log-source decode), a frame with an adjustment layer the device (`caps`)
+/// The frames the CPU-only path ([`is_cpu_frame`]) covers: an HDR / wide-gamut sequence that is
+/// converted for the monitor (an HDR export takes the working space as it is), a frame with an adjustment layer the device (`caps`)
 /// can't run, or a complex transition anywhere at `t` (whole-frame fallback).
-fn whole_frame_on_cpu(project: &Project, seq: &Sequence, t: Tick, scale: f32, caps: DeviceCaps) -> bool {
-    !seq.settings.color.is_plain() || !layered_at(project, seq, t, scale, caps)
+fn whole_frame_on_cpu(project: &Project, seq: &Sequence, t: Tick, opts: RenderOptions, caps: DeviceCaps) -> bool {
+    !(seq.settings.color.is_plain() || opts.working_output) || !layered_at(project, seq, t, opts.scale, caps)
 }
 
 fn is_adjustment(project: &Project, it: &TrackItem) -> bool {
@@ -567,6 +567,7 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
         && !(opts.effects && item.has_standard_effects())
         && !item.has_opacity_masks()
         && (nested.settings.width, nested.settings.height) == (seq.settings.width, seq.settings.height)
+        && nested.settings.color == seq.settings.color
         && near_identity(&motion_matrix(seq, item, (nested.settings.width, nested.settings.height), Some(nested.settings.par), mt))
         && let Some(tr) = nested.angle_video_track_index(angle).and_then(|i| nested.video_tracks.get(i))
         && !tr.transitions.iter().any(|x| x.range().contains(ft))
@@ -597,7 +598,7 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
             return true;
         }
         let (w, h) = output_size(nested, opts.scale);
-        for o in crate::caption_overlays(nested, ft, w, h) {
+        for o in crate::working_captions(nested, ft, w, h, RenderOptions { depth: 1, ..opts }) {
             out.push(PlanLayer::new(
                 Arc::new(VideoFrame::rgba_f32(o.w as u32, o.h as u32, o.px)),
                 Affine::translate(o.x as f64, o.y as f64),
@@ -615,7 +616,10 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
         let Some(size) = crate::source_size(project, item.item) else { return false };
         let (w, h) = output_size(seq, opts.scale);
         let m = Affine::scale(opts.scale as f64, opts.scale as f64).then_apply(&motion_matrix(seq, item, size, None, mt));
-        if let Some((img, x, y)) = crate::graphic_clip::render_graphic_tight(item, mt, size, &m, w, h) {
+        if let Some((mut img, x, y)) = crate::graphic_clip::render_graphic_tight(item, mt, size, &m, w, h) {
+            if let Some(m) = crate::colorman::layer_pipe(project, item.item, &seq.settings.color).primaries {
+                crate::colorman::convert_primaries(&mut img.px, &m);
+            }
             out.push(PlanLayer::new(cpu_frame(img), Affine::translate(x as f64, y as f64), op * extra_opacity, bl));
         }
         return true;
@@ -640,14 +644,21 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
         // HDR and wide-gamut media on a Rec. 709 sequence is converted on the GPU too (#965); log
         // media and other pipelines are converted on the CPU (below), and so are blended
         // in-between frames (Frame Blending / Optical Flow on speed-changed or rate-conformed clips)
-        let pipe = &seq.settings.color;
-        let input = if crate::colorman::needs_management(pipe, cs, &frame) { crate::colorman::gpu_input(project, item.item, pipe, cs, &frame) } else { None };
+        let input_for = |pipe| if crate::colorman::needs_management(pipe, cs, &frame) { crate::colorman::gpu_input(project, item.item, pipe, cs, &frame) } else { None };
+        let own = &seq.settings.color;
+        let made = crate::colorman::layer_pipe(project, item.item, own);
+        // nothing to grade: the shader that decodes the frame converts the primaries as well
+        let direct = if view || !chain.is_empty() || made.primaries.is_none() { None } else { input_for(own) };
+        let (pipe, primaries, input) = match direct {
+            Some(input) => (own, None, Some(input)),
+            None => (&made.pipe, made.primaries, input_for(&made.pipe)),
+        };
         let plain = (input.is_some() || !crate::colorman::needs_management(pipe, cs, &frame))
             && crate::media_interpolation(item, t, &src, seq.settings.frame_rate).is_none();
         let pass = if plain && turns == 0 { crate::sphere::Pass::of(project, item, &src, &frame, mt) } else { None };
         if view && pass.is_none() {
             // on the CPU, below
-        } else if plain && (view || !chain.is_empty()) {
+        } else if plain && (view || !chain.is_empty() || primaries.is_some()) {
             // GPU effect stage: the working image the CPU would decode (`base_layer`), the
             // effects evaluated for it, placed as `item_layer` places it
             let (fw, fh) = upright(&frame);
@@ -669,11 +680,12 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
                 project: Some(project),
                 env: None,
                 frame_rate: seq.settings.frame_rate.as_f64(),
-                working: seq.settings.color.working,
+                working: pipe.working,
             };
             let ops = pass.map(|p| Some(FxOp::Reframe(Arc::new(p)))).into_iter();
             let ops: Option<Vec<FxOp>> = ops.chain(chain.iter().map(|e| FxOp::eval(e, &cx, lw, lh).filter(FxOp::gpu_ok))).collect();
-            if let Some(ops) = ops {
+            if let Some(mut ops) = ops {
+                ops.extend(primaries.map(FxOp::Primaries));
                 let m = Affine::scale(opts.scale as f64, opts.scale as f64)
                     .then_apply(&motion)
                     .then_apply(&Affine::scale(1.0 / px_scale as f64, 1.0 / px_scale as f64));

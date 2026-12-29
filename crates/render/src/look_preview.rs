@@ -46,7 +46,7 @@ pub fn preview_table(lut: Lut) -> Lut {
     if lut.cube.as_ref().is_some_and(|c| c.size > TABLE) { Lut::from_cube(Lut3d::from_fn(TABLE, |c| lut.apply(c))) } else { lut }
 }
 
-/// A clip's picture as its creative look receives it, in the sequence's working space.
+/// A clip's picture as its creative look receives it ([`colorman::layer_pipe`]).
 pub struct LookBase {
     image: Image,
     grade: GradeSpace,
@@ -62,6 +62,7 @@ impl LookBase {
         let size = source_size(project, item.item).map(|_| project.clip_size(item, (seq.settings.width, seq.settings.height)))?;
         let want = (side as f32 / size.0.max(size.1).max(1) as f32).clamp(1.0 / 64.0, 1.0);
         let opts = RenderOptions { scale: want, working_output: true, ..Default::default() };
+        let pipe = colorman::layer_pipe(project, item.item, &seq.settings.color).pipe;
         let mut image = if matches!(project.item(item.item)?.kind, ItemKind::AdjustmentLayer { .. }) {
             let mut without = project.clone();
             without.sequence_mut(seq_id)?.find_item_mut(clip)?.1.enabled = false;
@@ -83,14 +84,14 @@ impl LookBase {
             project: Some(project),
             env: None,
             frame_rate: seq.settings.frame_rate.as_f64(),
-            working: seq.settings.color.working,
+            working: pipe.working,
         };
         let grade = before_look(item);
         if let Some(e) = &grade {
             apply(&mut image, e, &cx);
         }
         let grade = grade.or_else(|| Some(filmcraft_project::find_effect("lumetri")?.instance()))?;
-        Some(LookBase { image, grade: grade_space(&grade, &cx, "curves_hdr_range"), pipe: seq.settings.color })
+        Some(LookBase { image, grade: grade_space(&grade, &cx, "curves_hdr_range"), pipe })
     }
 
     /// Width and height.

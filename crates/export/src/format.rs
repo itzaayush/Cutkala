@@ -322,6 +322,11 @@ pub struct ExportSettings {
     /// sequence's HDR space and signal it (VUI / `colr` / `mdcv` / `clli` / SEI).
     #[serde(default)]
     pub sdr: bool,
+    /// Encode HDR in this signal whatever the sequence works in: an SDR sequence is then rendered in the
+    /// matching HDR space, where its SDR clips and titles keep their look at 203 cd/m² white. None follows
+    /// the sequence; `sdr` wins.
+    #[serde(default)]
+    pub hdr: Option<HdrSignal>,
     /// Keep the alpha channel in PNG, TIFF, Targa and OpenEXR sequences and ProRes 4444 / 4444 XQ
     /// QuickTime movies (straight alpha, Premiere's "Include Alpha Channel"; OpenEXR stores it
     /// premultiplied, as the format defines). GIF keeps binary transparency: RGBA8 alpha below
@@ -428,23 +433,88 @@ pub struct ExportSettings {
     pub exclusive_output: bool,
 }
 
+/// The two ways a file holds HDR.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HdrSignal {
+    /// Hybrid log-gamma: what phones record, and what a player without HDR still shows sensibly.
+    Hlg,
+    /// HDR10, with its mastering display and light level.
+    Pq,
+}
+
+impl HdrSignal {
+    pub const ALL: [HdrSignal; 2] = [HdrSignal::Hlg, HdrSignal::Pq];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            HdrSignal::Hlg => "hlg",
+            HdrSignal::Pq => "pq",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<HdrSignal> {
+        Self::ALL.into_iter().find(|h| h.id().eq_ignore_ascii_case(name.trim()))
+    }
+
+    pub(crate) fn of(working: filmcraft_color::WorkingSpace) -> Option<HdrSignal> {
+        match working {
+            filmcraft_color::WorkingSpace::Rec709 => None,
+            filmcraft_color::WorkingSpace::Rec2100Hlg => Some(HdrSignal::Hlg),
+            filmcraft_color::WorkingSpace::Rec2100Pq => Some(HdrSignal::Pq),
+        }
+    }
+
+    pub(crate) fn working(self) -> filmcraft_color::WorkingSpace {
+        match self {
+            HdrSignal::Hlg => filmcraft_color::WorkingSpace::Rec2100Hlg,
+            HdrSignal::Pq => filmcraft_color::WorkingSpace::Rec2100Pq,
+        }
+    }
+
+    pub(crate) fn signal(self) -> ColorSignal {
+        match self {
+            HdrSignal::Hlg => ColorSignal::HLG,
+            HdrSignal::Pq => ColorSignal::PQ,
+        }
+    }
+}
+
+impl ExportSettings {
+    /// Choose standard colour (None) or HDR. H.264 gives way to H.265 for HDR: phones and Instagram take HDR
+    /// in H.265 only.
+    pub fn choose_hdr(&mut self, hdr: Option<HdrSignal>) {
+        self.sdr = hdr.is_none();
+        self.hdr = hdr;
+        if hdr.is_some() && self.format == Format::H264 {
+            self.format = Format::Hevc;
+            self.multipass = false;
+            if !matches!(self.bitrate_mode, BitrateMode::Cbr | BitrateMode::Cqp) {
+                self.bitrate_mode = BitrateMode::Vbr1Pass;
+            }
+        }
+    }
+}
+
 /// Colour description of the encoded stream (ITU-T H.273 code points).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ColorSignal {
     pub primaries: u8,
     pub transfer: u8,
     pub matrix: u8,
+    /// PQ: MaxCLL and MaxFALL in cd/m², 0 unknown.
+    pub content_light: (u16, u16),
 }
 
 impl Default for ColorSignal {
     fn default() -> Self {
-        ColorSignal { primaries: 1, transfer: 1, matrix: 1 }
+        ColorSignal { primaries: 1, transfer: 1, matrix: 1, content_light: (0, 0) }
     }
 }
 
 impl ColorSignal {
-    pub const PQ: ColorSignal = ColorSignal { primaries: 9, transfer: 16, matrix: 9 };
-    pub const HLG: ColorSignal = ColorSignal { primaries: 9, transfer: 18, matrix: 9 };
+    pub const PQ: ColorSignal = ColorSignal { primaries: 9, transfer: 16, matrix: 9, content_light: (0, 0) };
+    pub const HLG: ColorSignal = ColorSignal { primaries: 9, transfer: 18, matrix: 9, content_light: (0, 0) };
     pub fn is_hdr(&self) -> bool {
         matches!(self.transfer, 16 | 18)
     }
@@ -453,7 +523,7 @@ impl ColorSignal {
         if self.matrix == 9 { (0.2627, 0.0593) } else { (0.2126, 0.0722) }
     }
     /// Sample-entry boxes: `colr` (nclx for MP4, nclc for MOV) plus `mdcv`/`clli` for PQ
-    /// (mastering display BT.2020/D65, 1000/0.0001 cd/m²; MaxCLL/MaxFALL 0 = unknown). SDR gets
+    /// ([`static_metadata`](Self::static_metadata)). SDR gets
     /// its `colr` too: Apple's media stack (QuickTime Player, Final Cut Pro) reads the colour of
     /// ProRes, DNxHR and APV only from this box, not from their frame headers (#2142).
     pub fn apply_to(&self, e: &mut SampleEntry, mov: bool) {
@@ -471,10 +541,10 @@ impl ColorSignal {
         }
     }
     /// HDR10 static metadata of a PQ signal: the mastering display (BT.2020/D65, 1000 / 0.0001 cd/m²)
-    /// and (MaxCLL, MaxFALL) = (0, 0), unknown. `None` for HLG and SDR. The one definition of these
+    /// and (MaxCLL, MaxFALL). `None` for HLG and SDR. The one definition of these
     /// values: the `mdcv` / `clli` boxes and the SEI messages of every encoder come from here.
     pub fn static_metadata(&self) -> Option<(filmcraft_isobmff::MasteringDisplay, (u16, u16))> {
-        (self.transfer == 16).then(|| (filmcraft_isobmff::MasteringDisplay::bt2020(1000.0, 0.0001), (0, 0)))
+        (self.transfer == 16).then(|| (filmcraft_isobmff::MasteringDisplay::bt2020(1000.0, 0.0001), self.content_light))
     }
 }
 
@@ -497,6 +567,7 @@ impl Default for ExportSettings {
             uncompressed_pixel_format: UncompressedPixelFormat::default(),
             mxf_video_codec: MxfVideoCodec::default(),
             sdr: false,
+            hdr: None,
             alpha: false,
             exr_compression: ExrCompression::None,
             frame_size: None,
