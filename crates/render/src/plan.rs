@@ -73,6 +73,14 @@ impl LayerFx {
             _ => None,
         }
     }
+
+    /// The calmer path the frame is drawn along, as [`Self::view`]. It turns the frame upright too.
+    pub fn steady(&self) -> Option<&Arc<crate::steady::Pass>> {
+        match self.ops.first() {
+            Some(FxOp::Steady(pass)) => Some(pass),
+            _ => None,
+        }
+    }
 }
 
 impl PlanLayer {
@@ -278,8 +286,8 @@ fn gpu_chain<'a>(project: &Project, item: &'a TrackItem, opts: RenderOptions) ->
     }
     let mut chain = Vec::new();
     for e in item.effects.iter().filter(|e| e.def().is_some_and(|d| !d.intrinsic) && !filmcraft_project::graphic::is_layer(e)) {
-        // (the 360° view is drawn before all others, see `push_item`)
-        if !e.enabled || e.effect == filmcraft_project::sphere::REFRAME {
+        // (the 360° view is drawn before all others, see `push_item`, and so are these)
+        if !e.enabled || e.effect == filmcraft_project::sphere::REFRAME || filmcraft_project::picture::comes_first(&e.effect) {
             continue;
         }
         let masked = e.masks.iter().any(|m| m.mode != filmcraft_project::MaskMode::None);
@@ -645,9 +653,10 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
         let plain = (input.is_some() || !crate::colorman::needs_management(pipe, cs, &frame))
             && crate::media_interpolation(item, t, &src, seq.settings.frame_rate).is_none();
         let pass = if plain && turns == 0 { crate::sphere::Pass::of(project, item, &src, &frame, mt) } else { None };
+        let (steady, matte) = if plain && !view && opts.effects { crate::front(item, mt, time, turns, sources) } else { (None, None) };
         if view && pass.is_none() {
             // on the CPU, below
-        } else if plain && (view || !chain.is_empty()) {
+        } else if plain && (view || steady.is_some() || matte.is_some() || !chain.is_empty()) {
             // GPU effect stage: the working image the CPU would decode (`base_layer`), the
             // effects evaluated for it, placed as `item_layer` places it
             let (fw, fh) = upright(&frame);
@@ -655,7 +664,7 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
             let (lw, lh) = ((fw as usize / n).max(1), (fh as usize / n).max(1));
             // the view is drawn at the size it shows at, straight from the frame
             let shown = |v: u32| ((v as f32 * want).round() as usize).max(1);
-            let (n, lw, lh) = if view { (1, shown(size.0), shown(size.1)) } else { (n, lw, lh) };
+            let (n, lw, lh) = if view || steady.is_some() { (1, shown(size.0), shown(size.1)) } else { (n, lw, lh) };
             let px_scale = lw as f32 / size.0.max(1) as f32;
             let tc = "";
             let cx = crate::effects::FxCtx {
@@ -671,7 +680,8 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
                 frame_rate: seq.settings.frame_rate.as_f64(),
                 working: seq.settings.color.working,
             };
-            let ops = pass.map(|p| Some(FxOp::Reframe(Arc::new(p)))).into_iter();
+            let first = [pass.map(|p| FxOp::Reframe(Arc::new(p))), steady.map(|p| FxOp::Steady(Arc::new(p))), matte.map(|p| FxOp::Matte(Arc::new(p)))];
+            let ops = first.into_iter().flatten().map(|op| Some(op).filter(FxOp::gpu_ok));
             let ops: Option<Vec<FxOp>> = ops.chain(chain.iter().map(|e| FxOp::eval(e, &cx, lw, lh).filter(FxOp::gpu_ok))).collect();
             if let Some(ops) = ops {
                 let m = Affine::scale(opts.scale as f64, opts.scale as f64)
@@ -758,9 +768,11 @@ pub fn effect_image(frame: &VideoFrame, fx: &LayerFx) -> crate::Image {
 
 /// [`effect_image`] of a colour-managed layer ([`PlanLayer::input`]).
 pub fn effect_image_with(frame: &VideoFrame, fx: &LayerFx, input: Option<&filmcraft_color::InputTransform>) -> crate::Image {
-    let mut img = match fx.view() {
-        Some(pass) => crate::sphere::draw(frame, pass, fx.size.0 as usize, fx.size.1 as usize, input),
-        None => turned(linear_image(frame, fx.decimation.max(1) as usize, input), fx.turns),
+    let (w, h) = (fx.size.0 as usize, fx.size.1 as usize);
+    let mut img = match (fx.view(), fx.steady()) {
+        (Some(pass), _) => crate::sphere::draw(frame, pass, w, h, input),
+        (_, Some(pass)) => crate::steady::draw(frame, pass, w, h, input),
+        _ => turned(linear_image(frame, fx.decimation.max(1) as usize, input), fx.turns),
     };
     for op in &fx.ops {
         op.apply(&mut img);

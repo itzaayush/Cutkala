@@ -36,6 +36,7 @@ pub mod remix;
 pub mod scene;
 pub mod sphere;
 pub mod steady;
+pub mod matte;
 mod stretch;
 pub mod track;
 pub mod transitions;
@@ -56,6 +57,38 @@ pub use image::Image;
 /// Resolves project items to media sources (the engine owns the media pool).
 pub trait SourceProvider: Sync {
     fn source(&self, item: ItemId) -> Option<SharedSource>;
+    /// The calmer path `item`'s Steady gives its picture; None until it is known. `exact`: for a picture
+    /// that is written out, wait for it.
+    fn steady(&self, _item: &TrackItem, _exact: bool) -> Option<Arc<steady::Plan>> {
+        None
+    }
+    /// Who is in front of `item`'s picture at media time `time`, as [`Self::steady`].
+    fn mask(&self, _item: &TrackItem, _time: Tick, _exact: bool) -> Option<Arc<matte::Mask>> {
+        None
+    }
+}
+
+/// What a clip's Steady and Remove Background do to the frame shown at `time`, which is `turns` quarter turns
+/// from upright. They come before the clip's other effects, on its picture as it was filmed.
+fn front(item: &TrackItem, mt: Tick, time: Tick, turns: u8, sources: &dyn SourceProvider) -> (Option<steady::Pass>, Option<matte::Pass>) {
+    use filmcraft_project::picture;
+    let pass = picture::steady_of(item).and_then(|_| sources.steady(item, false)?.pass(time, turns));
+    let matte = picture::background_of(item).and_then(|(e, show)| {
+        let mask = sources.mask(item, time, false)?;
+        let share = |id: &str| (e.f64_at(id, mt) / 100.0) as f32;
+        let fill = match show {
+            0 => matte::Fill::Transparent,
+            1 => matte::Fill::Blur(share("blur").clamp(0.0, 1.0) * 0.05),
+            _ => {
+                let c = e.param("color").map(|p| p.value_at(mt)).and_then(|v| if let filmcraft_project::ParamValue::Color(c) = v { Some(c) } else { None });
+                let c = c.unwrap_or([0.0, 0.0, 0.0, 1.0]);
+                matte::Fill::Color([0, 1, 2].map(|i| filmcraft_color::srgb_to_linear(c[i])))
+            }
+        };
+        let settings = matte::Settings { fill, softness: share("softness"), grow: share("grow") * 0.03, clean: share("clean") };
+        Some(matte::Pass::new(mask, pass.as_ref().map_or(Affine::IDENTITY, |p| p.upright), settings))
+    });
+    (pass, matte)
 }
 
 impl<F: Fn(ItemId) -> Option<SharedSource> + Sync> SourceProvider for F {
@@ -802,6 +835,31 @@ pub(crate) fn base_layer(
             };
             let img = view(time)?;
             match media_interpolation(item, t, &src, seq.settings.frame_rate).and_then(|(next, k)| Some((view(next)?, k))) {
+                Some((b, k)) if item.time_interpolation == filmcraft_project::TimeInterpolation::OpticalFlow => flow::interpolate(&img, &b, k),
+                Some((b, k)) => img.lerp(&b, k),
+                None => img,
+            }
+        }
+        ItemKind::Media(_) | ItemKind::Subclip { .. } if opts.effects && item.effects.iter().any(|e| e.enabled && filmcraft_project::picture::comes_first(&e.effect)) => {
+            let src = sources.source(item.item)?;
+            let time = video_source_time(item, t, src.info().frame_rate());
+            let shown = |time| {
+                let frame = src.video_frame(FrameRequest { time, scale: want }).ok()?;
+                let (pass, matte) = front(item, mt, time, 0, sources);
+                let mut img = match pass {
+                    Some(pass) => {
+                        let (w, h) = ((src_size.0 as f32 * want).round().max(1.0) as usize, (src_size.1 as f32 * want).round().max(1.0) as usize);
+                        steady::draw(&frame, &pass, w, h, colorman::input(project, item.item, &frame, &seq.settings.color).as_deref())
+                    }
+                    None => colorman::decode(project, item.item, &frame, decimation(frame.width as f32, src_size.0 as f32 * want), &seq.settings.color),
+                };
+                if let Some(matte) = matte {
+                    matte::apply(&mut img, &matte);
+                }
+                Some(img)
+            };
+            let img = shown(time)?;
+            match media_interpolation(item, t, &src, seq.settings.frame_rate).and_then(|(next, k)| Some((shown(next)?, k))) {
                 Some((b, k)) if item.time_interpolation == filmcraft_project::TimeInterpolation::OpticalFlow => flow::interpolate(&img, &b, k),
                 Some((b, k)) => img.lerp(&b, k),
                 None => img,

@@ -63,6 +63,11 @@ const OP_GRADE_STAGES: u32 = 40u;
 const OP_HSL_KEY: u32 = 41u;
 const OP_HSL_MEDIAN: u32 = 42u;
 const OP_HSL: u32 = 43u;
+const OP_MATTE_STATS: u32 = 50u;
+const OP_MATTE_FIT: u32 = 51u;
+const OP_MATTE_CUT: u32 = 52u;
+const OP_MATTE_REST: u32 = 53u;
+const OP_MATTE_OUT: u32 = 54u;
 
 fn size() -> vec2<i32> {
     return vec2<i32>(i32(u.i0.y), i32(u.i0.z));
@@ -1036,6 +1041,97 @@ fn hsl_correct(c: vec3<f32>, m: f32) -> vec3<f32> {
     }
 }
 
+// ---- Remove Background (`filmcraft_render::matte`)
+
+fn mask_texel(p: vec2<i32>) -> f32 {
+    let s = vec2<i32>(u.i1.zw);
+    let q = clamp(p, vec2(0), s - 1);
+    let i = q.y * s.x + q.x;
+    return lut_data[i / 4][i % 4];
+}
+
+fn mask_at(at: vec2<f32>) -> f32 {
+    let q = at * vec2<f32>(u.i1.zw) - 0.5;
+    let i = vec2<i32>(floor(q));
+    let f = q - floor(q);
+    let a = mix(mask_texel(i), mask_texel(i + vec2(1, 0)), f.x);
+    let b = mix(mask_texel(i + vec2(0, 1)), mask_texel(i + vec2(1, 1)), f.x);
+    return mix(a, b, f.y);
+}
+
+fn looks(c: vec3<f32>) -> f32 {
+    return sqrt(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0));
+}
+
+// The pixel of the whole picture that sample (k.x, k.y) of the small one's pixel `p` is.
+fn matte_pixel(p: vec2<i32>, k: vec2<i32>, whole: vec2<i32>) -> vec2<i32> {
+    let d = i32(u.i1.x);
+    let t = i32(u.i1.y);
+    return min(p * d + (2 * k + 1) * d / (2 * t), whole - 1);
+}
+
+fn matte_stats(p: vec2<i32>) -> vec4<f32> {
+    let whole = u.p1.zw;
+    let t = i32(u.i1.y);
+    var g = 0.0;
+    for (var j = 0; j < t; j++) {
+        for (var i = 0; i < t; i++) {
+            g += looks(textureLoad(src, matte_pixel(p, vec2(i, j), vec2<i32>(whole)), 0).rgb);
+        }
+    }
+    g /= f32(t * t);
+    let q = (vec2<f32>(p) + 0.5) * f32(u.i1.x) / whole;
+    let m = mask_at(vec2(u.p0.x * q.x + u.p0.z * q.y + u.p1.x, u.p0.y * q.x + u.p0.w * q.y + u.p1.y));
+    return vec4(g, m, g * m, g * g);
+}
+
+// The small picture in `src` at the place of pixel `p` of the whole one.
+fn matte_small(p: vec2<i32>) -> vec4<f32> {
+    let q = (vec2<f32>(p) + 0.5) / f32(u.i1.x) - 0.5;
+    let i = vec2<i32>(floor(q));
+    let f = q - floor(q);
+    let top = vec2<i32>(u.i1.zw) - 1;
+    let a = textureLoad(src, clamp(i, vec2(0), top), 0);
+    let b = textureLoad(src, clamp(i + vec2(1, 0), vec2(0), top), 0);
+    let c = textureLoad(src, clamp(i + vec2(0, 1), vec2(0), top), 0);
+    let d = textureLoad(src, clamp(i + vec2(1, 1), vec2(0), top), 0);
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+fn matte_cut(p: vec2<i32>) -> vec4<f32> {
+    let c = textureLoad(aux, p, 0);
+    let line = matte_small(p);
+    let alpha = smoothstep(0.5 - u.p0.x, 0.5 + u.p0.x, line.x * looks(c.rgb) + line.y);
+    if u.p0.y < 0.5 { return c * alpha; }
+    return vec4(c.rgb / max(c.a, 1e-6), alpha * c.a);
+}
+
+fn matte_rest(p: vec2<i32>) -> vec4<f32> {
+    let t = i32(u.i1.y);
+    var sum = vec4(0.0);
+    for (var j = 0; j < t; j++) {
+        for (var i = 0; i < t; i++) {
+            let c = textureLoad(src, matte_pixel(p, vec2(i, j), vec2<i32>(u.p0.xy)), 0);
+            let k = (1.0 - c.a) * (1.0 - c.a);
+            sum += vec4(c.rgb * k, k);
+        }
+    }
+    return sum / f32(t * t);
+}
+
+fn matte_out(p: vec2<i32>) -> vec4<f32> {
+    let c = textureLoad(aux, p, 0);
+    let r = matte_small(p);
+    let alpha = c.a;
+    let behind = r.rgb / max(r.a, 1e-4);
+    let own = max((c.rgb - (1.0 - alpha) * behind) / max(alpha, 0.05), vec3(0.0));
+    let front = c.rgb + (own - c.rgb) * u.p0.x * clamp(r.a * 50.0, 0.0, 1.0);
+    if u.p0.y < 0.5 { return vec4(front * alpha, alpha); }
+    var back = behind;
+    if u.p0.y > 1.5 { back = u.p1.rgb; }
+    return vec4(front * alpha + back * (1.0 - alpha), 1.0);
+}
+
 // One output pixel of every op but the running-sum box blur.
 fn pixel(op: u32, p: vec2<i32>) -> vec4<f32> {
     let s = size();
@@ -1239,6 +1335,15 @@ fn pixel(op: u32, p: vec2<i32>) -> vec4<f32> {
             }
             return vec4(grade_stages(o.rgb / a) * a, a);
         }
+        case OP_MATTE_STATS: { return matte_stats(p); }
+        case OP_MATTE_FIT: {
+            let m = ld(p);
+            let a = (m.z - m.x * m.y) / (max(m.w - m.x * m.x, 0.0) + u.p0.x);
+            return vec4(a, m.y - a * m.x, 0.0, 0.0);
+        }
+        case OP_MATTE_CUT: { return matte_cut(p); }
+        case OP_MATTE_REST: { return matte_rest(p); }
+        case OP_MATTE_OUT: { return matte_out(p); }
         case OP_HSL_KEY: {
             let o = ld(p);
             if o.a <= 1e-6 {

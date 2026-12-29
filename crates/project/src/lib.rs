@@ -63,6 +63,7 @@ macro_rules! id_type {
 mod item;
 mod label;
 mod sequence;
+pub mod picture;
 pub mod sphere;
 pub mod text_motion;
 pub mod text_style;

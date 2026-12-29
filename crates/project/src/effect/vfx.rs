@@ -126,6 +126,31 @@ fn lighting_effects() -> EffectDef {
 }
 
 /// The view of a 360° clip (`crate::sphere`). Clips of 360° footage come with it.
+fn steady() -> EffectDef {
+    video(
+        crate::picture::STEADY,
+        "Steady",
+        DISTORT,
+        vec![ch("amount", "Amount", &["Light", "Normal", "Strong", "Locked"], 1), f("smoothness", "Smoothness", 50.0, 0.0, 100.0, "%")],
+    )
+}
+
+fn remove_background() -> EffectDef {
+    video(
+        crate::picture::BACKGROUND,
+        "Remove Background",
+        KEYING,
+        vec![
+            ch("show", "Show Instead", &["Transparent", "Blur", "Color"], 0),
+            col("color", "Color", [0.1, 0.1, 0.12, 1.0]),
+            f("blur", "Blur Amount", 40.0, 0.0, 100.0, "%"),
+            f("softness", "Edge Softness", 35.0, 0.0, 100.0, "%"),
+            f("grow", "Grow or Shrink", 0.0, -100.0, 100.0, "%"),
+            f("clean", "Clean Up Edges", 50.0, 0.0, 100.0, "%"),
+        ],
+    )
+}
+
 fn reframe_360() -> EffectDef {
     let v = filmcraft_sphere::View::default();
     video(
@@ -1079,6 +1104,7 @@ pub(super) fn defs() -> Vec<EffectDef> {
             ],
         ),
     ];
+    v.extend([steady(), remove_background()]);
     v.extend(std::iter::once(reframe_360()).chain(immersive()));
     v
 }
@@ -1344,7 +1370,7 @@ mod tests {
             if f == "Obsolete" {
                 continue;
             }
-            let listed = d.id == fill.id || d.id == crate::sphere::REFRAME || CATALOGUE.iter().any(|(cf, names)| *cf == f && names.contains(&d.name));
+            let listed = d.id == fill.id || d.id == crate::sphere::REFRAME || crate::picture::comes_first(d.id) || CATALOGUE.iter().any(|(cf, names)| *cf == f && names.contains(&d.name));
             assert!(listed, "{} in {f} is not in Premiere's list", d.name);
         }
         for name in LEGACY_NAMES {
