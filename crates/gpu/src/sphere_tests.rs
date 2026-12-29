@@ -21,7 +21,7 @@ fn world(d: Vec3) -> [f64; 3] {
 }
 
 /// A 4:2:0 picture of `w` x `h` whose signal at a point (shares) is `f`.
-fn picture(w: usize, h: usize, bits: u32, f: impl Fn(f64, f64) -> [f64; 3]) -> VideoFrame {
+pub(super) fn picture(w: usize, h: usize, bits: u32, f: impl Fn(f64, f64) -> [f64; 3]) -> VideoFrame {
     let scale = f64::from(1u32 << (bits - 8));
     let plane = |w: usize, h: usize, c: usize| -> Vec<u16> {
         let at = |i: usize| f(((i % w) as f64 + 0.5) / w as f64, ((i / w) as f64 + 0.5) / h as f64).map(|v| v as f32);

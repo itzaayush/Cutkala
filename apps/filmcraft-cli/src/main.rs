@@ -376,7 +376,9 @@ fn register_gpu_frame_renderer() {
 }
 
 fn register_hardware_decoders() -> filmcraft_platform::Availability {
-    filmcraft_platform::register()
+    let hardware = filmcraft_platform::register();
+    filmcraft_render::matte::register(filmcraft_gpu::PERSON_FINDER);
+    hardware
 }
 
 /// `path` made absolute against the working directory, as the project stores it. Unlike

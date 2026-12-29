@@ -1,5 +1,20 @@
 # Control protocol & MCP
 
+## Steady and Remove Background
+Both work on video clips that aren't 360°. What they go by is looked for in the background (a job in `jobs.list`), kept in
+the media cache for the file, and used by every clip of it; an export waits for what is missing.
+
+- `picture.steady {clip?, amount?: off|light|normal|strong|locked, smoothness?: 0..100, merge?, wait?}`: evens out how the
+  camera moves. Without `clip`: the selected clips. `wait`: return when the footage is looked through.
+- `picture.background {clip?, show?: off|transparent|blur|color, keep?: person|object, color?: "#rrggbb", blur?: 0..100,
+  softness?: 0..100, grow?: -100..100, clean?: 0..100, merge?, wait?}`: takes the background away. `grow` below 0 makes what
+  stays smaller; `clean` takes the background's colour out of the edges. `keep: object` needs macOS 14.
+- `picture.info {clip?}` → `{clip, steady: {amount, smoothness, enlargedPercent, progress}, background: {show, keep, blur,
+  softness, grow, clean, progress}}`; both commands above return it too. `progress.state` is `ready`, `looking` (with `share`
+  0..1 and `job`), `waiting` (stopped, or about to begin), `needsModel` (see below) or `notHere`.
+- `picture.downloadModel {wait?}` → `{model, installed, job}`: downloads what finds people where the system has nothing for
+  it (MODNet, 13 MB, Apache-2.0). Running it is the consent. `picture.removeModel {}` deletes it.
+
 ## Desktop control channel
 `filmcraft --control 9886` (or `FILMCRAFT_CONTROL_PORT`) listens on `127.0.0.1:<port>` (loopback only).
 The listener requires a 64-character hexadecimal token supplied through `FILMCRAFT_CONTROL_TOKEN`

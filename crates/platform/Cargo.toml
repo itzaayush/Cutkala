@@ -30,6 +30,7 @@ filmcraft-color = { workspace = true }
 filmcraft-export = { workspace = true }
 filmcraft-frame = { workspace = true }
 filmcraft-isobmff = { workspace = true }
+filmcraft-render = { workspace = true }
 filmcraft-time = { workspace = true }
 log = { workspace = true }
 
@@ -92,7 +93,6 @@ tempfile = "3"
 filmcraft-media = { workspace = true }
 filmcraft-frame = { workspace = true }
 filmcraft-project = { workspace = true }
-filmcraft-render = { workspace = true }
 
 [target.'cfg(any(target_os = "macos", all(target_os = "linux", target_pointer_width = "64")))'.dev-dependencies]
 pollster = "1"

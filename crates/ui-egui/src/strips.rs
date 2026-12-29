@@ -171,6 +171,12 @@ impl filmcraft_render::SourceProvider for StripProvider<'_> {
             }
         }
     }
+    fn steady(&self, item: &filmcraft_project::TrackItem, exact: bool) -> Option<Arc<filmcraft_render::steady::Plan>> {
+        self.inner.steady(item, exact)
+    }
+    fn mask(&self, item: &filmcraft_project::TrackItem, time: filmcraft_time::Tick, exact: bool) -> Option<Arc<filmcraft_render::matte::Mask>> {
+        self.inner.mask(item, time, exact)
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

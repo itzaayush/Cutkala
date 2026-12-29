@@ -192,6 +192,7 @@ impl Nv12Surface for SideBySide {
 
 thread_local! {
     static RESIDENT_NV12: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SMALL_WIDTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// Only the GPU layer planner may request resident pictures from a media source.
@@ -208,6 +209,27 @@ pub fn with_resident_nv12<R>(enabled: bool, f: impl FnOnce() -> R) -> R {
 
 pub fn wants_resident_nv12() -> bool {
     RESIDENT_NV12.with(std::cell::Cell::get)
+}
+
+/// A decoder made in `f` may scale its pictures down as it writes them, to `width` or a little more
+/// across: for looking a clip through, not for showing it.
+pub fn with_small_pictures<R>(width: u32, f: impl FnOnce() -> R) -> R {
+    struct Restore(u32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SMALL_WIDTH.with(|w| w.set(self.0));
+        }
+    }
+    let _restore = Restore(SMALL_WIDTH.with(|w| w.replace(width)));
+    f()
+}
+
+/// How many times smaller than a picture `width` across a decoder made now may write its pictures (1: full size).
+pub fn small_divisor(width: u32) -> u32 {
+    match SMALL_WIDTH.with(std::cell::Cell::get) {
+        0 => 1,
+        small => (width / small).clamp(1, 16),
+    }
 }
 
 #[derive(Clone, Debug)]

@@ -256,6 +256,7 @@ pub(crate) const CLIP_MENU: &[&[(&str, &str)]] = &[
         ("Clear", "edit.clear"),
         ("Ripple Delete", "edit.rippleDelete"),
     ],
+    &[("Steady", "picture.steady"), ("Remove Background", "picture.background")],
     &[("Edit Original", "edit.editOriginal"), ("Replace With Clip From Source Monitor", "clip.replaceFromSource")],
     &[
         ("Enable", "clip.enable"),
@@ -307,6 +308,8 @@ fn clip_nodes(app: &FilmcraftApp, clip: Option<ClipId>) -> Vec<Node> {
                     "clip.multicam" => multicam_nodes(app, label, &picked),
                     QUICK_SPEED => speed_node(label, &picked),
                     "beats.cutTo" => beat_node(label, any && app.session.is_enabled(cmd)),
+                    "picture.steady" => crate::panels::picture::steady_node(app, &picked),
+                    "picture.background" => crate::panels::picture::background_node(app, &picked),
                     _ => {
                         let key = format!("timeline.clipMenu.{cmd}");
                         let enabled = any && app.session.is_enabled(cmd);

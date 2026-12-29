@@ -45,6 +45,9 @@ pub mod lut;
 pub mod mask;
 mod hdr_out;
 mod sphere;
+mod steady;
+mod net;
+pub use net::PERSON_FINDER;
 mod transition;
 pub use export_renderer::{ExportPicture, ExportRenderer};
 pub use lut::GpuLut;
@@ -123,6 +126,7 @@ pub struct GpuCompositor {
     fx: Option<fx::FxStage>,
     /// 360° views; there is one whenever there is an effect stage.
     sphere: Option<sphere::SphereStage>,
+    steady: Option<steady::SteadyStage>,
     transition: transition::TransitionStage,
     transition_inputs: [Option<(wgpu::Texture, wgpu::TextureView, (u32, u32))>; 2],
     /// A transition with a non-Normal blend is drawn here before blending over the canvas.
@@ -631,6 +635,7 @@ impl GpuCompositor {
         // the stage, effects render on the CPU.
         let fx = fx::FxStage::supported(device).then(|| capture_fx_errors(device, || fx::FxStage::new(device, fx_source, &shader, &layer_bgl))).flatten();
         let sphere = fx.as_ref().and_then(|_| capture_fx_errors(device, || sphere::SphereStage::new(device, &layer_bgl)));
+        let steady = fx.as_ref().and_then(|_| capture_fx_errors(device, || steady::SteadyStage::new(device, &layer_bgl)));
         Self {
             device: device.clone(),
             queue: queue.clone(),
@@ -658,6 +663,7 @@ impl GpuCompositor {
             dummy,
             fx,
             sphere,
+            steady,
             transition: transition::TransitionStage::new(device),
             transition_inputs: [None, None],
             transition_result: None,
@@ -930,6 +936,16 @@ impl GpuCompositor {
         Some(self.sphere.as_mut()?.draw(&self.device, pass, size, side, front, (self.delivery, &self.dummy)))
     }
 
+    /// What draws `frame` along its clip's calmer path onto a working image of `size`.
+    fn steady_draw(
+        &self,
+        pass: &filmcraft_render::steady::Pass,
+        frame: &VideoFrame,
+        size: (u32, u32),
+    ) -> Option<(wgpu::RenderPipeline, wgpu::BindGroup)> {
+        Some(self.steady.as_ref()?.draw(&self.device, pass, (frame.width, frame.height), size, self.delivery))
+    }
+
     /// The source description of an uploaded frame.
     fn src_info(&self, f: &VideoFrame, key: (usize, u32, u32)) -> Option<SrcInfo> {
         let up = self.uploads.get(&key)?;
@@ -1172,7 +1188,7 @@ impl GpuCompositor {
             .iter()
             .map(|l| {
                 let lfx = l.fx.as_ref()?;
-                if self.fx.is_some() && lfx.size.0.max(lfx.size.1) <= max_side && (lfx.view().is_none() || self.sphere.is_some()) {
+                if self.fx.is_some() && lfx.size.0.max(lfx.size.1) <= max_side && (lfx.view().is_none() || self.sphere.is_some()) && (lfx.steady().is_none() || self.steady.is_some()) {
                     return None;
                 }
                 // decoded through the layer's input transform, as `execute_cpu` does; the image is
@@ -1246,6 +1262,9 @@ impl GpuCompositor {
                     let mut job = self.fx.as_mut().and_then(|f| f.job(&self.device, &self.queue, lfx, sbg, &self.dummy));
                     if let (Some(job), Some(pass)) = (&mut job, lfx.view()) {
                         job.view = self.view_draw(pass, shown_frame(l), front.as_ref(), lfx.size);
+                    }
+                    if let (Some(job), Some(pass)) = (&mut job, lfx.steady()) {
+                        job.view = self.steady_draw(pass, &l.frame, lfx.size);
                     }
                     job
                 }
@@ -1615,9 +1634,10 @@ impl GpuCompositor {
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&views[3]) },
             ],
         });
-        let view = match fx.view() {
-            Some(pass) => Some(self.view_draw(pass, frame, front.as_ref(), (w, h))?),
-            None => None,
+        let view = match (fx.view(), fx.steady()) {
+            (Some(pass), _) => Some(self.view_draw(pass, frame, front.as_ref(), (w, h))?),
+            (_, Some(pass)) => Some(self.steady_draw(pass, frame, (w, h))?),
+            _ => None,
         };
         let stage = self.fx.as_mut()?;
         stage.begin_frame();
@@ -2107,5 +2127,7 @@ mod blend_tests;
 mod fx_tests;
 #[cfg(test)]
 mod sphere_tests;
+#[cfg(test)]
+mod picture_tests;
 #[cfg(test)]
 mod tests;

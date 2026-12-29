@@ -878,6 +878,16 @@ impl MediaSource for MkvSource {
         Ok(self.video.key_pictures(&samples, spacing.to_rational_round(num, den), &mut |pts, frame, turns| each(shown(pts), frame, turns))?)
     }
 
+    fn walk(&self, from: Tick, to: Tick, width: u32, each: &mut dyn FnMut(Tick, VideoFrame, u8) -> bool) -> Result<bool, MediaError> {
+        let Some((ti, track)) = self.vtrack.and_then(|ti| Some((ti, self.file.tracks.get(ti)?))) else { return Ok(false) };
+        let (num, den) = tb(track);
+        let samples = MkvVideo { src: self, track: ti };
+        let rate = self.info.video.as_ref().map(|v| v.frame_rate).unwrap_or_default();
+        let at = |t: Tick| from_tick(track, rate, t.max(Tick::ZERO), self.snap);
+        self.video.walk(&samples, (at(from), at(to)), width, &mut |pts, frame, turns| each(Tick::from_rational(pts, num, den), frame, turns))?;
+        Ok(true)
+    }
+
     fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> Result<AudioBuffer, MediaError> {
         self.audio_stream(0, start, frames, sample_rate)
     }

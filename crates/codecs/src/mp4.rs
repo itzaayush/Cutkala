@@ -678,6 +678,17 @@ impl MediaSource for Mp4Source {
         Ok(self.video.key_pictures(&samples, spacing.to_rational_round(1, ts), &mut |pts, frame, turns| each(shown(pts), frame, turns))?)
     }
 
+    fn walk(&self, from: Tick, to: Tick, width: u32, each: &mut dyn FnMut(Tick, VideoFrame, u8) -> bool) -> Result<bool, MediaError> {
+        let Some((ti, track)) = self.vtrack.and_then(|ti| Some((ti, self.file.tracks.get(ti)?))) else { return Ok(false) };
+        let ts = i64::from(track.timescale).max(1);
+        let samples = Mp4Video { src: self, track: ti };
+        let rate = self.info.video.as_ref().map(|v| v.frame_rate).unwrap_or_default();
+        let at = |t: Tick| crate::gop::lookup_time(t.max(Tick::ZERO), 1, ts, rate, self.snap);
+        let shown = |pts: i64| Tick::from_rational(pts.saturating_add(track.edit_offset), 1, ts);
+        self.video.walk(&samples, (at(from), at(to)), width, &mut |pts, frame, turns| each(shown(pts), frame, turns))?;
+        Ok(true)
+    }
+
     fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> Result<AudioBuffer, MediaError> {
         self.audio_stream(0, start, frames, sample_rate)
     }
