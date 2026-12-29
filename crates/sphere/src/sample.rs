@@ -68,7 +68,7 @@ pub fn lens_samples(rig: &Rig, stitch: &Stitch, body: Vec3, softness: f64, dista
         let lost: f64 = (1.0 + t2 * (a + t2 * (b + t2 * c))).max(DARKEST);
         let near = 1.0 - smooth(inside / GAIN_REACH);
         LensSample {
-            at: [lens.center[0] + lens.focal[0] * r * p.x, lens.center[1] + lens.focal[1] * r * p.y],
+            at: lens.place(r * p.x, r * p.y),
             share: joined[i] * edges[i],
             gain: column.gain[i].map(|g| ((1.0 + (f64::from(g) - 1.0) * near) / lost) as f32),
         }
@@ -101,8 +101,8 @@ pub const GPU_ENTRIES: usize = 2 * LENS_ENTRIES + COLUMN_ENTRIES * COLUMNS;
 /// | `6 * lens + 1` | row Y | | | middle y |
 /// | `6 * lens + 2` | row Z (the axis) | | | usable angle |
 /// | `6 * lens + 3` | focal x | focal y | k0 | k1 |
-/// | `6 * lens + 4` | k2 | k3 | k4 | 0 |
-/// | `6 * lens + 5` | falloff a | b | c | 0 |
+/// | `6 * lens + 4` | k2 | k3 | k4 | tangential a |
+/// | `6 * lens + 5` | falloff a | b | c | tangential b |
 /// | `12 + 2 * column + 0` | shift | seam | back gain red | green |
 /// | `12 + 2 * column + 1` | back gain blue | front gain red | green | blue |
 ///
@@ -116,9 +116,9 @@ pub fn gpu_params(rig: &Rig, stitch: &Stitch) -> Vec<[f32; 4]> {
         let ends = [lens.center[0], lens.center[1], lens.max_theta];
         out.extend(rows.iter().zip(ends).map(|(row, end)| [row.x as f32, row.y as f32, row.z as f32, end as f32]));
         out.push([lens.focal[0] as f32, lens.focal[1] as f32, k[0], k[1]]);
-        out.push([k[2], k[3], k[4], 0.0]);
+        out.push([k[2], k[3], k[4], lens.tangential[0] as f32]);
         let [a, b, c] = stitch.falloff[i];
-        out.push([a, b, c, 0.0]);
+        out.push([a, b, c, lens.tangential[1] as f32]);
     }
     for i in 0..COLUMNS {
         let c = stitch.at((i as f64 + 0.5) / COLUMNS as f64 * TAU);
@@ -179,10 +179,14 @@ pub fn lens_samples_packed(sphere: &[[f32; 4]], d: [f32; 3], softness: f32, dist
         let t2 = theta * theta;
         let (k, m) = (sphere[l + 3], sphere[l + 4]);
         let r = theta * (1.0 + t2 * (k[2] + t2 * (k[3] + t2 * (m[0] + t2 * (m[1] + t2 * m[2]))))) / across;
-        out[i].at = [middle[0] + k[0] * r * x, middle[1] + k[1] * r * y];
+        let f = sphere[l + 5];
+        let (x, y) = (r * x, r * y);
+        let q = x * x + y * y;
+        let across = 2.0 * m[3] * x * y + f[3] * (q + 2.0 * x * x);
+        let down = m[3] * (q + 2.0 * y * y) + 2.0 * f[3] * x * y;
+        out[i].at = [middle[0] + k[0] * (x + across), middle[1] + k[1] * (y + down)];
         out[i].share = joined[i] * edges[i];
         let s2 = t2 / (limit * limit);
-        let f = sphere[l + 5];
         let lost = (1.0 + s2 * (f[0] + s2 * (f[1] + s2 * f[2]))).max(DARKEST as f32);
         let near = 1.0 - smooth32(inside / GAIN_REACH as f32);
         out[i].gain = gains[i].map(|g| (1.0 + (g - 1.0) * near) / lost);
@@ -216,6 +220,7 @@ mod tests {
             measured: true,
             align: [Quat::about(Vec3::X, 0.01), Quat::about(Vec3::Y, -0.008)],
             falloff: [[0.02, -0.05, -0.3], [0.0, 0.0, -0.25]],
+            axes: None,
             columns: columns
                 .map(|a| Column {
                     shift: 0.01 + 0.01 * a.sin() as f32,
@@ -242,7 +247,8 @@ mod tests {
 
     #[test]
     fn the_packed_sums_agree() {
-        let rig = testing::rig();
+        let mut rig = testing::rig();
+        rig.lenses[0].tangential = [-0.0006, 0.0011];
         let stitch = stitch();
         let packed = gpu_params(&rig, &stitch);
         assert_eq!(packed.len(), GPU_ENTRIES);

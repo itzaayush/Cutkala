@@ -256,6 +256,7 @@ pub(crate) const CLIP_MENU: &[&[(&str, &str)]] = &[
         ("Clear", "edit.clear"),
         ("Ripple Delete", "edit.rippleDelete"),
     ],
+    &[("Steady", "picture.steady"), ("Remove Background", "picture.background")],
     &[("Edit Original", "edit.editOriginal"), ("Replace With Clip From Source Monitor", "clip.replaceFromSource")],
     &[
         ("Enable", "clip.enable"),
@@ -274,6 +275,7 @@ pub(crate) const CLIP_MENU: &[&[(&str, &str)]] = &[
     &[("Cross Dissolve on Cuts", "sequence.dissolveCuts"), ("Dip to Black on Cuts", "sequence.dipCuts")],
     &[("Speed", QUICK_SPEED), ("Speed/Duration…", "clip.speedDuration"), ("Scene Edit Detection…", "clip.sceneEditDetection")],
     &[("Lower Music Under Speech", "essentialSound.duckMusic")],
+    &[("Find Beats", "beats.find"), ("Cut at Beats", "beats.split"), ("Cut to the Beat", "beats.cutTo")],
     &[
         ("Frame Hold Options…", "clip.frameHoldOptions"),
         ("Add Frame Hold", "clip.frameHold"),
@@ -305,6 +307,9 @@ fn clip_nodes(app: &FilmcraftApp, clip: Option<ClipId>) -> Vec<Node> {
                     "edit.label" => label_node(app, label, any),
                     "clip.multicam" => multicam_nodes(app, label, &picked),
                     QUICK_SPEED => speed_node(label, &picked),
+                    "beats.cutTo" => beat_node(label, any && app.session.is_enabled(cmd)),
+                    "picture.steady" => crate::panels::picture::steady_node(app, &picked),
+                    "picture.background" => crate::panels::picture::background_node(app, &picked),
                     _ => {
                         let key = format!("timeline.clipMenu.{cmd}");
                         let enabled = any && app.session.is_enabled(cmd);
@@ -318,6 +323,10 @@ fn clip_nodes(app: &FilmcraftApp, clip: Option<ClipId>) -> Vec<Node> {
                                     None => CommandRef::new(cmd),
                                 };
                                 Item::new(command, label.to_string()).key(key)
+                            }
+                            "beats.find" => {
+                                let label = I18N.t(lang(), label).to_string();
+                                Item::new(CommandRef::with_params(cmd, json!({"wait": false, "again": true})), label).key(key)
                             }
                             _ => plain(cmd, label, key),
                         };
@@ -364,6 +373,17 @@ fn speed_node(label: &str, picked: &[&TrackItem]) -> Node {
         })
         .collect();
     Node::submenu(I18N.t(lang(), label).to_string(), children).keyed("timeline.clipMenu.clip.speed").enabled(!picked.is_empty())
+}
+
+/// The Cut to the Beat submenu: how many beats every clip gets.
+fn beat_node(label: &str, enabled: bool) -> Node {
+    let counts = [(1, tl!("1 Beat per Clip")), (2, tl!("2 Beats per Clip")), (4, tl!("4 Beats per Clip")), (8, tl!("8 Beats per Clip"))];
+    let children = counts
+        .map(|(n, text)| {
+            Node::from(Item::new(CommandRef::with_params("beats.cutTo", json!({"beats": n})), text.to_string()).key(format!("timeline.clipMenu.beats.{n}")))
+        })
+        .into();
+    Node::submenu(I18N.t(lang(), label).to_string(), children).keyed("timeline.clipMenu.beats.cutTo").enabled(enabled)
 }
 
 /// The Multi-Camera submenu: Enable, Flatten, and the cameras of the first selected nested sequence.

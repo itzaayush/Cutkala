@@ -395,6 +395,19 @@ impl filmcraft_media::MediaSource for TimedSource {
     fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<filmcraft_frame::AudioBuffer> {
         self.0.audio_stream(stream, start, frames, sample_rate)
     }
+    fn is_offline_slate(&self) -> bool {
+        self.0.is_offline_slate()
+    }
+    // the lenses and the camera's movement: a 360° view is drawn with them
+    fn sphere(&self) -> Option<Arc<filmcraft_sphere::Sphere>> {
+        self.0.sphere()
+    }
+    fn sphere_layout(&self) -> Option<filmcraft_sphere::Layout> {
+        self.0.sphere_layout()
+    }
+    fn set_stitch(&self, stitch: Arc<filmcraft_sphere::Stitch>) {
+        self.0.set_stitch(stitch);
+    }
 }
 
 /// The job's source provider: the pool, with source fetches timed (the time feeds
@@ -407,6 +420,12 @@ impl filmcraft_render::SourceProvider for JobProvider {
     fn source(&self, item: ItemId) -> Option<filmcraft_media::SharedSource> {
         let s = self.inner.pool.monitor_source(item, self.inner.source(item)?);
         Some(Arc::new(TimedSource(s, item)))
+    }
+    fn steady(&self, item: &filmcraft_project::TrackItem, exact: bool) -> Option<Arc<filmcraft_render::steady::Plan>> {
+        self.inner.steady(item, exact)
+    }
+    fn mask(&self, item: &filmcraft_project::TrackItem, time: filmcraft_time::Tick, exact: bool) -> Option<Arc<filmcraft_render::matte::Mask>> {
+        self.inner.mask(item, time, exact)
     }
 }
 
@@ -1943,6 +1962,48 @@ mod tests {
         playback_plan, playback_span, prefetch_depth, recent_keys, source_cannot_keep_up,
     };
     use filmcraft_project::ItemId;
+
+    /// The monitor draws a 360° clip with its own lenses, held steady by its own gyro, as an export does.
+    #[test]
+    fn the_monitor_knows_what_a_360_source_knows() {
+        use filmcraft_media::{FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource};
+        use filmcraft_sphere::{Attitude, Layout, Quat, Rig, Sphere};
+        use std::sync::Arc;
+
+        struct Round(MediaInfo, Arc<Sphere>);
+        impl MediaSource for Round {
+            fn info(&self) -> &MediaInfo {
+                &self.0
+            }
+            fn video_frame(&self, _: FrameRequest) -> filmcraft_media::Result<Arc<filmcraft_frame::VideoFrame>> {
+                Err(MediaError::Cancelled)
+            }
+            fn audio(&self, _: i64, _: usize, _: u32) -> filmcraft_media::Result<filmcraft_frame::AudioBuffer> {
+                Err(MediaError::Cancelled)
+            }
+            fn is_offline_slate(&self) -> bool {
+                true
+            }
+            fn sphere(&self) -> Option<Arc<Sphere>> {
+                Some(self.1.clone())
+            }
+        }
+        let known = Arc::new(Sphere::new(Layout::DualFisheye, Some(Rig::nominal()), Some(Attitude::new(vec![(0.0, Quat::IDENTITY)]))));
+        let info = MediaInfo {
+            name: String::new(),
+            kind: MediaKind::Movie,
+            duration: filmcraft_time::Tick::ZERO,
+            video: None,
+            audio_streams: Vec::new(),
+            container: String::new(),
+            start_timecode: None,
+            drop_frame_timecode: false,
+            file_size: None,
+        };
+        let shown = super::TimedSource(Arc::new(Round(info, known.clone())), ItemId(1));
+        assert!(shown.sphere().is_some_and(|s| Arc::ptr_eq(&s, &known)));
+        assert_eq!((shown.sphere_layout(), shown.is_offline_slate()), (Some(Layout::DualFisheye), true));
+    }
 
     #[test]
     fn frames_on_screen_stay_cached_when_they_do_not_fit_the_budget() {

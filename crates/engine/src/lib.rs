@@ -11,6 +11,8 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
 pub mod aaf_omf;
+pub mod auto_captions;
+pub mod beats;
 pub mod autosave;
 pub mod camera;
 pub mod captions;
@@ -29,6 +31,7 @@ mod folder_edit;
 mod folder_recovery;
 pub mod graphic_templates;
 pub mod graphics;
+pub mod hdr;
 mod instagram;
 pub mod interchange;
 pub mod keyboard;
@@ -78,6 +81,7 @@ pub mod shortcuts;
 pub mod slip;
 pub mod source_monitor;
 pub mod speech_models;
+pub mod picture;
 pub mod sphere;
 pub mod stabilizer;
 pub mod still_migration;
@@ -740,11 +744,17 @@ pub struct Session {
     pub stabilizer_jobs: Vec<stabilizer::PendingStabilizer>,
     /// The seams of 360° footage, and subjects being followed.
     pub(crate) sphere: sphere::State,
+    pub(crate) hdr_peaks: hdr::Peaks,
+    pub(crate) picture: picture::State,
     /// Reads of files the pool opens anew, and what each path awaits until one lands
     /// ([`Session::read_anew`]).
     pub(crate) pending_reads: media_watch::PendingReads,
     /// Background transcriptions whose transcripts are stored when they finish.
     pub transcribe_jobs: Vec<transcript::PendingTranscribe>,
+    /// Captions being made from speech in the background.
+    pub(crate) caption_job: Option<auto_captions::Pending>,
+    /// Beats being looked for in the background.
+    pub(crate) beat_job: Option<beats::Pending>,
     /// How many times each media item's file was reread at the same path (`media.refreshChanged`),
     /// so a background transcription can tell its audio was replaced while it ran.
     pub(crate) media_revisions: std::collections::HashMap<ItemId, u64>,
@@ -930,8 +940,12 @@ impl Session {
             scene_jobs: Vec::new(),
             stabilizer_jobs: Vec::new(),
             sphere: Default::default(),
+            hdr_peaks: Default::default(),
+            picture: Default::default(),
             pending_reads: Default::default(),
             transcribe_jobs: Vec::new(),
+            caption_job: None,
+            beat_job: None,
             media_revisions: Default::default(),
             transcript_revisions: Default::default(),
             presets: Default::default(),
@@ -1041,8 +1055,11 @@ impl Session {
         scene_detect::poll(self);
         stabilizer::poll(self);
         sphere::poll(self);
+        picture::poll(self);
         self.poll_reads();
         transcript::poll(self);
+        auto_captions::poll(self);
+        beats::poll(self);
         export_tools::pump_queue(self, false);
         panels::log_jobs(self);
         self.watch_cache();
@@ -1173,6 +1190,9 @@ impl Session {
         if self.exec_depth == 0 && self.sphere.busy() && id != "jobs.cancel" {
             sphere::poll(self);
         }
+        if self.exec_depth == 0 && self.picture.busy() && id != "jobs.cancel" {
+            picture::poll(self);
+        }
         // and the reads a project opened started, so its proxies are read once proved current
         if self.exec_depth == 0 && !self.pending_reads.is_empty() {
             self.poll_reads();
@@ -1181,6 +1201,12 @@ impl Session {
         // the session before a transcription's result is stored wins, so the next poll stores nothing
         if self.exec_depth == 0 && !self.transcribe_jobs.is_empty() && id != "jobs.cancel" {
             transcript::poll(self);
+        }
+        if self.exec_depth == 0 && self.caption_job.is_some() && id != "jobs.cancel" {
+            auto_captions::poll(self);
+        }
+        if self.exec_depth == 0 && self.beat_job.is_some() && id != "jobs.cancel" {
+            beats::poll(self);
         }
         let journal = spec.journal && !commands::reports_only(id, &params);
         if self.exec_depth == 0 && journal && self.trim_play.active() {
@@ -1737,9 +1763,9 @@ impl Session {
     /// The revision of what the project renders: it moves with [`Session::revision`] except for a
     /// change of only a sequence's time display format (Timecode, Feet + Frames, Frames), so frames
     /// cached for a sequence stay valid when the format is changed, undone or redone. It moves too when
-    /// the seam of 360° footage was measured.
+    /// the seam of 360° footage was measured, or what a clip's Steady or Remove Background goes by was found.
     pub fn render_revision(&self) -> u64 {
-        self.revision.saturating_sub(self.display_only_revisions).saturating_add(self.sphere.changes())
+        self.revision.saturating_sub(self.display_only_revisions).saturating_add(self.sphere.changes()).saturating_add(self.picture.changes())
     }
 
     pub fn toast(&mut self, msg: impl Into<String>) {
@@ -1929,6 +1955,8 @@ mod audio_placement_tests;
 mod autosave_tests;
 #[cfg(test)]
 mod avi_import_tests;
+#[cfg(test)]
+mod hdr_tests;
 #[cfg(test)]
 mod clip_mismatch_tests;
 #[cfg(test)]

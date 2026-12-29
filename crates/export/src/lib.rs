@@ -19,6 +19,7 @@ mod aac_out;
 mod audio_out;
 pub mod instagram;
 mod job;
+mod light;
 mod mix_store;
 mod mkv_out;
 mod mp3_out;
@@ -64,7 +65,8 @@ pub(crate) use encoders::FlacAudio;
 #[cfg(test)]
 use encoders::{aac_factory, h264_factory};
 pub use encoders::{apv_profile, dnx_profile, prores_profile};
-pub use format::{ColorSignal, DEFAULT_CRF, ExportSettings, Format, H264Pass};
+pub use filmcraft_color::transform::GpuEncodeParams;
+pub use format::{ColorSignal, DEFAULT_CRF, ExportSettings, Format, H264Pass, HdrSignal};
 use output::Out;
 pub use output::{OutputSink, path_is_file};
 #[cfg(test)]

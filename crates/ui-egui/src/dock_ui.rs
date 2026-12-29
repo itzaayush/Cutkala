@@ -65,6 +65,8 @@ impl PanelSpecs<PanelKind> for FilmSpecs {
         let title = match (panel, &self.timeline_title) {
             (PanelKind::Timeline, Some(title)) => title.clone(),
             (PanelKind::Bin(n), _) if let Some(title) = bin_title(*n) => title,
+            // its narrow panel has no room for "Audio Meters"
+            (PanelKind::AudioMeters, _) => tl!("Meters").to_owned(),
             _ => {
                 let (name, whole) = (panel.tab_name(), crate::i18n::t(panel.title()));
                 let short = crate::i18n::t(name);
@@ -81,11 +83,11 @@ impl PanelSpecs<PanelKind> for FilmSpecs {
         // A panel the shortcut presets give shortcuts of its own is an instance of its scope: they match while focus
         // is in it, over the application's.
         let scope = filmcraft_engine::shortcuts::PANELS.iter().find(|name| **name == panel.context_name()).map(|name| CommandScope::new(name));
-        // The meters say what they are, and their column is too narrow for a name.
-        let nameless = *panel == PanelKind::AudioMeters;
-        let spec = PanelSpec::new(title).window_kind(kind).allow_native(true).host_body().command_scope(scope).hide_lone_tab(nameless);
+        let spec = PanelSpec::new(title).window_kind(kind).allow_native(true).host_body().command_scope(scope);
         match panel {
             PanelKind::Bin(_) => spec.float_size(crate::dock::bin_float_size()),
+            // Their panel is as narrow as the bars: a tab would be cut, so the header names it (`group_header`).
+            PanelKind::AudioMeters => spec.hide_lone_tab(true),
             _ => spec,
         }
     }
@@ -410,6 +412,7 @@ impl FilmcraftApp {
         if let Some(panel) = raise {
             area = area.raise(panel);
         }
+        let since = crate::retouch::Since::now(&child);
         let output = area.show(&mut child);
         // Color places Scopes before Program. Complete those docked bodies with the
         // original child IDs, layers and clipping after Program has selected its frame.
@@ -418,6 +421,9 @@ impl FilmcraftApp {
         }
         let FilmPanels { seq_events, scopes_ran_early, bodies, .. } = panels;
         let header = craft::ui::runtime::env::Env::of(&child).tokens.tokens().size.panel_header;
+        if crate::look::is_ours(&child) {
+            crate::look::one_surface(&child, since, &bodies, header);
+        }
         for body in bodies {
             crate::look::round_card(&child, Rect::from_min_max(body.min - egui::vec2(0.0, header), body.max));
         }
@@ -667,6 +673,14 @@ impl DockPanels<PanelKind> for FilmPanels<'_> {
 
     /// The Timeline's sequence tabs, while it shows any, after the group's own tabs.
     fn group_header(&mut self, panels: &[PanelKind], active: usize, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
+        if panels == [PanelKind::AudioMeters] {
+            let place = craft::ui::layout::place_in_flow(ui, egui::vec2(60.0, ui.available_height().min(38.0)));
+            let tokens = craft::ui::runtime::env::Env::of(ui).tokens.clone();
+            let ink = crate::look::color(tokens.tokens().color.text.normal);
+            let font = egui::FontId::proportional(tokens.tokens().typography.label.size);
+            ui.painter().text(place.left_center() + egui::vec2(14.0, 0.0), egui::Align2::LEFT_CENTER, tl!("Meters"), font, ink);
+            return;
+        }
         if panels.get(active) != Some(&PanelKind::Timeline) || self.open.is_empty() {
             return;
         }

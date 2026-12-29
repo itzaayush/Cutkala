@@ -242,6 +242,31 @@ impl ExportRenderer {
         }
     }
 
+    /// One frame of an HDR export in its final 10-bit form ([`GpuCompositor::render_export_p010`]). `None`
+    /// when this frame must go to the CPU renderer.
+    pub fn render_p010(
+        &mut self,
+        project: &Project,
+        seq: ItemId,
+        t: Tick,
+        opts: RenderOptions,
+        sources: &dyn SourceProvider,
+        encode: &filmcraft_color::transform::GpuEncodeParams,
+    ) -> Option<(usize, usize, Vec<u16>)> {
+        self.compositor.set_delivery(opts.delivery);
+        let plan = plan_frame(project, seq, t, opts, self.compositor.caps(), sources);
+        if device_failed() {
+            return None;
+        }
+        let prep = prepare_with(&plan, self.compositor.uploads_raw_16bit());
+        let (w, h, px) = self.compositor.render_export_p010(&plan, Some(&prep), encode)?;
+        if device_failed() {
+            return None;
+        }
+        timing::add_frame();
+        Some((w as usize, h as usize, px))
+    }
+
     /// Resolve an eligible SDR frame into its own RGBA8 texture without mapping it to the CPU.
     /// The resolve is submitted before returning. Later work on `queue` can consume the texture
     /// in submission order, even while the renderer starts the next frame. A frame the planner

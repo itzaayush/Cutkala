@@ -91,7 +91,9 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: egui::Rect) 
     // A transcription running in the background, or Transcribe without the speech model asking to download it (G19):
     // the notice stands above the transcript, in place of the invitation to transcribe while there is none
     let running = filmcraft_engine::transcript::running_job(&app.session);
-    if running.is_some() || app.ui.speech_download.is_some() {
+    // captions show their progress and their question in their own tab
+    let running = running.filter(|id| filmcraft_engine::auto_captions::running(&app.session) != Some(*id));
+    if running.is_some() || app.ui.speech_download.as_ref().is_some_and(|d| d.then_command != "captions.make") {
         Stack::new().pad(Pad::Regular).fill_width().gap(Gap::Item).show(&mut child, |ui, _| {
             if let Some(id) = running {
                 transcribing(app, ui, id);

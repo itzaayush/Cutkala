@@ -409,10 +409,14 @@ pub struct ColorPipeline {
     /// monitors and exports).
     #[serde(default)]
     pub hlg_sdr: HlgSdr,
+    /// HDR working spaces: SDR footage is graded as on an SDR sequence and only then becomes HDR light, so
+    /// nothing changes its look. Set for HDR exports of ordinary sequences, never stored.
+    #[serde(skip)]
+    pub sdr_looks: bool,
 }
 
 impl ColorPipeline {
-    pub const REC709: ColorPipeline = ColorPipeline { working: WorkingSpace::Rec709, wide_gamut: false, auto_tone_map: true, hlg_sdr: HlgSdr::Ootf };
+    pub const REC709: ColorPipeline = ColorPipeline { working: WorkingSpace::Rec709, wide_gamut: false, auto_tone_map: true, hlg_sdr: HlgSdr::Ootf, sdr_looks: false };
 
     /// Linear primaries of the compositing space.
     pub fn working_gamut(&self) -> Gamut {

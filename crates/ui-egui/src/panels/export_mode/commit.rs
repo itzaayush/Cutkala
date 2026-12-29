@@ -14,7 +14,7 @@ use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::runtime::open::{OpenRequest, request_open};
 use craft::ui::style::{SurfaceKind, Variant};
 use egui::{Align2, Pos2, Rect, Stroke, Ui, Vec2, pos2, vec2};
-use filmcraft_engine::export::format_bytes;
+use filmcraft_engine::export::{HdrSignal, format_bytes};
 use filmcraft_engine::project::Sequence;
 use serde_json::json;
 
@@ -178,7 +178,12 @@ fn file_line(app: &FilmcraftApp, ui: &mut Ui, q: &Sequence, length: filmcraft_ti
     brush.fill(mark, 8.0, c.surface.control);
     brush.icon(Rect::from_center_size(mark.center(), Vec2::splat(17.0)), if app.ui.export.settings.has_video() { "film" } else { "volume" }, c.text.muted);
     let size = if app.ui.export.settings.has_video() { format!("{} × {}  ·  ", forecast.width, forecast.height) } else { String::new() };
-    words(&brush, rect, &output_file_name(&app.ui.export), &format!("{size}{}", forecast.words()));
+    let hdr = match app.ui.export.hdr(super::hdr_of(q)).filter(|_| app.ui.export.settings.has_video()) {
+        Some(HdrSignal::Pq) => "HDR10  ·  ",
+        Some(HdrSignal::Hlg) => "HDR  ·  ",
+        None => "",
+    };
+    words(&brush, rect, &output_file_name(&app.ui.export), &format!("{size}{hdr}{}", forecast.words()));
     let estimate = tlf!("Estimated file size: {size}", size = format_bytes(forecast.bytes));
     crate::automation::access_region(ui, "export.estimate", rect, &estimate);
 }

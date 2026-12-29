@@ -17,6 +17,13 @@ use filmcraft_engine::time::TimeRange;
 use super::FilmcraftApp;
 use crate::kit::{Brush, Room, Weight};
 
+/// What the name of a preset ends with when it is the HDR one.
+pub(super) const HDR: &str = " HDR";
+
+pub(super) fn is_preset(name: &str) -> bool {
+    ["Instagram Reel", "Instagram Reel Max", "Instagram Story"].contains(&name)
+}
+
 /// How many finished files the page lists the checks of.
 const SHOWN_CHECKS: usize = 10;
 

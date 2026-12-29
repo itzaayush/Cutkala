@@ -31,6 +31,10 @@ pub struct SequenceSettings {
     /// Auto Tone Map Media.
     #[serde(default = "default_color_pipeline")]
     pub color: filmcraft_color::ColorPipeline,
+    /// An HDR timeline: its exports are HDR unless standard colour is asked for. It is edited and
+    /// previewed as any other, so its look on ordinary screens stays the same.
+    #[serde(default)]
+    pub hdr: bool,
 }
 
 fn default_color_pipeline() -> filmcraft_color::ColorPipeline {
@@ -54,6 +58,7 @@ impl Default for SequenceSettings {
             max_render_quality: false,
             working_space: "Rec. 709".into(),
             color: filmcraft_color::ColorPipeline::REC709,
+            hdr: false,
         }
     }
 }

@@ -716,6 +716,10 @@ impl Prepared {
         (w.start, w.len(), self.units.letters.len())
     }
 
+    fn light(&self, motion: &TextMotion, word: usize) -> f32 {
+        motion.light(self.word_letters(word), (word, self.units.words.len()))
+    }
+
     /// Middle of the letter, word, line or text that `letter` belongs to.
     fn middle(&self, letter: usize, by: By) -> (f32, f32) {
         let l = &self.units.letters[letter];
@@ -1014,7 +1018,7 @@ impl Frame<'_> {
                 }
             }
             if matches!(motion.highlight, 3 | 4) && rank <= By::Word {
-                let light = motion.light(self.p.word_letters(self.p.units.letters[letter].word));
+                let light = self.p.light(motion, self.p.units.letters[letter].word);
                 if light > 0.0 {
                     step(By::Word, &Pose { scale: [1.0 + 0.08 * light; 2], ..Pose::REST });
                 }
@@ -1070,8 +1074,13 @@ impl Frame<'_> {
         } else {
             let line = &self.p.layout.lines[self.p.layout.line_of(u.start)];
             let back = line.runs.iter().any(|(bytes, rtl)| *rtl && bytes.contains(&u.start));
-            let ends =
-                |a: f32, b: f32| if motion.light_leaves(self.p.word_letters(word)) != back { (b - (b - a) * light, b) } else { (a, a + (b - a) * light) };
+            let ends = |a: f32, b: f32| {
+                if motion.light_leaves(self.p.word_letters(word), (word, self.p.units.words.len())) != back {
+                    (b - (b - a) * light, b)
+                } else {
+                    (a, a + (b - a) * light)
+                }
+            };
             let (near, thick) = (0.13 * em, 0.08 * em);
             if self.vertical {
                 let (y0, y1) = ends(r[1], r[3]);
@@ -1138,7 +1147,7 @@ pub(super) fn raster(spec: &LayerSpec, t: &TextProps, m: &Xform, cw: usize, ch: 
         _ => vec![1.0; p.units.letters.len()],
     };
     let lights: Vec<f32> = match motion {
-        Some(motion) if highlight > 0 => (0..p.units.words.len()).map(|w| motion.light(p.word_letters(w))).collect(),
+        Some(motion) if highlight > 0 => (0..p.units.words.len()).map(|w| p.light(motion, w)).collect(),
         _ => vec![0.0; p.units.words.len()],
     };
     let lit_color = motion.map_or([0.0; 4], |m| premul_linear(m.highlight_color));

@@ -695,6 +695,26 @@ impl Nvenc {
         self.submit_picture(index, |l| fill_p010(l, y, u, v, w, h))
     }
 
+    /// Encode picture `index` from P010: `w * h` luma samples, then `h / 2` rows of `w / 2` Cb, Cr pairs.
+    pub fn encode_p010(&mut self, picture: &[u16], index: u64) -> Result<Vec<Packet>, String> {
+        if !self.ten_bit {
+            return Err("a 10-bit picture for a Main (8-bit) encoder".into());
+        }
+        let (w, h) = (self.size.0 as usize, self.size.1 as usize);
+        if w == 0 || picture.len() < w.saturating_mul(h / 2).saturating_mul(3) {
+            return Err("the picture is smaller than the encoder's size".into());
+        }
+        self.submit_picture(index, |l| {
+            for (row, dst) in picture.chunks_exact(w).zip(l.data.chunks_exact_mut(l.pitch.max(1))) {
+                if let Some(dst) = dst.get_mut(..w.saturating_mul(2)) {
+                    for (d, c) in dst.as_chunks_mut::<2>().0.iter_mut().zip(row) {
+                        *d = c.to_le_bytes();
+                    }
+                }
+            }
+        })
+    }
+
     fn submit_picture(&mut self, index: u64, fill: impl FnOnce(Locked<'_>)) -> Result<Vec<Packet>, String> {
         let (slot, oldest) = self.reserve_slot()?;
         let mut out = Vec::new();

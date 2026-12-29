@@ -37,6 +37,8 @@ enum Unit {
 
 enum Action {
     Command(&'static str, Value),
+    /// A change of the beats' choice.
+    Beats(EditEvent<Value>, Value),
     Edit(String, EditEvent<Value>, Value),
     Notice(String),
 }
@@ -175,7 +177,9 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let tab = usize::from(app.ui.essential_sound_tab != "Browse");
     let mut next_tab = tab;
     let actions = Actions::default();
-    let disclosure = Disclosure { collapsed: RefCell::new(app.ui.collapsed_fx.clone()), expanded: RefCell::new(app.ui.expanded_fx.clone()) };
+    let listening = filmcraft_engine::beats::running(&app.session);
+    let listening = listening.and_then(|id| app.session.jobs.iter().find(|j| j.id == id)).map(|j| j.progress.fraction().clamp(0.0, 1.0));
+    let disclosure = Disclosure { collapsed: RefCell::new(app.ui.collapsed_fx.clone()), expanded: RefCell::new(app.ui.expanded_fx.clone()), listening };
     // The footer shows for any selection holding a typed clip, whichever comes first.
     let footer_state = items.iter().find_map(|item| item.essential.clone());
     let mut preset_state = std::mem::take(&mut app.ui.essential_sound_presets);
@@ -264,6 +268,13 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                     params["begin"] = json!(true);
                 }
                 crate::value_edit::run(app, &event, "essentialSound.set", params, &format!("essentialSound:{key}"))
+            }
+            Action::Beats(event, mut params) => {
+                params["clips"] = json!(clips);
+                if matches!(event, EditEvent::Set { .. }) {
+                    params["begin"] = json!(true);
+                }
+                crate::value_edit::run(app, &event, "beats.find", params, "beats")
             }
             Action::Notice(message) => Err(message),
         };
@@ -371,6 +382,64 @@ fn preset_row(ui: &mut egui::Ui, actions: &Actions, state: &mut PresetState<Stri
 struct Disclosure {
     collapsed: RefCell<Vec<String>>,
     expanded: RefCell<Vec<String>>,
+    /// How far the search for beats is, while it runs.
+    listening: Option<f32>,
+}
+
+/// Beats: Find Beats, or the tempo and which beats are shown and cut at. Automation ids: `beats.find`,
+/// `beats.every`, `beats.sensitivity`, `beats.again`, `beats.clear`, `beats.progress`.
+fn beats(ui: &mut egui::Ui, actions: &Actions, items: &[TrackItem], progress: Option<f32>) {
+    let mut open = true;
+    UiSection::new(tl!("Beats").to_string())
+        .strength(craft::ui::sections::HeaderStrength::Strong)
+        .open(Bind::bound(&mut open))
+        .automation_key("essentialSound.section.Beats")
+        .show(ui, |ui, _| {
+            if let Some(done) = progress {
+                Text::new(tl!("Listening for beats…")).show(ui);
+                craft::ui::display::Progress::new(done).automation_key("beats.progress").show(ui);
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+                return;
+            }
+            let Some(b) = items.iter().find_map(|it| it.beats.as_deref()) else {
+                Text::new(tl!("Marks the beats on the music, so that clips snap to them and can be cut at them.")).shade(Shade::Muted).show(ui);
+                if Button::new(tl!("Find Beats")).automation_key("beats.find").show(ui).clicked() {
+                    command(actions, "beats.find", json!({"wait": false}));
+                }
+                return;
+            };
+            Text::new(tlf!("{bpm} beats per minute, {n} marked", bpm = b.bpm.round(), n = b.shown().count())).show(ui);
+            let entries = [
+                Entry::new(1, tl!("Every Beat")).full_key("beats.every.1"),
+                Entry::new(2, tl!("Every 2nd")).full_key("beats.every.2"),
+                Entry::new(4, tl!("Every Bar")).full_key("beats.every.4"),
+            ];
+            let out = Segmented::new(tl!("Marked beats"), Bind::given(u32::from(b.every)), &entries).automation_key("beats.every").show(ui);
+            for event in out.events {
+                if let Some(n) = event.value().copied() {
+                    actions.borrow_mut().push(Action::Beats(event.map(|n| json!(n)), json!({"every": n})));
+                }
+            }
+            let out = SliderField::new(tl!("Sensitivity"), Bind::given(f64::from(b.sensitivity)), 0.0..=100.0)
+                .step(1.0)
+                .layout(SliderFieldLayout::Stacked)
+                .field_decimals(FieldDecimals::Step)
+                .field_sizing(Sizing::Content)
+                .automation_key("beats.sensitivity")
+                .show(ui);
+            for event in out.edit.events {
+                let value = event.value().copied().unwrap_or(f64::from(b.sensitivity));
+                actions.borrow_mut().push(Action::Beats(event.map(|v| json!(v)), json!({"sensitivity": value})));
+            }
+            Row::new().show(ui, |ui, _| {
+                if Button::new(tl!("Find Again")).automation_key("beats.again").show(ui).clicked() {
+                    command(actions, "beats.find", json!({"wait": false, "again": true}));
+                }
+                if Button::new(tl!("Clear Beats")).automation_key("beats.clear").show(ui).clicked() {
+                    command(actions, "beats.clear", json!({}));
+                }
+            });
+        });
 }
 
 fn typed_body(
@@ -382,7 +451,7 @@ fn typed_body(
     state: &mut PresetState<String>,
     disclosure: &Disclosure,
 ) {
-    let Disclosure { collapsed, expanded } = disclosure;
+    let Disclosure { collapsed, expanded, listening } = disclosure;
     // The type and Clear Audio Type share one row, the button at its end, as production lays them out.
     Row::new().fill_width().align(RowAlign::SpaceBetween).show(ui, |ui, _| {
         TitleRow::new(crate::i18n::t(st.kind.label()).to_string()).icon(icon(st.kind).into()).fill(false).show(ui);
@@ -391,6 +460,9 @@ fn typed_body(
         }
     });
     preset_row(ui, actions, state, st, presets);
+    if st.kind == AudioType::Music {
+        beats(ui, actions, items, *listening);
+    }
     for sec in st.kind.sections() {
         let state_key = format!("essentialSound:{}", sec.label());
         let default_open = !matches!(sec, Section::Loudness | Section::Pan | Section::Duration);

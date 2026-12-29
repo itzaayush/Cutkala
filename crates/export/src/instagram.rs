@@ -294,10 +294,23 @@ fn check_edits(mp4: &Mp4File, items: &mut Items) {
     }
 }
 
+/// What a stream that is tagged as HDR completely is called.
+fn hdr_name(info: &NalStreamInfo) -> Option<&'static str> {
+    use filmcraft_color::{Matrix, Primaries, Range, Transfer};
+    let c = info.hint_color.map_or(info.color, |h| h.0);
+    let wide = c.primaries == Primaries::Bt2020 && c.matrix == Matrix::Bt2020Ncl && c.range == Range::Limited;
+    match c.transfer {
+        Transfer::Hlg if wide => Some("HDR (HLG, BT.2020)"),
+        Transfer::Pq if wide => Some("HDR10 (PQ, BT.2020)"),
+        _ => None,
+    }
+}
+
 fn check_video(mp4: &Mp4File, file: &std::fs::File, index: usize, track: &Track, kind: InstagramKind, items: &mut Items) {
     let entry = track.decoded_entry();
     let name = entry.map_or("Unknown", |e| e.codec.name());
-    let needed = if kind == InstagramKind::Reel { "H.264 High, or H.265 Main" } else { "H.264 High" };
+    let needed = "H.264 High, or H.265 Main (Main 10 for HDR)";
+    let hdr = entry.and_then(|e| NalStreamInfo::from_entry(e)?.ok()).and_then(|i| hdr_name(&i));
     let Some(Ok(info)) = entry.and_then(NalStreamInfo::from_entry) else {
         items.add("videoCodec", "Video codec", name, false, needed);
         return;
@@ -308,8 +321,8 @@ fn check_video(mp4: &Mp4File, file: &std::fs::File, index: usize, track: &Track,
         (NalCodec::H264, 77) => ("H.264 Main".into(), false),
         (NalCodec::H264, 110) => ("H.264 High 10".into(), false),
         (NalCodec::H264, p) => (format!("H.264, profile {p}"), false),
-        (NalCodec::Hevc, 1) => ("H.265 Main".into(), kind == InstagramKind::Reel),
-        (NalCodec::Hevc, 2) => ("H.265 Main 10".into(), false),
+        (NalCodec::Hevc, 1) => ("H.265 Main".into(), hdr.is_none()),
+        (NalCodec::Hevc, 2) => ("H.265 Main 10".into(), hdr.is_some()),
         (NalCodec::Hevc, p) => (format!("H.265, profile {p}"), false),
     };
     items.add("videoCodec", "Video codec", codec, good, needed);
@@ -334,18 +347,33 @@ fn check_video(mp4: &Mp4File, file: &std::fs::File, index: usize, track: &Track,
 
     let chroma = ["4:0:0", "4:2:0", "4:2:2", "4:4:4"].get(info.chroma_format_idc as usize).copied().unwrap_or("?");
     let scan = if info.interlaced { "interlaced" } else { "progressive" };
-    let plain = info.chroma_format_idc == 1 && info.bit_depth_luma == 8 && info.bit_depth_chroma == 8 && !info.interlaced;
-    items.add("pixelFormat", "Picture format", format!("{chroma}, {}-bit, {scan}", info.bit_depth_luma), plain, "4:2:0, 8-bit, progressive");
+    let depth = if hdr.is_some() { 10 } else { 8 };
+    let plain = info.chroma_format_idc == 1 && info.bit_depth_luma == depth && info.bit_depth_chroma == depth && !info.interlaced;
+    let needed = if hdr.is_some() { "4:2:0, 10-bit, progressive" } else { "4:2:0, 8-bit, progressive" };
+    items.add("pixelFormat", "Picture format", format!("{chroma}, {}-bit, {scan}", info.bit_depth_luma), plain, needed);
 
     let (color, assumed) = info.hint_color.unwrap_or((info.color, info.color_assumed));
     let tagged = !(assumed.matrix || assumed.transfer || assumed.primaries);
     let rec709 = color == filmcraft_color::ColorInfo::REC709;
+    let light = entry.and_then(|e| e.video.as_ref()?.content_light).filter(|l| l.0 > 0);
     let value = match (tagged, rec709) {
         (false, _) => "No tags".to_string(),
+        _ if hdr.is_some() => match light {
+            Some((max, _)) => format!("{}, up to {max} cd/m²", hdr.unwrap_or_default()),
+            None => hdr.unwrap_or_default().to_string(),
+        },
         (true, true) => "Rec.709".into(),
         (true, false) => format!("{:?} / {:?} / {:?}, {:?} range", color.primaries, color.transfer, color.matrix, color.range),
     };
-    items.add("colour", "Colour tags", value, tagged && rec709, "Rec.709");
+    items.add("colour", "Colour tags", value, tagged && (rec709 || hdr.is_some()), "Rec.709, or BT.2020 with HLG or PQ for HDR");
+    if hdr.is_some() {
+        // Meta, "Bringing HDR video to Reels" (2023) and "Enhancing HDR on Instagram for iOS" (2025). The
+        // requirements of the API name H.265 for both kinds and say nothing about HDR.
+        items.remark(match kind {
+            InstagramKind::Reel => "Instagram shows HDR Reels in HDR where the screen can, and makes its own standard version for other screens",
+            InstagramKind::Story => "Instagram takes H.265 for Stories, but doesn't say whether Stories are shown in HDR",
+        });
+    }
 
     check_gop(mp4, file, index, track, &info, fps, items);
     check_bitrate(track, seconds, items);

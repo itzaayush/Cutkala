@@ -10,7 +10,7 @@ use crate::settings::{
     AudioCodec, AudioSettings, BitrateMode, ExportEffects, GpuRendering, H264Profile, HardwareEncoding, LoudnessNormalization, MxfVideoCodec, Scaling,
     UncompressedPixelFormat,
 };
-use crate::{ExportSettings, Format};
+use crate::{ExportSettings, Format, HdrSignal};
 
 /// A named set of export settings (`path` and `range` are left empty).
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -90,6 +90,12 @@ fn instagram_post(kind: InstagramKind, format: Format, size: (u32, u32)) -> Expo
         audio: AudioSettings { bitrate_kbps: instagram::AUDIO_KBPS, ..base.audio.clone() },
         ..base
     }
+}
+
+/// `base` in HDR, as phones record it.
+fn hdr(mut base: ExportSettings) -> ExportSettings {
+    base.choose_hdr(Some(HdrSignal::Hlg));
+    base
 }
 
 fn adaptive(bpp: f32) -> ExportSettings {
@@ -184,9 +190,28 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
             "Ready to post: H.264 1080×1920 at 30 fps, up to 20 Mbps, 3 to 60 seconds and under 100 MB. The finished file is checked against Instagram's limits",
             instagram_post(InstagramKind::Story, Format::H264, instagram::FRAME_SIZE),
         ),
+        p(
+            "Instagram Reel HDR",
+            ig,
+            "A Reel in HDR (HLG): H.265 1080×1920, 10-bit, at 30 fps, 20 Mbps. For clips recorded in HDR",
+            hdr(instagram_post(InstagramKind::Reel, Format::Hevc, instagram::FRAME_SIZE)),
+        ),
+        p(
+            "Instagram Reel Max HDR",
+            ig,
+            "A larger Reel in HDR (HLG): H.265 1440×2560, 10-bit, at 30 fps, 20 Mbps. For clips recorded in HDR",
+            hdr(instagram_post(InstagramKind::Reel, Format::Hevc, instagram::MAX_FRAME_SIZE)),
+        ),
+        p(
+            "Instagram Story HDR",
+            ig,
+            "A Story in HDR (HLG): H.265 1080×1920, 10-bit, at 30 fps, 3 to 60 seconds and under 100 MB. Instagram doesn't say whether Stories are shown in HDR",
+            hdr(instagram_post(InstagramKind::Story, Format::Hevc, instagram::FRAME_SIZE)),
+        ),
         p(DEFAULT_PRESET, ms, "H.264 at the sequence's frame size and rate; bitrate adapts to the frame size (0.2 bits per pixel)", adaptive(0.2)),
         p("Match Source – Adaptive Medium Bitrate", ms, "H.264 at the sequence's frame size and rate; 0.1 bits per pixel", adaptive(0.1)),
         p("Match Source – Adaptive Low Bitrate", ms, "H.264 at the sequence's frame size and rate; 0.05 bits per pixel", adaptive(0.05)),
+        p("Match Source – HDR", ms, "H.265 10-bit HDR (HLG) at the sequence's frame size and rate; 0.15 bits per pixel", hdr(adaptive(0.15))),
         p("High Quality 1080p HD", web, "H.264 1920×1080, VBR 1 pass, 20 Mbps target, AAC 320 kbps", h264(Some((1920, 1080)), 20_000, 24_000)),
         p("High Quality 2160p 4K", web, "H.264 3840×2160, VBR 1 pass, 60 Mbps target, AAC 320 kbps", h264(Some((3840, 2160)), 60_000, 72_000)),
         p("YouTube 1080p Full HD", web, "H.264 1920×1080 for video sharing sites, VBR 1 pass, 16 Mbps", h264(Some((1920, 1080)), 16_000, 20_000)),

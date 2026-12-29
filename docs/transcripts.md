@@ -50,8 +50,9 @@ the control channel and MCP agents can do the same.
 
 | Command | What it does |
 |---|---|
-| `transcript.generate` | Transcribe media items (`items`, else the Project selection, else the media of the sequence's audio clips). Params: `model` (default `whisper-base`), `language` (`auto` = detect), `diarize`, `maxSpeakers`; `channel` (a channel index of the primary audio stream, 0 = the first, or `mix`, the default, which mixes every channel down; a channel index always reads the original media, not a proxy, and is refused when the original can't be read); `range` (`{start, end}` in media ticks, clamped to each item) or `inOut: true` (the active sequence's In to Out, mapped to the media of the enabled audio clips there; without `items` it transcribes those clips' media); `merge: true` (keep the existing words outside the transcribed ranges and replace those inside; without it the result replaces the transcript); `wait` (default `true`; `false` runs it as a background job with progress and `jobs.cancel`, and returns `{job, skipped, cached}`; items whose transcript is in the media cache need no job, so then it finishes at once). One undo step, stored when the job finishes; a cancelled job, or one whose project was replaced meanwhile, stores nothing (and keeps nothing new in the media cache; a long recording transcribed in parts keeps its finished parts, and the next run continues from them), and an item changed meanwhile (new footage, or its transcript set or edited) is left as it is. The result lists each item's word count, speakers, language and model (`items`, with the `ranges` read when `range` or `inOut` is given), the items without audio (`skipped`) and the items whose transcript came from the media cache (`cached`); only a whole-item `mix` without `merge` reads or writes the media cache. The app's Transcribe and Transcribe Sequence… run in the background, and the Text panel's Transcript tab shows the progress and Cancel. |
+| `transcript.generate` | Transcribe media items (`items`, else the Project selection, else the media of the sequence's audio clips). Params: `model` (default `whisper-large-v3-turbo-q8`), `language` (`auto` = detect), `diarize`, `maxSpeakers`; `channel` (a channel index of the primary audio stream, 0 = the first, or `mix`, the default, which mixes every channel down; a channel index always reads the original media, not a proxy, and is refused when the original can't be read); `range` (`{start, end}` in media ticks, clamped to each item) or `inOut: true` (the active sequence's In to Out, mapped to the media of the enabled audio clips there; without `items` it transcribes those clips' media); `merge: true` (keep the existing words outside the transcribed ranges and replace those inside; without it the result replaces the transcript); `wait` (default `true`; `false` runs it as a background job with progress and `jobs.cancel`, and returns `{job, skipped, cached}`; items whose transcript is in the media cache need no job, so then it finishes at once). One undo step, stored when the job finishes; a cancelled job, or one whose project was replaced meanwhile, stores nothing (and keeps nothing new in the media cache; a long recording transcribed in parts keeps its finished parts, and the next run continues from them), and an item changed meanwhile (new footage, or its transcript set or edited) is left as it is. The result lists each item's word count, speakers, language and model (`items`, with the `ranges` read when `range` or `inOut` is given), the items without audio (`skipped`) and the items whose transcript came from the media cache (`cached`); only a whole-item `mix` without `merge` reads or writes the media cache. The app's Transcribe and Transcribe Sequence… run in the background, and the Text panel's Transcript tab shows the progress and Cancel. |
 | `transcript.set` | Store a transcript you bring (JSON: `language`, `speakers`, `words` with `text`/`start`/`end`/`speaker`); it is sorted and made well formed. |
+| `transcript.setWord` | Correct word `word` of the sequence transcript to `text`; several words share its time, none removes it. A caption made from speech that shows the word changes with it. |
 | `transcript.delete` | Remove transcripts. |
 | `transcript.inspect` | The sequence transcript: words (index, text, sequence times, speaker, clip), paragraphs, speakers, the word at the playhead. |
 | `transcript.search` | Word-index ranges matching a phrase (case and punctuation ignored). `scope`: `sequence` (default; the last word may be a prefix) or `project`, which searches every source's transcript for whole words (see below). `limit` (1–500) caps the matches in both scopes: the project scope defaults to 100, the sequence scope to no cap; `incomplete` says the cap cut matches off. |
@@ -67,7 +68,14 @@ the control channel and MCP agents can do the same.
 
 ## Speech recognition
 
-Recognition goes through the `Transcriber` trait of [craft-asr](https://github.com/storytold/craft-libs/tree/main/crates/asr)
+Captions (`captions.make`) and Transcribe use `crates/speech` (`filmcraft_speech`): Whisper on 8-bit weights, on
+Apple's graphics chip through candle's Metal backend, else on the processor. At the start it checks a few products
+against the processor's and stays on the processor when they differ (`CUTKALA_SPEECH_DEVICE=cpu` always does). The
+recording is cut in pauses into parts of at most 29 seconds, long silences are left out, and up to six parts are
+written down together. Word times come from the decoder's attention, as below. Automatic language takes Urdu for
+Hindi, which is written in Devanagari; Hindi in Latin letters (`hi-Latn`) has a model of its own.
+
+The models of craft-asr go on working as before. Recognition goes through the `Transcriber` trait of [craft-asr](https://github.com/storytold/craft-libs/tree/main/crates/asr)
 (`craft_asr::transcribe`, shared with the other Craft apps; the engine converts each result to the
 project's `Transcript`, which has the same fields). The built-in recogniser is
 OpenAI's Whisper, run in pure Rust on [candle](https://github.com/huggingface/candle) on the CPU,
@@ -87,7 +95,8 @@ builds can transcribe (G19), off by default in the library crates and never buil
   `--no-default-features` builds the apps without it.
 - `speech-download` (on the engine; craft-asr's `download`): HTTPS model downloads through
   craft-asr's consent-gated downloader. Running `transcript.downloadModel` is the user's consent:
-  hosts show the size, source and licence first.
+  hosts show the size, source and licence first. A stopped or broken download goes on where it ended
+  (`crates/engine/src/speech_models.rs`), and trusts the certificates the computer trusts.
 
 Without `whisper`, and with no recogniser installed, `transcript.generate` and Transcribe Sequence
 are disabled, with "speech-to-text is not available in this build" as the reason (`describe`,
@@ -121,9 +130,8 @@ during a download keeps that download's notice. From `engine.execute`, `transcri
 without the model goes on to the engine and answers that the model is missing; from a menu or
 `ui.click` it answers `{"dialog": "speechModel"}` and the notice opens. Settings ▸ Media Analysis &
 Transcription shows whether the chosen model is downloaded, and **Remove…** (then confirm) deletes
-its files, partial downloads included (`transcript.removeModel`; a file it can't read is an error). Downloads go through
-craft-asr's downloader, whose connect, response and read timeouts stop a stalled connection with
-an error instead of hanging. Agents call `transcript.models`, `transcript.downloadModel` and
+its files, partial downloads included (`transcript.removeModel`; a file it can't read is an error). Connect, response
+and read timeouts stop a stalled connection with an error instead of hanging. Agents call `transcript.models`, `transcript.downloadModel` and
 `transcript.removeModel` themselves (`wait` defaults to true).
 
 **Licences (G19).** FilmCraft discloses the terms each publisher states and links them; the
@@ -144,8 +152,11 @@ revision of OpenAI's Hugging Face repositories and checked against its SHA-256:
 
 | Id | Languages | Licence |
 |---|---|---|
+| `whisper-large-v3-turbo-q8` (default, “Best”, 836 MB) | multilingual | Weights: MIT (OpenAI); files: MIT (whisper.cpp) |
+| `whisper-small-q8` (“Fast”, 255 MB) | multilingual; Hindi only roughly | Weights: MIT (OpenAI); files: MIT (whisper.cpp) |
+| `hinglish-apex` (1.5 GB) | Hindi and mixed speech in Latin letters | Apache-2.0 (Oriserve) |
 | `whisper-tiny` | multilingual | Weights: MIT (stated by OpenAI); files: Apache-2.0 (as labelled on Hugging Face) |
-| `whisper-base` (default) | multilingual | Weights: MIT (stated by OpenAI); files: Apache-2.0 (as labelled on Hugging Face) |
+| `whisper-base` | multilingual | Weights: MIT (stated by OpenAI); files: Apache-2.0 (as labelled on Hugging Face) |
 | `whisper-small` | multilingual | Weights: MIT (stated by OpenAI); files: Apache-2.0 (as labelled on Hugging Face) |
 
 ### Testing

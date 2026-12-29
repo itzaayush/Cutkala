@@ -21,11 +21,13 @@ use std::borrow::Cow;
 /// 20-point rows at 4 points apart.
 const QUICK_PRESET_ROWS: u16 = 9;
 
-/// Presets offered by Quick Export: favourites first, then the common delivery presets.
+/// Presets offered by Quick Export: favourites first, then the common delivery presets. HDR is chosen on
+/// the Export page, which says when it makes sense.
 fn quick_presets(app: &FilmcraftApp) -> Vec<String> {
     let mut v: Vec<String> =
         app.session.export_presets.all().iter().filter(|p| app.session.export_presets.is_favorite(&p.name)).map(|p| p.name.clone()).collect();
-    for p in builtin_presets().into_iter().filter(|p| matches!(p.category.as_str(), "Instagram" | "Match Source" | "Web & Social")).map(|p| p.name) {
+    let common = |p: &filmcraft_export::presets::ExportPreset| p.settings.hdr.is_none() && matches!(p.category.as_str(), "Instagram" | "Match Source" | "Web & Social");
+    for p in builtin_presets().into_iter().filter(common).map(|p| p.name) {
         if !v.contains(&p) {
             v.push(p);
         }

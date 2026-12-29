@@ -163,7 +163,11 @@ impl Storage {
                 }
             })
             .collect();
-        let named = |tr: &Track, name: &str| (!tr.name.is_empty() && tr.name != name).then(|| tr.name.clone());
+        // A name the user gave; "Video 1" under V1 says nothing more.
+        let named = |tr: &Track, name: &str| {
+            let plain = ["Video ", "Audio "].iter().any(|kind| tr.name.strip_prefix(kind).is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())));
+            (!tr.name.is_empty() && tr.name != name && !plain).then(|| tr.name.clone())
+        };
         let mut rows = Vec::new();
         for (i, tr) in seq.caption_tracks.iter().enumerate() {
             rows.push(Row {
@@ -357,6 +361,7 @@ impl ct::TimelineModel for SequenceModel<'_> {
 
     fn tracks(&self) -> Vec<TrackInfo<'_>> {
         let (tv, rows) = (&self.app.ui.timeline, &self.storage.rows);
+        let patches = self.app.session.state.source_item.is_some();
         let mut out = Vec::with_capacity(rows.len());
         for (row, actions) in rows.iter().zip(&self.actions) {
             let pid = TrackId(row.id.0);
@@ -399,8 +404,8 @@ impl ct::TimelineModel for SequenceModel<'_> {
                         enabled: video.then_some(tr.enabled),
                         muted: (!video).then_some(tr.muted),
                         solo: (!video).then_some(tr.solo),
-                        // Every track has its patch slot: an unpatched one stays a target a click patches.
-                        source_patch: Some(ct::SourcePatch::new(&row.name, dest == Some(pid))),
+                        // Where the Source viewer's clip goes. With no clip in it there is nothing to send, and no slot.
+                        source_patch: patches.then(|| ct::SourcePatch::new(&row.name, dest == Some(pid))),
                         actions,
                         detail,
                     }
@@ -485,6 +490,10 @@ impl ct::TimelineModel for SequenceModel<'_> {
             for it in &tr.items {
                 edit_times.extend([it.start, it.end()]);
             }
+        }
+        // and the beats of the music, whatever is targeted
+        for it in self.seq.all_tracks().flat_map(|t| &t.items).filter(|it| it.beats.is_some()) {
+            edit_times.extend(it.beat_times().into_iter().map(|(t, _)| self.seq.settings.frame_rate.snap_nearest(t)));
         }
         edit_times.sort_unstable();
         edit_times.dedup();
@@ -659,6 +668,7 @@ mod tests {
             frame_hold: None,
             scale_to_frame: false,
             essential: None,
+            beats: None,
             multicam: None,
             time_interpolation: Default::default(),
             maintain_pitch: false,

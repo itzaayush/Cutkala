@@ -5,7 +5,7 @@ use craft::host::queue::{JobQueue, Priority, QueueOptions};
 use craft::host::{Host, Wake};
 use craft::timeline::ui::ClipFace;
 use craft::ui::primitives::ContentPainterCx;
-use egui::{Align2, Color32, FontId, Rect, Shape, pos2, vec2};
+use egui::{Color32, Rect, Shape, pos2};
 
 use filmcraft_project::TrackItem;
 use filmcraft_time::Tick;
@@ -409,7 +409,8 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
         return;
     }
     let fill = face.fill.0;
-    let col = Color32::from_rgb(fill.r() / 2, fill.g() / 2, fill.b() / 2);
+    let light = |c: u8| (f32::from(c) + (255.0 - f32::from(c)) * 0.34) as u8;
+    let col = Color32::from_rgb(light(fill.r()), light(fill.g()), light(fill.b()));
     let style = Waveform { body, shown, col, dynamic: app.ui.extras.dynamic_waveforms, boost_quiet: app.session.prefs.timeline.boost_quiet_waveforms };
     // A live edit can change source timing or volume without changing the project's snapshot.
     let shape = if preview {
@@ -420,12 +421,6 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
         style.cached(&mut meshes, key, &app.session.project, peaks, || style.draw(it, peaks))
     };
     cx.data_shapes([shape]);
-    // channel label box
-    let cb = Rect::from_min_size(pos2(body.min.x + 3.0, body.max.y - 11.0), vec2(8.0, 9.0));
-    if body.width() > 30.0 {
-        cx.data_shapes([Shape::rect_filled(cb, 1.0, Color32::from_black_alpha(160))]);
-        cx.painter.text(cb.center(), Align2::CENTER_CENTER, "1", FontId::proportional(7.5), cx.ink());
-    }
 }
 
 impl Waveform {
@@ -461,6 +456,11 @@ impl Waveform {
         let gain = waveform_display_gain(peaks.max, it.gain_db, boost_quiet);
         let volume = crate::panels::timeline_volume::waveform_gain(it);
         let mut mesh = egui::Mesh::default();
+        // the clip's rounded corners, which columns at its ends stay inside
+        let corner = |x: f32| {
+            let along = (x - body.min.x).min(body.max.x - x - 1.0);
+            crate::retouch::corner_inset(5.0, along)
+        };
         let dur_px = body.width().max(1.0);
         for x in (shown.min.x.floor() as i32)..(shown.max.x.ceil() as i32) {
             let f0 = (x as f32 - body.min.x) / dur_px;
@@ -475,8 +475,9 @@ impl Waveform {
             }
             m *= volume(t0);
             let h = waveform_height_fraction(m * gain, dynamic) * height;
-            if h > 0.3 {
-                mesh.add_colored_rect(Rect::from_min_max(pos2(x as f32, bottom - h), pos2(x as f32 + 1.0, bottom)), col);
+            let foot = bottom - corner(x as f32);
+            if h > 0.3 && foot > bottom - h {
+                mesh.add_colored_rect(Rect::from_min_max(pos2(x as f32, bottom - h), pos2(x as f32 + 1.0, foot)), col);
             }
         }
         Shape::from(mesh)
@@ -620,6 +621,7 @@ pub(crate) fn request_peaks(app: &mut FilmcraftApp, ctx: &egui::Context, item: I
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::vec2;
     use filmcraft_media::Generator;
     use filmcraft_media::generators::GeneratorSource;
     use filmcraft_time::{FrameRate, TICKS_PER_SECOND};

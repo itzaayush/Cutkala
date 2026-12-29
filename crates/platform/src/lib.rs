@@ -74,6 +74,9 @@ pub mod metal_surface;
 pub mod videotoolbox;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
+pub mod vision;
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 pub mod videotoolbox_encode;
 
 pub use hybrid::HybridDecoder;
@@ -92,6 +95,8 @@ pub enum Availability {
 /// with physical RAM (call once at startup; repeated calls are harmless). Streams they do not
 /// take, and every stream while hardware decoding is Off, keep using FilmCraft's own decoders.
 pub fn register() -> Availability {
+    #[cfg(target_os = "macos")]
+    vision::register();
     filmcraft_export::register_space_probe(storage::free_space);
     static MEM_BUDGET_INIT: std::sync::Once = std::sync::Once::new();
     MEM_BUDGET_INIT.call_once(|| {
@@ -118,6 +123,7 @@ pub fn register() -> Availability {
             }
         });
         filmcraft_export::register_format_probe(filmcraft_export::Format::Hevc, hardware_encode::hevc_available);
+        filmcraft_export::register_hdr_probe(filmcraft_export::Format::Hevc, hardware_encode::hevc_hdr_available);
         // the probe creates a hardware session (about 0.1 s): answer it now, off the UI thread,
         // before the first draw of the format list asks
         hardware_encode::warm_hevc_probe();

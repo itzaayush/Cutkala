@@ -20,12 +20,15 @@ pub fn show(ui: &mut egui::Ui, _app: &FilmcraftApp, open: &[(u64, String)], acti
         .wheel_selects(true)
         .closes(TabCloses::ShownBeforeTitle)
         .align(TabAlign::Start);
-    match active {
+    let strip = match active {
         Some(active) => strip.selected(active),
         None => strip,
-    }
-    .show(ui)
-    .events
+    };
+    // Names on the card's own surface, the shown one in full ink over a line.
+    let look = |scope: &mut craft::ui::runtime::env::Overrides| {
+        scope.values.set(craft::ui::tabs::DocumentTabLook::Underline);
+    };
+    craft::ui::runtime::env::with_env(ui, look, |ui| strip.show(ui).events)
 }
 
 /// The Timeline group's title: the active sequence's name, or a note that none is open.

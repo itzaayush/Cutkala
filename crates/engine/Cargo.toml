@@ -12,9 +12,9 @@ workspace = true
 [features]
 default = []
 # Speech-to-text with Whisper (candle, CPU). Off by default and in wasm builds.
-whisper = ["craft-asr/candle"]
+whisper = ["craft-asr/candle", "filmcraft-speech/candle"]
 # Speech-model downloads over HTTPS.
-speech-download = ["craft-asr/download"]
+speech-download = ["craft-asr/download", "dep:ureq"]
 # Natural voices for Text to Speech: Kokoro-82M on candle (CPU) and their download.
 neural-voices = ["filmcraft-tts/kokoro", "filmcraft-tts/download", "speech-download"]
 
@@ -40,6 +40,7 @@ filmcraft-format = { workspace = true }
 filmcraft-interchange = { workspace = true }
 filmcraft-captions = { workspace = true }
 craft-asr = { workspace = true }
+filmcraft-speech = { workspace = true }
 filmcraft-tts = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -54,17 +55,19 @@ craft-docx = { workspace = true }
 craft-wordmodel = { workspace = true }
 craft-xml = { workspace = true }
 craft-zip = { workspace = true }
+rayon = { workspace = true }
 web-time = "1"
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 dirs = "7"
+# Speech models continue where a stopped download ended (craft-asr's own transport starts anew).
+ureq = { version = "3", features = ["platform-verifier"], optional = true }
 
 [dev-dependencies]
 filmcraft-testkit = { workspace = true }
 tempfile = "3"
 filmcraft-audio-dsp = { workspace = true, features = ["test-util"] }
-rayon = { workspace = true }
 filmcraft-dng = { workspace = true, features = ["writer"] }
 # Matroska files with a Dolby Vision configuration for the Dolby Vision tests
 filmcraft-matroska = { workspace = true }

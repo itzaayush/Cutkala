@@ -1,5 +1,20 @@
 # Control protocol & MCP
 
+## Steady and Remove Background
+Both work on video clips that aren't 360°. What they go by is looked for in the background (a job in `jobs.list`), kept in
+the media cache for the file, and used by every clip of it; an export waits for what is missing.
+
+- `picture.steady {clip?, amount?: off|light|normal|strong|locked, smoothness?: 0..100, merge?, wait?}`: evens out how the
+  camera moves. Without `clip`: the selected clips. `wait`: return when the footage is looked through.
+- `picture.background {clip?, show?: off|transparent|blur|color, keep?: person|object, color?: "#rrggbb", blur?: 0..100,
+  softness?: 0..100, grow?: -100..100, clean?: 0..100, merge?, wait?}`: takes the background away. `grow` below 0 makes what
+  stays smaller; `clean` takes the background's colour out of the edges. `keep: object` needs macOS 14.
+- `picture.info {clip?}` → `{clip, steady: {amount, smoothness, enlargedPercent, progress}, background: {show, keep, blur,
+  softness, grow, clean, progress}}`; both commands above return it too. `progress.state` is `ready`, `looking` (with `share`
+  0..1 and `job`), `waiting` (stopped, or about to begin), `needsModel` (see below) or `notHere`.
+- `picture.downloadModel {wait?}` → `{model, installed, job}`: downloads what finds people where the system has nothing for
+  it (MODNet, 13 MB, Apache-2.0). Running it is the consent. `picture.removeModel {}` deletes it.
+
 ## Desktop control channel
 `filmcraft --control 9886` (or `FILMCRAFT_CONTROL_PORT`) listens on `127.0.0.1:<port>` (loopback only).
 The listener requires a 64-character hexadecimal token supplied through `FILMCRAFT_CONTROL_TOKEN`
@@ -168,6 +183,29 @@ Panel ids: `textStudio.tab.<styles|text|colour|animate>`, `textStudio.style.<id>
 `textStudio.font.<family>`, `textStudio.move.<n>`, `textStudio.own.<words|accent|second|box|boxWords|titleFont|smallFont|round>`,
 `textStudio.<control>`.
 
+**Captions from speech** (`crates/engine/src/auto_captions.rs`): `captions.make {language?: auto|en|hi|hi-Latn|…,
+quality?: best|fast, style?, theme?, words?: 0..6 (0: whole lines), wait?=true}` transcribes what the sequence plays
+of its spoken clips (not those marked as music or effects, and nothing twice), and puts animated titles on the track
+“Captions”, each word lit when it is said; what was made from speech before is replaced. One undo step with the
+transcript. `wait: false` replies `{job}` (`jobs.list`, `jobs.cancel`); from the interface without the speech model
+the Captions tab asks first (`{"dialog": "speechModel"}`). `captions.plan {language?, quality?}` tells the model, its
+size, whether it is `ready`, `soundSeconds` still to be heard and `takesSeconds` for that here. `captions.look {style?,
+theme?, clips?, wait?}` gives all of them another style, `captions.correct {clip, text}` and `transcript.setWord
+{word, text}` change words in title and transcript together and keep their times, `captions.clear` removes them. UI
+ids: `text.maker.<language|quality|style|words|make|remove|about>`, `text.maker.<clip>.<text|goto|row>`,
+`text.making[.progress|.cancel]`, `text.captions.speech`, `text.captions.showTrack` (from the subtitle track to them and back),
+`textStudio.captions`.
+
+**Beats** (`crates/engine/src/beats.rs`): `beats.find {clips?, every?: 1|2|4, sensitivity?: 0..100, again?, merge?,
+begin?, wait?=true}` listens to the music (the selected clips with sound, else what is marked as music) and keeps its
+beats with the clip; with beats there already it only changes which ones count, unless `again`. `beats.inspect
+{clips?}` lists them (`bpm`, `beats` and `bars` in sequence ticks), `beats.clear {clips?}` forgets them.
+`beats.split {clips?}` cuts the selected clips at their own beats, or pictures at those of the music under them;
+`beats.cutTo {clips?, beats?=4}` lays the selected clips one after another so that every cut is on a beat (`short`:
+clips too short for that many beats got fewer). The Timeline draws beats on the clip, bars over its full height, and
+snaps to them. UI ids: `beats.<find|every.<1|2|4>|sensitivity|again|clear|progress>`, `timeline.clipMenu.beats.<find|split|cutTo>`,
+`timeline.clipMenu.beats.<1|2|4|8>`.
+
 Essential Sound: `essentialSound.inspect`, `essentialSound.setType {type: dialogue|music|sfx|ambience}`,
 `essentialSound.clearType`, `essentialSound.set {key, value}` or `{values: {key: value}}` (keys such as
 `repair.noise.on`, `repair.noise.amount` (0–10), `repair.humHz`, `clarity.eqPreset`, `clarity.enhanceTone`,
@@ -269,7 +307,13 @@ first selected clip with a view. `time` is timeline ticks and defaults to the pl
   `to` (default: the clip's end) in one undo step. `size` is the subject's width as a share of the frame's. Where the subject
   was lost it stops and leaves a marker, "Subject lost".
 - `sphere.measureSeam {item, wait?}` → `{job, item, measured}`: measures the join of the lenses again. It runs by itself once
-  for each recording, and the result is kept in the media cache.
+  for each recording, and the result is kept in the media cache. For Insta360 models other than the X5 it also finds
+  from the picture how the gyro sits in the camera (`crates/sphere/src/axes.rs`).
+
+Insta360's `.insv` files (`crates/codecs/src/insv.rs`) open like DJI's `.OSV`: a track for each lens, both in one picture,
+or a file for each (`…_00_…` and `…_10_…` in one folder; importing either or both gives one item, and an error names the file
+that is missing). The `.lrv` beside it, `LRV_…_01_…` or `LRV_…_11_…`, becomes its proxy. Views start looking out of the lens the
+camera calls its first.
 
 Progress and Cancel of both jobs go through `jobs.list` and `jobs.cancel`. Stitched 360° video that doesn't say what it is
 is switched with `clip.interpretFootage {sphere: equirect|dualFisheye|none}`.
@@ -295,6 +339,17 @@ params the menu entries open dialogs (ids `colorDialog.space.<id>`, `colorDialog
 `lumetri.input_lut`, `lumetri.look_lut`, `lumetri.switch.<section>`, `lumetri.section.<section>`,
 `lumetri.match.*`; HDR scopes: `scopes.hdrWaveform`. `file.exportMedia {sdr: true}` exports an HDR
 sequence as tone-mapped SDR.
+
+**HDR** (`crates/engine/src/hdr.rs`): `sequence.hdr {on?}` makes the active sequence an HDR timeline or a standard one
+again (without `on` it changes over). It is edited and shown as before; its exports are HDR (HLG) where the format can hold
+it, except H.264 ones and those with `sdr`. `sequence.hdrAdvice` and `sequence.hdr` answer `{hdr, advice:
+useful|noHdrClips|notBright|looking, message, canExport}`: whether some clip is brighter than standard colour can show
+(looked up in the background, so ask again after `looking`). `file.exportMedia {hdr: hlg|pq|off}` chooses the colour of
+one export whatever the timeline is (H.264 then becomes H.265 Main 10): SDR clips, titles and LUTs keep their look with white
+at 203 cd/m², and `pq` files carry the MaxCLL and MaxFALL measured on their pictures. Presets: `Instagram Reel HDR`,
+`Instagram Reel Max HDR`, `Instagram Story HDR`, `Match Source – HDR`. In the Export page: `export.hdr.off|on` beside the title where there is
+HDR, and under More settings `export.colour`,
+`export.colour.advice`.
 
 **Keyboard shortcuts** (`crates/engine/src/shortcuts.rs`): `shortcuts.list {query?, panel?}`,
 `shortcuts.get`, `shortcuts.set {command, keys, panel?, add?, keepConflicts?}`, `shortcuts.clear`,

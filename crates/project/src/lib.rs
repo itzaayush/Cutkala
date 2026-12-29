@@ -11,6 +11,7 @@
 
 pub mod caption;
 pub mod effect;
+pub mod beats;
 pub mod essential;
 pub mod find;
 pub mod graphic;
@@ -63,6 +64,7 @@ macro_rules! id_type {
 mod item;
 mod label;
 mod sequence;
+pub mod picture;
 pub mod sphere;
 pub mod text_motion;
 pub mod text_style;
@@ -560,6 +562,7 @@ impl Project {
             frame_hold: None,
             scale_to_frame: false,
             essential: None,
+            beats: None,
             multicam,
             time_interpolation: TimeInterpolation::default(),
             maintain_pitch: false,

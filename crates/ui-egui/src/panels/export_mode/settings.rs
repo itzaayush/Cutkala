@@ -1,5 +1,5 @@
 use super::{
-    AudioCodec, BitrateMode, ExportSettings, ExrCompression, FieldOrder, FilmcraftApp, Format, FrameRate, GpuRendering, H264Profile, HardwareEncoding,
+    AudioCodec, BitrateMode, ExportSettings, ExrCompression, FieldOrder, FilmcraftApp, Format, FrameRate, GpuRendering, H264Profile, HardwareEncoding, HdrSignal,
     Multiplexer, MxfVideoCodec, Placement, SampleFormat, TextOverlay, UncompressedPixelFormat, apply_preset,
 };
 use craft::host::PickRequest;
@@ -279,6 +279,7 @@ pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let has_captions = app.session.active_sequence().is_some_and(|q| !q.caption_tracks.is_empty());
     // an HDR sequence exports HDR (H.265 Main 10 where the hardware encoder has it) unless SDR is asked for
     let seq_hdr = app.session.active_sequence().is_some_and(|q| q.settings.color.working.is_hdr());
+    let follows = app.session.active_sequence().and_then(super::hdr_of);
     let all_presets = app.session.export_presets.all();
     let inputs =
         PresetInputs { entries: all_presets.iter().map(|p| (p.name.clone(), p.category.clone(), app.session.export_presets.is_favorite(&p.name))).collect() };
@@ -326,11 +327,12 @@ pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
             }
             if ex.settings.has_video() {
                 super::preview::scaling_row(ex, ui, false);
+                colour_field(ui, ex, follows);
             }
             let s = &mut ex.settings;
             if s.has_video() {
                 section(ui, &mut ex.open_sections, "video", tl!("Video"), |ui| {
-                    video_section(ui, s, seq_w, seq_h, seq_hdr);
+                    video_section(ui, s, seq_w, seq_h, seq_hdr || s.hdr.is_some());
                 });
             }
             if (s.has_audio()
@@ -440,6 +442,28 @@ pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     if open_manager {
         super::presets::open(app, ui.ctx());
     }
+}
+
+/// Standard colour or HDR, HDR10 too. The page's title line has the two that matter, and the advice.
+fn colour_field(ui: &mut egui::Ui, ex: &mut super::ExportUi, follows: Option<HdrSignal>) {
+    let hdr = ex.hdr(follows);
+    let choices = [(None, tl!("Standard")), (Some(HdrSignal::Hlg), tl!("HDR (HLG)")), (Some(HdrSignal::Pq), tl!("HDR10 (PQ), for experts"))];
+    Field::new(tl!("Color")).show(ui, |ui, _| {
+        let why = (!filmcraft_engine::export::hdr_available(Format::Hevc)).then(|| tl!("This computer has no encoder for HDR video"));
+        let labels: Vec<(String, Option<&str>)> = choices.iter().map(|(h, label)| (label.to_string(), why.filter(|_| h.is_some()))).collect();
+        let current = choices.iter().find(|(h, _)| *h == hdr).map_or("", |(_, label)| label);
+        let tip = |i: usize| match i {
+            1 => Some(tl!("For phones, Instagram and YouTube. It also looks right on screens without HDR")),
+            2 => Some(tl!("For HDR televisions and players that ask for HDR10")),
+            _ => None,
+        };
+        if let Some(i) = select_reasons(ui, tl!("Color"), "export.colour", current, &labels, tip)
+            && let Some((choice, _)) = choices.get(i)
+            && *choice != hdr
+        {
+            ex.choose_colour(*choice, follows);
+        }
+    });
 }
 
 fn video_section(ui: &mut egui::Ui, s: &mut ExportSettings, seq_w: u32, seq_h: u32, seq_hdr: bool) {

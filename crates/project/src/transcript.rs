@@ -84,6 +84,9 @@ pub struct Transcript {
     pub speakers: Vec<Speaker>,
     /// Words in time order, non-overlapping.
     pub words: Vec<Word>,
+    /// The parts of the media that were listened to, in order and apart. Empty: all of it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub heard: Vec<TimeRange>,
 }
 
 impl Transcript {
@@ -101,6 +104,25 @@ impl Transcript {
             }
             None => format!("Speaker {}", i + 1),
         })
+    }
+
+    /// Note that `range` was listened to as well.
+    pub fn hear(&mut self, range: TimeRange) {
+        self.heard.push(range);
+        self.heard.sort_by_key(|r| r.start);
+        let mut apart: Vec<TimeRange> = Vec::new();
+        for r in self.heard.drain(..) {
+            match apart.last_mut() {
+                Some(last) if r.start <= last.end() => *last = TimeRange::from_bounds(last.start, last.end().max(r.end())),
+                _ => apart.push(r),
+            }
+        }
+        self.heard = apart;
+    }
+
+    /// Whether all of `range` was listened to.
+    pub fn has_heard(&self, range: TimeRange) -> bool {
+        self.heard.is_empty() || self.heard.iter().any(|r| r.start <= range.start && r.end() >= range.end())
     }
 
     /// The text of all words joined by spaces.

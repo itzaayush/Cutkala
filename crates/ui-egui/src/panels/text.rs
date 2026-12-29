@@ -17,6 +17,7 @@ use crate::FilmcraftApp;
 
 mod captions;
 mod graphics;
+pub(crate) mod maker;
 pub(crate) mod search;
 pub(crate) mod transcript;
 
@@ -130,12 +131,25 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             graphics::track_selection(app, ui);
         }
         match tab {
-            TextTab::Captions => captions::show(app, ui, body),
+            TextTab::Captions => captions_tab(app, ui, body),
             TextTab::Transcript => transcript::show(app, ui, body),
             TextTab::Graphics => graphics::show(app, ui, body),
             TextTab::Search => search::show(app, ui, body),
         }
     });
+}
+
+/// Captions made from speech, or the subtitles of a caption track, which come first where there are
+/// such and nothing was made from speech. Each page leads to the other.
+fn captions_tab(app: &mut FilmcraftApp, ui: &mut egui::Ui, body: Rect) {
+    let Some(seq) = app.session.active_sequence() else { return captions::show(app, ui, body) };
+    let tracks = !seq.caption_tracks.is_empty();
+    let made = filmcraft_engine::auto_captions::titles(&app.session).next().is_some();
+    if tracks && app.ui.caption_subtitles.unwrap_or(!made) {
+        captions::show(app, ui, body);
+    } else {
+        maker::show(app, &mut ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt("text-captions")));
+    }
 }
 
 /// Whether a caption of the active sequence is selected.

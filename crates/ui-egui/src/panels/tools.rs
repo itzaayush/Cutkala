@@ -39,22 +39,55 @@ pub fn tool_slots() -> Vec<ToolSlot<Tool>> {
 }
 
 /// Shows the Tools panel in the room `ui` has. Picking a tool runs its command, which sets `app.ui.tool`. The
-/// current tool is a solid accent square with a light glyph, as production drew it. A rail too short for its tools (a
+/// current tool's glyph is saffron on a soft tile, which slides to the next tool picked. A rail too short for its tools (a
 /// short window, a large interface zoom) scrolls, and shows its scroll bar at rest, so the tools past its end are seen
 /// to be there (row 1846).
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let rail = &app.ui.tool_rail;
     let room = rail_room(ui, rail.slots.len());
+    let since = crate::retouch::Since::now(ui);
     let output = ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
         ToolRail::new(tl!("Tools"), &rail.slots, &app.ui.tool, &rail.last_used)
             .automation_key("tools")
-            .active_look(ActiveLook::Solid)
+            .active_look(if crate::look::is_ours(ui) { ActiveLook::Accent } else { ActiveLook::Solid })
             .bar_at_rest()
             .show_rail(ui, |_, _| {})
     });
+    slide_marker(ui, since);
     if let Some(last_used) = output.inner.last_used {
         *app.ui.tool_rail.last_used = last_used;
     }
+}
+
+/// Lets the tile of the current tool slide from the tool before it.
+fn slide_marker(ui: &egui::Ui, since: crate::retouch::Since) {
+    let ctx = ui.ctx();
+    let soft = crate::look::color(craft::ui::runtime::env::Env::of(ui).tokens.tokens().color.accent.soft);
+    let mut tile = None;
+    since.each(ctx, |_, shape| {
+        if let egui::Shape::Rect(plate) = shape
+            && plate.fill == soft
+        {
+            tile = Some(plate.rect);
+        }
+    });
+    let Some(tile) = tile else { return };
+    let id = ui.scope_id().with("tool marker");
+    // A resized panel moves its tools at once: only a change of the tool slides.
+    let seat = tile.min - ui.max_rect().min;
+    let still = craft::ui::runtime::env::Env::of(ui).motion.mode != craft::behavior::MotionMode::Full;
+    let time = if still { 0.0 } else { 0.16 };
+    let x = ctx.animate_value_with_time(id.with("x"), seat.x, time);
+    let y = ctx.animate_value_with_time(id.with("y"), seat.y, time);
+    let slid = egui::Rect::from_min_size(ui.max_rect().min + egui::vec2(x, y), tile.size());
+    since.each(ctx, |_, shape| {
+        if let egui::Shape::Rect(plate) = shape
+            && plate.fill == soft
+        {
+            plate.rect = slid;
+            plate.stroke = egui::Stroke::NONE;
+        }
+    });
 }
 
 /// The room a rail of `cells` tools lays out in: the panel's, or a few points past its end where the rail's end padding

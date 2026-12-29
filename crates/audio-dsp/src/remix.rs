@@ -393,7 +393,7 @@ fn mel_bands(mel: &[Vec<(usize, f64)>], mag: &[f32]) -> [f64; BANDS] {
 }
 
 /// Per-beat chroma (12) and cepstra (12) from a 4× larger STFT.
-fn beat_features(x: &[f32], sr: u32, beats: &[i64]) -> (Vec<[f32; 12]>, Vec<[f32; 12]>) {
+pub(crate) fn beat_features(x: &[f32], sr: u32, beats: &[i64]) -> (Vec<[f32; 12]>, Vec<[f32; 12]>) {
     let n = (onset_frame(sr) * 2).max(1024);
     let hop = n / 2;
     let mags = stft_mag(x, n, hop);

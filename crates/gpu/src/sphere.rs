@@ -21,7 +21,7 @@ pub(crate) struct SphereStage {
 impl SphereStage {
     pub(crate) fn new(device: &wgpu::Device, layer_bgl: &wgpu::BindGroupLayout) -> Self {
         let lenses = format!("@group(1) @binding(1) var<uniform> sphere: array<vec4<f32>, {GPU_ENTRIES}>;\n");
-        let source = [include_str!("composite.wgsl"), &lenses, LENS_WGSL, include_str!("sphere.wgsl")].concat();
+        let source = [include_str!("composite.wgsl"), include_str!("planes.wgsl"), &lenses, LENS_WGSL, include_str!("sphere.wgsl")].concat();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sphere"), source: wgpu::ShaderSource::Wgsl(source.into()) });
         let uniform = |binding| wgpu::BindGroupLayoutEntry {
             binding,

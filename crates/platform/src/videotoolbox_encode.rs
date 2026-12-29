@@ -40,16 +40,19 @@ use objc2_core_video::{
     CVAttachmentMode, CVImageBuffer, CVPixelBufferCreate, CVPixelBufferGetBaseAddress, CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRow,
     CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane, CVPixelBufferGetWidth, CVPixelBufferGetWidthOfPlane,
     CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool, CVPixelBufferUnlockBaseAddress, kCVImageBufferColorPrimaries_ITU_R_709_2,
-    kCVImageBufferColorPrimariesKey, kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferTransferFunctionKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-    kCVPixelBufferHeightKey, kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
+    kCVImageBufferColorPrimaries_ITU_R_2020, kCVImageBufferColorPrimariesKey, kCVImageBufferTransferFunction_ITU_R_709_2,
+    kCVImageBufferTransferFunction_ITU_R_2100_HLG, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ, kCVImageBufferTransferFunctionKey,
+    kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVImageBufferYCbCrMatrix_ITU_R_2020, kCVImageBufferYCbCrMatrixKey, kCVPixelBufferHeightKey, kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
 };
 use objc2_video_toolbox::{
     VTCompressionSession, VTEncodeInfoFlags, VTSessionCopyProperty, VTSessionSetProperty, kVTCompressionPropertyKey_AllowFrameReordering,
     kVTCompressionPropertyKey_AllowOpenGOP, kVTCompressionPropertyKey_AverageBitRate, kVTCompressionPropertyKey_ColorPrimaries,
-    kVTCompressionPropertyKey_DataRateLimits, kVTCompressionPropertyKey_ExpectedFrameRate, kVTCompressionPropertyKey_MaxKeyFrameInterval,
+    kVTCompressionPropertyKey_ContentLightLevelInfo, kVTCompressionPropertyKey_DataRateLimits, kVTCompressionPropertyKey_ExpectedFrameRate,
+    kVTCompressionPropertyKey_HDRMetadataInsertionMode, kVTCompressionPropertyKey_MasteringDisplayColorVolume, kVTCompressionPropertyKey_MaxKeyFrameInterval,
     kVTCompressionPropertyKey_ProfileLevel, kVTCompressionPropertyKey_RealTime, kVTCompressionPropertyKey_TransferFunction,
     kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder, kVTCompressionPropertyKey_YCbCrMatrix, kVTProfileLevel_H264_Baseline_AutoLevel,
-    kVTProfileLevel_H264_High_AutoLevel, kVTProfileLevel_H264_Main_AutoLevel, kVTProfileLevel_HEVC_Main_AutoLevel,
+    kVTHDRMetadataInsertionMode_None, kVTProfileLevel_H264_High_AutoLevel, kVTProfileLevel_H264_Main_AutoLevel, kVTProfileLevel_HEVC_Main_AutoLevel,
+    kVTProfileLevel_HEVC_Main10_AutoLevel,
     kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder,
 };
 
@@ -57,6 +60,8 @@ use objc2_video_toolbox::{
 const NV12_VIDEO: u32 = u32::from_be_bytes(*b"420v");
 /// The pixel format of the RGB input path: 8-bit B, G, R, A bytes (`kCVPixelFormatType_32BGRA`).
 const BGRA_8: u32 = u32::from_be_bytes(*b"BGRA");
+/// The pixel format of the 10-bit input path: as [`NV12_VIDEO`] with 16-bit samples (`x420`).
+const P010_VIDEO: u32 = u32::from_be_bytes(*b"x420");
 /// Largest compressed frame accepted from the callback (a sanity cap on a size we do not control).
 const MAX_FRAME_BYTES: usize = 256 << 20;
 /// Largest picture the hardware encoder is asked for.
@@ -77,13 +82,15 @@ pub enum VtProfile {
     High,
     /// HEVC Main: 8-bit 4:2:0.
     HevcMain,
+    /// HEVC Main 10: 10-bit 4:2:0, for HDR.
+    HevcMain10,
 }
 
 impl VtProfile {
     pub fn codec(self) -> VtCodec {
         match self {
             VtProfile::Baseline | VtProfile::Main | VtProfile::High => VtCodec::H264,
-            VtProfile::HevcMain => VtCodec::Hevc,
+            VtProfile::HevcMain | VtProfile::HevcMain10 => VtCodec::Hevc,
         }
     }
 }
@@ -105,6 +112,46 @@ pub enum VtInput {
     /// 8-bit BGRA, filled from the export's straight RGBA8 picture by [`VtEncoder::encode_rgba`];
     /// VideoToolbox converts it to 4:2:0.
     Bgra,
+    /// Biplanar 10-bit 4:2:0 with the codes in the high bits, filled by [`VtEncoder::encode_p010`].
+    P010,
+}
+
+impl VtInput {
+    fn pixel_format(self) -> u32 {
+        match self {
+            VtInput::Nv12 => NV12_VIDEO,
+            VtInput::Bgra => BGRA_8,
+            VtInput::P010 => P010_VIDEO,
+        }
+    }
+}
+
+/// The colour a stream is tagged with. Its pictures are never converted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VtColor {
+    Rec709,
+    /// BT.2020 with hybrid log-gamma.
+    Hlg,
+    /// BT.2020 with PQ, and the bodies of the HDR10 messages: the mastering display (24 bytes) and the
+    /// light level (4 bytes).
+    Pq { mastering: Vec<u8>, light: Vec<u8> },
+}
+
+impl VtColor {
+    /// Primaries, transfer function and matrix.
+    fn tags(&self) -> [&'static CFString; 3] {
+        // SAFETY: reading immutable framework constants.
+        unsafe {
+            let transfer = match self {
+                VtColor::Rec709 => {
+                    return [kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferYCbCrMatrix_ITU_R_709_2];
+                }
+                VtColor::Hlg => kCVImageBufferTransferFunction_ITU_R_2100_HLG,
+                VtColor::Pq { .. } => kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ,
+            };
+            [kCVImageBufferColorPrimaries_ITU_R_2020, transfer, kCVImageBufferYCbCrMatrix_ITU_R_2020]
+        }
+    }
 }
 
 /// What to encode and how. Times are in a timescale of `timescale` units per second, one frame
@@ -121,6 +168,7 @@ pub struct VtConfig {
     /// The profile, which also says whether this is an H.264 or an HEVC session.
     pub profile: VtProfile,
     pub rate: VtRate,
+    pub color: VtColor,
 }
 
 /// One compressed frame in decoding order, which is presentation order (times in the config's timescale).
@@ -419,6 +467,33 @@ fn fill(pb: &CVImageBuffer, w: usize, h: usize, y: &[u8], u: &[u8], v: &[u8]) ->
     Ok(())
 }
 
+/// Copy a tightly packed P010 picture into a 10-bit biplanar buffer.
+fn fill_p010(pb: &CVImageBuffer, w: usize, h: usize, picture: &[u16]) -> Result<(), String> {
+    if w == 0 || picture.len() < w * (h / 2) * 3 {
+        return Err("the 10-bit picture is smaller than its size".into());
+    }
+    // SAFETY: `pb` is a valid pixel buffer (the caller holds it retained).
+    if unsafe { CVPixelBufferLockBaseAddress(pb, CVPixelBufferLockFlags(0)) } != 0 {
+        return Err("cannot lock the input buffer".into());
+    }
+    let mut lock = Locked(pb);
+    let (luma, chroma) = picture.split_at(w * h);
+    for (i, samples) in [luma, chroma].into_iter().enumerate() {
+        let (plane, stride, pw, ph) = plane_mut(pb, &mut lock, i)?;
+        // the second plane counts pairs
+        if pw << i < w || ph < h >> i || stride < w * 2 {
+            return Err("the input buffer is smaller than the picture".into());
+        }
+        for (row, codes) in plane.chunks_mut(stride).zip(samples.chunks_exact(w)).take(h >> i) {
+            for (d, c) in row.as_chunks_mut::<2>().0.iter_mut().zip(codes) {
+                *d = c.to_le_bytes();
+            }
+        }
+    }
+    drop(lock);
+    Ok(())
+}
+
 /// Copy a straight RGBA8 picture (`w`×`h`, tightly packed) into a BGRA buffer, swapping R and B.
 fn fill_bgra(pb: &CVImageBuffer, w: usize, h: usize, rgba: &[u8]) -> Result<(), String> {
     let row_bytes = w.checked_mul(4).ok_or("picture width overflows")?;
@@ -537,11 +612,7 @@ impl VtEncoder {
         let require_key: &CFString = unsafe { kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder };
         let spec = CFDictionary::<CFString, CFType>::from_slices(&[require_key], &[CFBoolean::new(true).as_ref()]);
 
-        let pixel_format = match input {
-            VtInput::Nv12 => NV12_VIDEO,
-            VtInput::Bgra => BGRA_8,
-        };
-        let (pf, cw, ch) = (CFNumber::new_i32(pixel_format as i32), CFNumber::new_i32(w as i32), CFNumber::new_i32(h as i32));
+        let (pf, cw, ch) = (CFNumber::new_i32(input.pixel_format() as i32), CFNumber::new_i32(w as i32), CFNumber::new_i32(h as i32));
         let io = CFDictionary::<CFString, CFType>::from_slices(&[], &[]);
         // SAFETY: reading immutable framework constants.
         let (pf_key, w_key, h_key, io_key): (&CFString, &CFString, &CFString, &CFString) =
@@ -591,6 +662,7 @@ impl VtEncoder {
                     VtProfile::Main => kVTProfileLevel_H264_Main_AutoLevel,
                     VtProfile::High => kVTProfileLevel_H264_High_AutoLevel,
                     VtProfile::HevcMain => kVTProfileLevel_HEVC_Main_AutoLevel,
+                    VtProfile::HevcMain10 => kVTProfileLevel_HEVC_Main10_AutoLevel,
                 },
             )
         };
@@ -637,21 +709,31 @@ impl VtEncoder {
             }
         }
 
-        // BT.709, like the pictures we convert: written to the stream's VUI
+        // the colour of the pictures: written to the stream's VUI
         // SAFETY: reading immutable framework constants.
-        let (pk, tk, mk, pv, tv, mv): (&CFString, &CFString, &CFString, &CFString, &CFString, &CFString) = unsafe {
-            (
-                kVTCompressionPropertyKey_ColorPrimaries,
-                kVTCompressionPropertyKey_TransferFunction,
-                kVTCompressionPropertyKey_YCbCrMatrix,
-                kCVImageBufferColorPrimaries_ITU_R_709_2,
-                kCVImageBufferTransferFunction_ITU_R_709_2,
-                kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-            )
-        };
-        let _ = set_value(session, pk, pv.as_ref());
-        let _ = set_value(session, tk, tv.as_ref());
-        let _ = set_value(session, mk, mv.as_ref());
+        let keys = unsafe { [kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_TransferFunction, kVTCompressionPropertyKey_YCbCrMatrix] };
+        for (key, tag) in keys.into_iter().zip(c.color.tags()) {
+            let set = set_value(session, key, tag.as_ref());
+            if c.color != VtColor::Rec709 {
+                // HDR with other tags would show with wrong colours
+                require(set, "the HDR colour")?;
+            }
+        }
+        // SAFETY: reading immutable framework constants.
+        let (insertion, none) = unsafe { (kVTCompressionPropertyKey_HDRMetadataInsertionMode, kVTHDRMetadataInsertionMode_None) };
+        match &c.color {
+            VtColor::Rec709 => {}
+            // VideoToolbox would add Dolby Vision data, which the file then had to declare
+            VtColor::Hlg => {
+                let _ = set_value(session, insertion, none.as_ref());
+            }
+            VtColor::Pq { mastering, light } => {
+                // SAFETY: reading immutable framework constants.
+                let keys = unsafe { (kVTCompressionPropertyKey_MasteringDisplayColorVolume, kVTCompressionPropertyKey_ContentLightLevelInfo) };
+                let _ = set_value(session, keys.0, CFData::from_bytes(mastering).as_ref());
+                let _ = set_value(session, keys.1, CFData::from_bytes(light).as_ref());
+            }
+        }
         Ok(())
     }
 
@@ -693,10 +775,7 @@ impl VtEncoder {
                     None,
                     self.config.width as usize,
                     self.config.height as usize,
-                    match self.input {
-                        VtInput::Nv12 => NV12_VIDEO,
-                        VtInput::Bgra => BGRA_8,
-                    },
+                    self.input.pixel_format(),
                     Some(self.attrs.as_ref()),
                     NonNull::from(&mut raw),
                 )
@@ -749,6 +828,29 @@ impl VtEncoder {
         }
         let copied = t.elapsed();
         Ok((self.encode_picture(index, &buffer)?, copied))
+    }
+
+    /// Create a session that takes 10-bit pictures ([`VtEncoder::encode_p010`]).
+    pub fn with_p010_input(config: VtConfig) -> Result<VtEncoder, String> {
+        Self::with_input(config, VtInput::P010)
+    }
+
+    /// Submit picture number `index`: `width * height` luma samples, then rows of Cb, Cr pairs, 10-bit codes in
+    /// the high bits, in the colour the stream is tagged with.
+    pub fn encode_p010(&mut self, index: u64, picture: &[u16]) -> Result<Vec<VtPacket>, String> {
+        if self.input != VtInput::P010 {
+            return Err("this session takes 8-bit pictures".into());
+        }
+        let buffer = self.new_buffer()?;
+        fill_p010(&buffer, self.config.width as usize, self.config.height as usize, picture)?;
+        // SAFETY: reading immutable framework constants.
+        let keys = unsafe { [kCVImageBufferColorPrimariesKey, kCVImageBufferTransferFunctionKey, kCVImageBufferYCbCrMatrixKey] };
+        for (key, tag) in keys.into_iter().zip(self.config.color.tags()) {
+            // SAFETY: `buffer` is a valid pixel buffer we hold retained; the keys are framework constants
+            // and the values the CFStrings CoreVideo documents for them.
+            unsafe { buffer.set_attachment(key, tag.as_ref(), CVAttachmentMode::ShouldPropagate) };
+        }
+        self.encode_picture(index, &buffer)
     }
 
     /// The format pictures go in as.

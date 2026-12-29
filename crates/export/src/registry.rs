@@ -73,6 +73,15 @@ pub trait VideoEncoder: Send {
     fn encode_gpu_rgba8(&mut self, _frame: &dyn std::any::Any, _index: u64) -> Option<Result<Vec<EncodedPacket>>> {
         None
     }
+    /// Whether HDR pictures can come as finished P010 ([`encode_p010`](Self::encode_p010)) instead of floats.
+    fn accepts_p010(&self) -> bool {
+        false
+    }
+    /// Encode a picture in the stream's own colour signal as P010: `width * height` luma samples, then rows of
+    /// Cb, Cr pairs, 10-bit codes in the high bits, limited range.
+    fn encode_p010(&mut self, _picture: &[u16], _index: u64) -> Result<Vec<EncodedPacket>> {
+        Err(crate::ExportError::Encode("this encoder takes no P010 pictures".into()))
+    }
     fn flush(&mut self) -> Result<Vec<EncodedPacket>>;
     /// Media start offset for an edit list (B-frame delay), in the encoder timescale.
     fn media_start(&self) -> Option<i64> {
@@ -194,6 +203,20 @@ pub trait FrameRenderer: Send {
             filmcraft_frame::pool::recycle_f32(img.px);
             (w, h, rgba)
         })
+    }
+
+    /// The finished picture of an HDR export as P010 ([`VideoEncoder::encode_p010`]) at the render size: what
+    /// [`render`](Self::render) gives, encoded as `encode` says. `None` to have the export do it.
+    fn render_p010(
+        &mut self,
+        _project: &Project,
+        _seq: ItemId,
+        _t: Tick,
+        _opts: filmcraft_render::RenderOptions,
+        _sources: &dyn SourceProvider,
+        _encode: &filmcraft_color::transform::GpuEncodeParams,
+    ) -> Option<(usize, usize, Vec<u16>)> {
+        None
     }
 
     /// Return the finished RGBA8 picture on the rendering device when this renderer supports

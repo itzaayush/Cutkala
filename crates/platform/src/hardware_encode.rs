@@ -4,7 +4,7 @@
 //! H.264 hardware encoding is opt-in per export (`ExportSettings::hardware_encoding`, `Auto`): its output
 //! depends on the machine, while the built-in encoder's is byte-identical everywhere. The factory
 //! declines, so the built-in encoder is used, for everything the hardware path does not take: other
-//! formats, MXF (Annex B), two-pass VBR, HDR, odd picture sizes, non-square pixels, and any
+//! formats, MXF (Annex B), two-pass VBR, HDR in H.264, odd picture sizes, non-square pixels, and any
 //! configuration VideoToolbox cannot create a hardware session for. A hardware encoder that fails in
 //! the middle of an export reports an error (the export stops); it cannot hand the stream over to
 //! another encoder.
@@ -15,11 +15,11 @@
 
 use std::sync::{Once, OnceLock};
 
-use filmcraft_export::{BitrateMode, EncodedPacket, EncoderFrame, ExportError, ExportSettings, Format, H264Pass, H264Profile, HardwareEncoding, VideoEncoder};
+use filmcraft_export::{BitrateMode, ColorSignal, EncodedPacket, EncoderFrame, ExportError, ExportSettings, Format, H264Pass, H264Profile, HardwareEncoding, VideoEncoder};
 use filmcraft_isobmff::{AvcConfig, HevcConfig, SampleEntry};
 use filmcraft_time::FrameRate;
 
-use crate::videotoolbox_encode::{ParamSets, VtCodec, VtConfig, VtEncoder, VtInput, VtPacket, VtProfile, VtRate};
+use crate::videotoolbox_encode::{ParamSets, VtCodec, VtColor, VtConfig, VtEncoder, VtInput, VtPacket, VtProfile, VtRate};
 
 /// The hardware encoder's configuration for an export, or why it is not used for it.
 pub fn config_for(w: u32, h: u32, rate: FrameRate, s: &ExportSettings) -> Result<VtConfig, String> {
@@ -42,9 +42,14 @@ pub fn config_for(w: u32, h: u32, rate: FrameRate, s: &ExportSettings) -> Result
     if !hevc && s.h264_intra_only {
         return Err("all-intra H.264".into());
     }
-    if s.signal.is_hdr() {
-        return Err("HDR".into());
-    }
+    let color = match (s.signal.is_hdr(), s.signal.static_metadata()) {
+        (false, _) => VtColor::Rec709,
+        (true, _) if !hevc || s.signal.matrix != 9 => return Err("HDR in anything but H.265 and BT.2020".into()),
+        (true, None) => VtColor::Hlg,
+        (true, Some((display, (max_cll, max_fall)))) => {
+            VtColor::Pq { mastering: display.to_bytes(), light: [max_cll.to_be_bytes(), max_fall.to_be_bytes()].concat() }
+        }
+    };
     if !w.is_multiple_of(2) || !h.is_multiple_of(2) {
         return Err("odd picture size".into());
     }
@@ -63,6 +68,7 @@ pub fn config_for(w: u32, h: u32, rate: FrameRate, s: &ExportSettings) -> Result
         frame_duration,
         keyframe_interval: s.keyframe_distance.filter(|k| *k > 0).unwrap_or_else(|| (fps * 2.0).round().max(1.0) as u32),
         profile: match (hevc, s.h264_profile) {
+            (true, _) if color != VtColor::Rec709 => VtProfile::HevcMain10,
             (true, _) => VtProfile::HevcMain,
             (false, H264Profile::Baseline) => VtProfile::Baseline,
             (false, H264Profile::Main) => VtProfile::Main,
@@ -74,6 +80,7 @@ pub fn config_for(w: u32, h: u32, rate: FrameRate, s: &ExportSettings) -> Result
             BitrateMode::Cbr => VtRate::Cbr { kbps },
             _ => VtRate::Vbr { target_kbps: kbps, max_kbps },
         },
+        color,
     })
 }
 
@@ -92,13 +99,26 @@ pub fn hevc_available() -> bool {
             keyframe_interval: 30,
             profile: VtProfile::HevcMain,
             rate: VtRate::Vbr { target_kbps: 2000, max_kbps: 3000 },
+            color: VtColor::Rec709,
         };
+        // the 10-bit answer comes with it, for the same reason
+        HEVC_HDR_PROBE.get_or_init(|| {
+            let ten = VtConfig { profile: VtProfile::HevcMain10, color: VtColor::Hlg, ..probe.clone() };
+            VtEncoder::with_p010_input(ten).inspect_err(|why| log::info!("no hardware HEVC Main 10 encoder: {why}")).is_ok()
+        });
         let result = VtEncoder::new(probe);
         if let Err(why) = &result {
             log::info!("no hardware HEVC encoder: {why}");
         }
         result.is_ok()
     })
+}
+
+static HEVC_HDR_PROBE: OnceLock<bool> = OnceLock::new();
+
+/// Whether this machine encodes HEVC Main 10, which HDR exports need (asked with [`hevc_available`]).
+pub fn hevc_hdr_available() -> bool {
+    hevc_available() && HEVC_HDR_PROBE.get().copied().unwrap_or(false)
 }
 
 /// Whether [`hevc_available`] has its answer yet (diagnostics and tests).
@@ -194,6 +214,9 @@ pub struct HardwareEncoder {
 impl HardwareEncoder {
     /// The encoder for `config` (see [`open_with`]), or why there is none.
     pub fn open(config: VtConfig) -> Result<Self, String> {
+        if config.profile == VtProfile::HevcMain10 {
+            return Ok(Self::around(VtEncoder::with_p010_input(config)?));
+        }
         Ok(Self::around(open_with(config, VtEncoder::with_rgba_input)?))
     }
 
@@ -219,6 +242,19 @@ impl HardwareEncoder {
         let (w, h) = (f.width as usize, f.height as usize);
         filmcraft_export::timed(filmcraft_export::Stage::Convert, || filmcraft_export::rgba_to_yuv420_8(f.rgba, w, h, &mut self.y, &mut self.u, &mut self.v));
         self.vt.encode(f.index, &self.y, &self.u, &self.v).map_err(ExportError::Encode)
+    }
+
+    /// What came out after picture `index` went in.
+    fn finished(&mut self, index: u64, packets: Vec<VtPacket>) -> filmcraft_export::Result<Vec<EncodedPacket>> {
+        filmcraft_export::note_hw_encode_frame();
+        // the muxer needs the parameter sets after the first group of pictures
+        if index == 0 {
+            let params = self.vt.parameter_sets().ok_or_else(|| ExportError::Encode("VideoToolbox returned no parameter sets for the first frame".into()))?;
+            if self.vt.config().profile.codec() == VtCodec::Hevc {
+                hevc_config(&params).map_err(ExportError::Encode)?;
+            }
+        }
+        self.samples(packets)
     }
 
     /// MP4 samples from compressed frames. Without frame reordering every frame is presented at
@@ -258,7 +294,18 @@ impl VideoEncoder for HardwareEncoder {
                 SampleEntry::avc(AvcConfig::new(sps, pps, 4), w, h)
             }
             // `encode` refuses to go on without a usable record, so a stream that got this far has one
-            (VtCodec::Hevc, p) => SampleEntry::hevc(p.as_ref().and_then(|p| hevc_config(p).ok()).unwrap_or_default(), w, h),
+            (VtCodec::Hevc, p) => {
+                let mut entry = SampleEntry::hevc(p.as_ref().and_then(|p| hevc_config(p).ok()).unwrap_or_default(), w, h);
+                match &c.color {
+                    VtColor::Rec709 => {}
+                    VtColor::Hlg => ColorSignal::HLG.apply_to(&mut entry, false),
+                    VtColor::Pq { light, .. } => {
+                        let part = |at: usize| light.get(at..at + 2).map_or(0, |b| u16::from_be_bytes([b[0], b[1]]));
+                        ColorSignal { content_light: (part(0), part(2)), ..ColorSignal::PQ }.apply_to(&mut entry, false);
+                    }
+                }
+                entry
+            }
         }
     }
 
@@ -268,7 +315,6 @@ impl VideoEncoder for HardwareEncoder {
 
     fn encode(&mut self, f: &EncoderFrame) -> filmcraft_export::Result<Vec<EncodedPacket>> {
         let c = self.vt.config();
-        let codec = c.profile.codec();
         if f.hdr.is_some() {
             return Err(ExportError::Unsupported("hardware encoding does not take HDR pictures".into()));
         }
@@ -298,15 +344,16 @@ impl VideoEncoder for HardwareEncoder {
         } else {
             self.encode_planar(f)?
         };
-        filmcraft_export::note_hw_encode_frame();
-        // the muxer needs the parameter sets after the first group of pictures
-        if f.index == 0 {
-            let params = self.vt.parameter_sets().ok_or_else(|| ExportError::Encode("VideoToolbox returned no parameter sets for the first frame".into()))?;
-            if codec == VtCodec::Hevc {
-                hevc_config(&params).map_err(ExportError::Encode)?;
-            }
-        }
-        self.samples(packets)
+        self.finished(f.index, packets)
+    }
+
+    fn accepts_p010(&self) -> bool {
+        self.vt.input() == VtInput::P010
+    }
+
+    fn encode_p010(&mut self, picture: &[u16], index: u64) -> filmcraft_export::Result<Vec<EncodedPacket>> {
+        let packets = self.vt.encode_p010(index, picture).map_err(ExportError::Encode)?;
+        self.finished(index, packets)
     }
 
     fn flush(&mut self) -> filmcraft_export::Result<Vec<EncodedPacket>> {
@@ -335,6 +382,7 @@ mod tests {
             keyframe_interval: 30,
             profile: VtProfile::High,
             rate: VtRate::Vbr { target_kbps: 2000, max_kbps: 3000 },
+            color: VtColor::Rec709,
         }
     }
 

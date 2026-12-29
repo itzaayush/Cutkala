@@ -6,6 +6,8 @@
 //! says where one character is right now. Distances are in em (shares of the font size), so a
 //! title moves the same at every size, and preview and export agree at every resolution.
 
+use std::sync::Arc;
+
 use filmcraft_time::Tick;
 
 use crate::effect::{EffectInstance, ParamDef, ParamKind};
@@ -193,7 +195,7 @@ struct Loop {
 }
 
 /// The movement of a text layer at one moment of its clip.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TextMotion {
     enter: Option<Phase>,
     leave: Option<Phase>,
@@ -204,6 +206,9 @@ pub struct TextMotion {
     /// Seconds since the clip began, and the clip's length.
     at: f64,
     length: f64,
+    /// When each word is said, in seconds of the source, and where the clip begins there.
+    said: Option<Arc<[f32]>>,
+    begins: f64,
 }
 
 impl TextMotion {
@@ -274,7 +279,14 @@ impl TextMotion {
             highlight_color: value("highlight_color").as_color().unwrap_or([1.0; 4]),
             at,
             length,
+            said: e.layer.as_ref().filter(|x| !x.said.is_empty()).map(|x| x.said.as_slice().into()),
+            begins: 0.0,
         })
+    }
+
+    /// For a clip that begins `seconds` into its source.
+    pub fn beginning(self, seconds: f64) -> TextMotion {
+        TextMotion { begins: seconds, ..self }
     }
 
     fn moving(&self) -> bool {
@@ -315,15 +327,21 @@ impl TextMotion {
         out.into_iter().flatten().filter(|(_, pose)| !pose.at_rest())
     }
 
-    /// How brightly the word is lit, 0 to 1. The light walks over the words while the text stands,
-    /// for as long on each as it has letters: `letters` are those before the word, in it, and in all.
-    pub fn light(&self, letters: (usize, usize, usize)) -> f32 {
+    /// How brightly the word is lit, 0 to 1. The light goes to each word when it is said; without such
+    /// times it walks over the words while the text stands, for as long on each as it has letters:
+    /// `letters` are those before the word, in it, and in all, `word` is its place and their number.
+    pub fn light(&self, letters: (usize, usize, usize), word: (usize, usize)) -> f32 {
         let (before, own, all) = letters;
         if self.highlight == 0 || own == 0 || all == 0 {
             return 0.0;
         }
-        let (from, to, place) = self.light_place(all);
         const TURN: f64 = 0.09;
+        if let Some((from, to)) = self.said(word) {
+            // it is there when the word begins, and gone when the next one is lit
+            let near = |t: Option<f64>| t.map_or(1.0, |t| smooth((self.at + self.begins - t) / TURN + 1.0));
+            return (near(from).min(1.0 - to.map_or(0.0, |t| near(Some(t))))) as f32;
+        }
+        let (from, to, place) = self.light_place(all);
         let turn = (TURN / (to - from) * all as f64).max(1e-6);
         let rise = if before == 0 { 1.0 } else { smooth((place - before as f64) / turn + 0.5) };
         let fall = if before + own >= all { 1.0 } else { 1.0 - smooth((place - (before + own) as f64) / turn + 0.5) };
@@ -331,8 +349,19 @@ impl TextMotion {
     }
 
     /// Whether the light is on its way out of the word rather than into it.
-    pub fn light_leaves(&self, (before, own, all): (usize, usize, usize)) -> bool {
+    pub fn light_leaves(&self, (before, own, all): (usize, usize, usize), word: (usize, usize)) -> bool {
+        if let Some((from, to)) = self.said(word) {
+            let now = self.at + self.begins;
+            return to.is_some_and(|to| now > (from.unwrap_or(to - 0.2) + to) / 2.0);
+        }
         self.light_place(all).2 > before as f64 + own as f64 / 2.0
+    }
+
+    /// When a word is said and when the next one is; the first and the last word have no such edge.
+    fn said(&self, (word, words): (usize, usize)) -> Option<(Option<f64>, Option<f64>)> {
+        let said = self.said.as_ref().filter(|said| said.len() == words)?;
+        let at = |i: usize| said.get(i).map(|t| f64::from(*t));
+        Some((at(word).filter(|_| word > 0), at(word + 1)))
     }
 
     /// When the light starts and ends, and how many letters it has passed.
@@ -564,10 +593,24 @@ mod tests {
     #[test]
     fn one_word_is_lit_at_a_time_from_the_first_to_the_last() {
         let e = layer(&[("highlight", ParamValue::Choice(1))]);
-        let words = [(0, 3, 10), (3, 4, 10), (7, 3, 10)];
-        let lit = |at: f64| words.map(|w| TextMotion::of(&e, Tick::ZERO, at, 10.0).unwrap().light(w));
+        let words = [((0, 3, 10), (0, 3)), ((3, 4, 10), (1, 3)), ((7, 3, 10), (2, 3))];
+        let lit = |at: f64| words.map(|(w, n)| TextMotion::of(&e, Tick::ZERO, at, 10.0).unwrap().light(w, n));
         assert_eq!(lit(0.0), [1.0, 0.0, 0.0]);
         assert_eq!(lit(5.0), [0.0, 1.0, 0.0]);
         assert_eq!(lit(10.0), [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_caption_lights_every_word_when_it_is_said() {
+        let mut e = layer(&[("highlight", ParamValue::Choice(1))]);
+        e.layer = Some(Box::new(crate::graphic_design::LayerExtra { said: vec![0.1, 2.0, 2.4], ..Default::default() }));
+        let words = [((0, 3, 10), (0, 3)), ((3, 4, 10), (1, 3)), ((7, 3, 10), (2, 3))];
+        let lit = |at: f64, begins: f64| words.map(|(w, n)| TextMotion::of(&e, Tick::ZERO, at, 3.0).unwrap().beginning(begins).light(w, n).round());
+        assert_eq!(lit(0.0, 0.0), [1.0, 0.0, 0.0]);
+        assert_eq!(lit(1.8, 0.0), [1.0, 0.0, 0.0]);
+        assert_eq!(lit(2.0, 0.0), [0.0, 1.0, 0.0]);
+        assert_eq!(lit(2.4, 0.0), [0.0, 0.0, 1.0]);
+        // the clip was cut at two seconds: the second half starts with the second word
+        assert_eq!(lit(0.1, 2.0), [0.0, 1.0, 0.0]);
     }
 }

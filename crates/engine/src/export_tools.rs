@@ -331,6 +331,13 @@ fn apply_flat_overrides(settings: &mut ExportSettings, p: &Value, cmd: &str) -> 
     if let Some(v) = bool_p(p, "sdr") {
         settings.sdr = v;
     }
+    if let Some(v) = str_p(p, "hdr") {
+        let hdr = filmcraft_export::HdrSignal::from_name(v);
+        if hdr.is_none() && v != "off" {
+            return Err(bad(cmd, format!("hdr `{v}`: hlg | pq | off")));
+        }
+        settings.choose_hdr(hdr);
+    }
     if let Some(v) = bool_p(p, "alpha") {
         settings.alpha = v;
     }
@@ -840,9 +847,13 @@ pub fn export_media(s: &mut Session, p: &Value) -> Result<Value> {
     if str_p(p, "path").is_none() {
         return Err(bad(cmd, "need `path`"));
     }
+    if let Some(why) = crate::picture::export_problem(s, seq).filter(|_| !settings.format.is_audio_only()) {
+        return Err(EngineError::Other(why.into()));
+    }
     let project = s.project.clone();
     let (range, warnings) = range_with_warnings(s, &project, seq, p.get("range"), p, cmd)?;
     settings.range = range;
+    crate::hdr::follow_timeline(&project, seq, &mut settings);
     settings.path = output_path(s, p, seq, &settings, None);
     let parts = crate::instagram::parts(&project, seq, &settings, p, cmd)?;
     if let [only] = parts.as_slice() {
@@ -1229,6 +1240,9 @@ fn queue_add(s: &mut Session, p: &Value) -> Result<Value> {
         if s.project.sequence(*q).is_none() {
             return Err(bad(cmd, format!("{} is not a sequence", q.0)));
         }
+        if let Some(why) = crate::picture::export_problem(s, *q).filter(|_| !settings.format.is_audio_only()) {
+            return Err(EngineError::Other(why.into()));
+        }
     }
     let ranges: Vec<Option<&Value>> = match p.get("ranges").and_then(Value::as_array) {
         Some(a) if !a.is_empty() => a.iter().map(Some).collect(),
@@ -1248,6 +1262,7 @@ fn queue_add(s: &mut Session, p: &Value) -> Result<Value> {
             };
             let (range, range_warnings) = range_param(s, &project, seq, *r, times, cmd)?;
             st.range = range;
+            crate::hdr::follow_timeline(&project, seq, &mut st);
             warnings.extend(range_warnings);
             // several ranges of one sequence get numbered names; several sequences their own names
             let suffix = if many && (ranges.len() > 1 || str_p(p, "path").is_some_and(|x| !is_folder(&expand_home(x)))) { Some(n) } else { None };
@@ -1458,6 +1473,7 @@ fn quick(s: &mut Session, p: &Value) -> Result<Value> {
     let project = s.project.clone();
     let (range, warnings) = range_with_warnings(s, &project, seq, q.get("range"), &q, cmd)?;
     settings.range = range;
+    crate::hdr::follow_timeline(&project, seq, &mut settings);
     settings.path = output_path(s, &q, seq, &settings, None);
     let parts = crate::instagram::parts(&project, seq, &settings, &q, cmd)?;
     if let [only] = parts.as_slice() {
@@ -1484,6 +1500,7 @@ fn resolve(s: &mut Session, p: &Value) -> Result<Value> {
     let project = s.project.clone();
     let (range, warnings) = range_with_warnings(s, &project, seq, p.get("range"), p, cmd)?;
     settings.range = range;
+    crate::hdr::follow_timeline(&project, seq, &mut settings);
     settings.path = output_path(s, p, seq, &settings, None);
     let q = project.sequence(seq).ok_or(EngineError::NoSequence)?;
     let range = filmcraft_export::export_range(&project, seq, &settings).map_err(|e| EngineError::Other(e.to_string()))?;

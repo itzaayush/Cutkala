@@ -31,7 +31,7 @@ impl std::error::Error for OsvError {}
 
 /// The value of one field, as it is on the wire.
 #[derive(Clone, Copy, Debug)]
-enum Value<'a> {
+pub(crate) enum Value<'a> {
     Varint(u64),
     Fixed32([u8; 4]),
     Fixed64([u8; 8]),
@@ -39,12 +39,12 @@ enum Value<'a> {
 }
 
 impl<'a> Value<'a> {
-    fn bytes(self) -> Option<&'a [u8]> {
+    pub(crate) fn bytes(self) -> Option<&'a [u8]> {
         if let Value::Bytes(b) = self { Some(b) } else { None }
     }
 
     /// Any number; DJI writes some pixel counts as floats.
-    fn number(self) -> Option<f64> {
+    pub(crate) fn number(self) -> Option<f64> {
         let v = match self {
             Value::Varint(v) => v as f64,
             Value::Fixed32(b) => f64::from(f32::from_le_bytes(b)),
@@ -54,13 +54,13 @@ impl<'a> Value<'a> {
         v.is_finite().then_some(v)
     }
 
-    fn integer(self) -> Option<u64> {
+    pub(crate) fn integer(self) -> Option<u64> {
         if let Value::Varint(v) = self { Some(v) } else { None }
     }
 }
 
 /// The fields of a message in order; ends early where the data is damaged.
-struct Fields<'a>(&'a [u8]);
+pub(crate) struct Fields<'a>(&'a [u8]);
 
 impl Fields<'_> {
     fn varint(&mut self) -> Option<u64> {
@@ -114,12 +114,12 @@ impl<'a> Iterator for Fields<'a> {
 }
 
 /// The last value of a field, as protocol buffers ask.
-fn field(message: &[u8], number: u64) -> Option<Value<'_>> {
+pub(crate) fn field(message: &[u8], number: u64) -> Option<Value<'_>> {
     Fields(message).filter(|f| f.0 == number).last().map(|f| f.1)
 }
 
 /// The message at the end of a path of fields.
-fn inner<'a>(message: &'a [u8], path: &[u64]) -> Option<&'a [u8]> {
+pub(crate) fn inner<'a>(message: &'a [u8], path: &[u64]) -> Option<&'a [u8]> {
     path.iter().try_fold(message, |m, number| field(m, *number)?.bytes())
 }
 
@@ -211,7 +211,7 @@ fn slot(message: &[u8]) -> Option<Slot> {
         }
         None => return None,
     };
-    let lens = Lens { center: [n[3], n[4]], focal: [n[1], n[2]], k: [n[5], n[6], n[7], n[8], n[15]], from_body, max_theta: 0.0 };
+    let lens = Lens { center: [n[3], n[4]], focal: [n[1], n[2]], k: [n[5], n[6], n[7], n[8], n[15]], tangential: [0.0; 2], from_body, max_theta: 0.0 };
     let side = n[10];
     let sane = (16.0..65536.0).contains(&side)
         && lens.focal.iter().all(|f| (0.1..1.0).contains(&(f / side)))

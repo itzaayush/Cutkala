@@ -24,6 +24,7 @@ use std::sync::Arc;
 use filmcraft_color::{GradeSpace, Lut};
 use filmcraft_render::gpufx::{FxOp, LumetriLut};
 use filmcraft_render::lumetri_stages::{Advanced, CurveTables, Secondary};
+use filmcraft_render::matte::{self, Mask};
 use filmcraft_render::plan::LayerFx;
 
 /// Working texture format.
@@ -71,6 +72,12 @@ const OP_GRADE_STAGES: u32 = 40;
 const OP_HSL_KEY: u32 = 41;
 const OP_HSL_MEDIAN: u32 = 42;
 const OP_HSL: u32 = 43;
+const OP_PRIMARIES: u32 = 44;
+const OP_MATTE_STATS: u32 = 50;
+const OP_MATTE_FIT: u32 = 51;
+const OP_MATTE_CUT: u32 = 52;
+const OP_MATTE_REST: u32 = 53;
+const OP_MATTE_OUT: u32 = 54;
 
 type Target = (wgpu::Texture, wgpu::TextureView);
 
@@ -127,8 +134,10 @@ struct Step {
     /// Bokeh Blur's gather: its kernel (`filmcraft_render::vfx::bokeh_kernel`), read as the aux
     /// texture.
     kernel: Vec<(i32, i32, f32)>,
-    /// The table of a LUT or curves pass.
+    /// The table of a LUT or curves pass, or a mask.
     lut: Option<Table>,
+    /// Only the top left part of the working image, this large.
+    part: Option<(u32, u32)>,
 }
 
 /// A table a pass reads from its storage buffer.
@@ -136,6 +145,7 @@ struct Step {
 enum Table {
     Lut(Arc<Lut>),
     Curves(Arc<CurveTables>),
+    Mask(Arc<Mask>),
 }
 
 impl Table {
@@ -143,6 +153,7 @@ impl Table {
         match self {
             Table::Lut(l) => Arc::as_ptr(l) as usize,
             Table::Curves(c) => Arc::as_ptr(c) as usize,
+            Table::Mask(m) => Arc::as_ptr(m) as usize,
         }
     }
 
@@ -151,6 +162,7 @@ impl Table {
         match self {
             Table::Lut(l) => l.shaper.as_ref().map_or(0, |s| s.data.len()).saturating_add(l.cube.as_ref().map_or(0, |c| c.data.len())),
             Table::Curves(c) => c.data.len(),
+            Table::Mask(m) => m.alpha.len().div_ceil(4),
         }
     }
 
@@ -158,6 +170,10 @@ impl Table {
         match self {
             Table::Lut(l) => lut_bytes(l),
             Table::Curves(c) => c.data.iter().flatten().flat_map(|v| v.to_le_bytes()).collect(),
+            Table::Mask(m) => {
+                let values = m.alpha.iter().copied().chain(std::iter::repeat_n(0, m.alpha.len().next_multiple_of(4) - m.alpha.len()));
+                values.flat_map(|v| (f32::from(v) / 255.0).to_le_bytes()).collect()
+            }
         }
     }
 }
@@ -167,7 +183,7 @@ fn step(code: u32, i1: [u32; 4], p: &[f32]) -> Step {
     for (d, s) in q.iter_mut().zip(p) {
         *d = *s;
     }
-    Step { run: false, code, i1, p: q, combine: false, unsharp_blur: false, kernel: Vec::new(), lut: None }
+    Step { run: false, code, i1, p: q, combine: false, unsharp_blur: false, kernel: Vec::new(), lut: None, part: None }
 }
 
 /// Texels a row of a kernel texture holds.
@@ -288,6 +304,56 @@ fn secondary_steps(h: &Secondary, out: &mut Vec<Step>) {
     out.push(s);
 }
 
+/// The background taken away (`matte::apply`): the mask fitted to the picture on a small one and read off at
+/// full size, then, for all but a plain cut, what is left of the picture without the person, blurred on a small
+/// one, and both put together. i1 of all passes: how much smaller, pixels looked at across one, and the
+/// mask's size or that of the small picture.
+fn matte_steps(pass: &matte::Pass, w: u32, h: u32, out: &mut Vec<Step>) {
+    let (d, sw, sh) = matte::small(w as usize, h as usize);
+    let (d, t, sw, sh) = (d as u32, matte::taps(d) as u32, sw as u32, sh as u32);
+    let small = |mut s: Step| {
+        // the picture is kept aside until it is cut
+        (s.part, s.unsharp_blur) = (Some((sw, sh)), true);
+        s
+    };
+    let boxed = |radii: &[u32], out: &mut Vec<Step>| {
+        let mut passes = Vec::new();
+        boxes(radii, false, true, &mut passes);
+        boxes(radii, true, true, &mut passes);
+        out.extend(passes.into_iter().map(small));
+    };
+    let m = &pass.map;
+    let map = [m.a, m.b, m.c, m.d, m.e, m.f, f64::from(w), f64::from(h)].map(|v| v as f32);
+    let mut stats = small(step(OP_MATTE_STATS, [d, t, pass.mask.w as u32, pass.mask.h as u32], &map));
+    stats.lut = Some(Table::Mask(pass.mask.clone()));
+    out.push(stats);
+    boxed(&[matte::FIT_RADIUS], out);
+    out.push(small(step(OP_MATTE_FIT, [0; 4], &[matte::FIT_EPS])));
+    boxed(&[matte::FIT_RADIUS], out);
+    let whole = |mut s: Step| {
+        s.combine = true;
+        s
+    };
+    let plain = pass.plain();
+    let straight = if plain { 0.0 } else { 1.0 };
+    let [a, b, c, e, x, y, fw, fh] = map;
+    let mut cut = whole(step(OP_MATTE_CUT, [d, t, sw, sh], &[pass.edge(), straight, fw, fh, a, b, c, e, x, y, pass.mask.w as f32, pass.mask.h as f32]));
+    cut.p[12] = matte::OWN;
+    cut.lut = Some(Table::Mask(pass.mask.clone()));
+    out.push(cut);
+    if plain {
+        return;
+    }
+    out.push(small(step(OP_MATTE_REST, [d, t, sw, sh], &[w as f32, h as f32])));
+    boxed(&pass.radii(sw as usize), out);
+    let (mode, c) = match pass.settings.fill {
+        matte::Fill::Transparent => (0.0, [0.0; 3]),
+        matte::Fill::Blur(_) => (1.0, [0.0; 3]),
+        matte::Fill::Color(c) => (2.0, c),
+    };
+    out.push(whole(step(OP_MATTE_OUT, [d, t, sw, sh], &[pass.settings.clean.clamp(0.0, 1.0), mode, 0.0, 0.0, c[0], c[1], c[2]])));
+}
+
 /// A LUT's table as the LUT pass reads it: the shaper's entries, then the cube's (red fastest),
 /// one `vec4` each.
 fn lut_bytes(l: &Lut) -> Vec<u8> {
@@ -315,8 +381,10 @@ fn boxes(radii: &[u32], vertical: bool, repeat: bool, out: &mut Vec<Step>) {
 fn steps(op: &FxOp, w: u32, h: u32) -> Vec<Step> {
     let mut out = Vec::new();
     match op {
-        // drawn as the source (`sphere.wgsl`)
-        FxOp::Reframe(_) => {}
+        // drawn as the source (`sphere.wgsl`, `steady.wgsl`)
+        FxOp::Reframe(_) | FxOp::Steady(_) => {}
+        FxOp::Matte(pass) => matte_steps(pass, w, h, &mut out),
+        FxOp::Primaries([r, g, b]) => out.push(step(OP_PRIMARIES, [0; 4], &[r[0], r[1], r[2], 0.0, g[0], g[1], g[2], 0.0, b[0], b[1], b[2]])),
         FxOp::BrightnessContrast { br, co } => out.push(step(OP_BRIGHTNESS_CONTRAST, [0; 4], &[*br, *co])),
         FxOp::ProcAmp { br, co, hue, sat } => out.push(step(OP_PROC_AMP, [0; 4], &[*br, *co, *hue, *sat])),
         FxOp::Tint { black, white, amount } => {
@@ -745,7 +813,8 @@ impl FxStage {
                 _ => dummy,
             };
             let mut bytes = Vec::with_capacity(128);
-            for v in [s.code, w, h, 0].iter().chain(&s.i1) {
+            let (pw, ph) = s.part.unwrap_or((w, h));
+            for v in [s.code, pw, ph, 0].iter().chain(&s.i1) {
                 bytes.extend_from_slice(&v.to_le_bytes());
             }
             for v in &s.p {
@@ -774,10 +843,10 @@ impl FxStage {
                 ],
             });
             let groups = if s.run {
-                let lines = if s.i1[2] != 0 { w } else { h };
+                let lines = if s.i1[2] != 0 { pw } else { ph };
                 (lines.div_ceil(64), 1)
             } else {
-                (w.div_ceil(16), h.div_ceil(16))
+                (pw.div_ceil(16), ph.div_ceil(16))
             };
             dispatches.push(Dispatch { run: s.run, bg, groups });
             cur = dst;

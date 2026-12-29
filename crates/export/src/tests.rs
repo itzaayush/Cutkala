@@ -507,11 +507,12 @@ fn hdr_exports_signal_pq_and_hlg() {
         assert_eq!(v.color.transfer, transfer, "{path}");
         assert_eq!(v.color.primaries, filmcraft_color::Primaries::Bt2020, "{path}");
         assert_eq!(v.color.matrix, filmcraft_color::Matrix::Bt2020Ncl, "{path}");
-        // PQ exports carry mastering metadata (1000 cd/m² peak; MaxCLL 0 = unknown), which sets
-        // the tone-mapping peak when the file is used again
+        // PQ exports carry mastering metadata (1000 cd/m² peak) and the light level measured on the red
+        // matte, which set the tone-mapping peak when the file is used again
         if transfer == Transfer::Pq {
             let hdr = v.hdr.unwrap_or_else(|| panic!("{path}: no HDR metadata"));
-            assert_eq!((hdr.mastering_max_nits, hdr.max_cll, hdr.peak_nits()), (Some(1000.0), None, Some(1000.0)), "{path}");
+            assert_eq!((hdr.mastering_max_nits, hdr.peak_nits()), (Some(1000.0), Some(203.0)), "{path}");
+            assert!(hdr.max_cll.is_some_and(|n| (n - 0.6274 * 203.0).abs() < 3.0), "{path}: {hdr:?}");
         }
         // 709 red matte → BT.2020 HDR → decoded back into Rec. 709 (tone mapped) stays red
         let f = src.video_frame(FrameRequest::full(Tick::ZERO)).unwrap();

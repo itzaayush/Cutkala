@@ -5,10 +5,10 @@ use craft::behavior::MotionKind;
 use craft::theme::TypeRole;
 use craft::ui::contract::{Props as _, Show as _, Sizing};
 use egui::{Align2, Rect, Stroke, Ui, Vec2, pos2, vec2};
-use filmcraft_engine::export::{ExportSettings, format_bytes, instagram};
+use filmcraft_engine::export::{ExportSettings, Format, HdrSignal, format_bytes, instagram};
 use filmcraft_engine::project::Sequence;
 
-use super::{CUSTOM, FilmcraftApp, YOUTUBE};
+use super::{CUSTOM, ExportUi, FilmcraftApp, YOUTUBE};
 use crate::kit::{Board, Brush, Card, Lit, Room, Weight, fit, glide, mix};
 
 /// A card's least and most height: a tall window has room for large frames. The words take the last points of it.
@@ -25,9 +25,22 @@ const CHOICES: [(&str, &str, &str); 5] = [
     (CUSTOM, "Custom", "export.choice.custom"),
 ];
 
+/// The place of the choice `preset` is among the cards, in HDR or not; the last for any other preset.
+fn place_of(preset: &str) -> usize {
+    let preset = preset.strip_suffix(super::instagram::HDR).filter(|name| super::instagram::is_preset(name)).unwrap_or(preset);
+    CHOICES.iter().position(|(of, ..)| *of == preset).unwrap_or(CHOICES.len() - 1)
+}
+
+/// The preset just chosen takes over the HDR the export had. YouTube's becomes H.265, where this computer can make it.
+pub(super) fn keep_hdr(ex: &mut ExportUi, hdr: Option<HdrSignal>) {
+    if hdr.is_some() && (super::instagram::is_preset(&ex.preset) || filmcraft_engine::export::hdr_available(Format::Hevc)) {
+        ex.choose_hdr(hdr);
+    }
+}
+
 /// The name of the choice `preset` is, for the Export button: `None` for any other preset.
 pub(super) fn choice_name(preset: &str) -> Option<&'static str> {
-    CHOICES[..4].iter().find(|(of, ..)| *of == preset).map(|(_, name, _)| crate::i18n::t(name))
+    CHOICES[..CHOICES.len() - 1].get(place_of(preset)).map(|(_, name, _)| crate::i18n::t(name))
 }
 
 /// What an export of `seconds` with `settings` gives.
@@ -77,12 +90,17 @@ pub(super) fn about(seconds: f64) -> String {
 /// Shows the cards; returns the preset picked, or [`CUSTOM`].
 pub(super) fn show(app: &FilmcraftApp, ui: &mut Ui, q: &Sequence, length: filmcraft_time::Tick, enabled: bool) -> Option<&'static str> {
     let ex = &app.ui.export;
-    let current = CHOICES.iter().position(|(preset, ..)| *preset == ex.preset).unwrap_or(CHOICES.len() - 1);
+    let current = place_of(&ex.preset);
+    let hdr = ex.hdr(super::hdr_of(q));
     let forecasts: Vec<Option<Forecast>> = CHOICES
         .iter()
         .map(|(preset, ..)| match *preset {
             CUSTOM => (current == CHOICES.len() - 1).then(|| Forecast::of(app, &ex.settings, q, length)),
-            name => app.session.export_presets.find(name).map(|p| Forecast::of(app, &p.settings, q, length)),
+            name => app.session.export_presets.find(name).map(|p| {
+                let mut chosen = ExportUi { preset: p.name, settings: p.settings, ..Default::default() };
+                keep_hdr(&mut chosen, hdr);
+                Forecast::of(app, &chosen.settings, q, length)
+            }),
         })
         .collect();
     let height = (ui.clip_rect().height() * 0.3).clamp(HEIGHT.0, HEIGHT.1).round();

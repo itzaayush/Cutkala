@@ -209,6 +209,28 @@ fn the_export_choices_set_the_format_and_custom_opens_the_rest() {
     assert!(button[1] + button[3] <= 980.0 && page.is_none(), "the button is in the window: {button:?}");
 }
 
+/// Standard / HDR stands beside the title of an HDR timeline only, and a card picked then keeps the choice.
+#[test]
+fn an_hdr_timeline_is_offered_standard_or_hdr_beside_the_title() {
+    let mut d = Driver::new("hdr-switch");
+    d.app().ui.export.open_sections.retain(|s| s != "more");
+    d.ok("ui.set", json!({"mode": "export"}));
+    d.frames(3);
+    assert!(!d.has("export.hdr.on") && !d.has("export.colour"), "nothing here is HDR");
+    d.exec("sequence.colorSettings", json!({"workingSpace": "rec2100-hlg"}));
+    d.frames(3);
+    assert!(d.has("export.hdr.on"));
+    d.click("export.instagram.story");
+    assert_eq!(d.app().ui.export.preset, "Instagram Story HDR");
+    assert!(d.has("export.colour.advice"), "no clip needs HDR, and the page says so");
+    d.click("export.hdr.off");
+    assert_eq!(d.app().ui.export.preset, "Instagram Story");
+    assert!(d.app().ui.export.settings.sdr && !d.has("export.colour.advice"));
+    d.click("export.hdr.on");
+    assert_eq!(d.app().ui.export.preset, "Instagram Story HDR", "the switch stays to go back");
+    d.click("export.section.more");
+    assert!(d.has("export.colour"), "HDR10 is under More settings");
+}
 #[test]
 fn export_mode_settings_and_summary() {
     let mut d = Driver::new("settings");

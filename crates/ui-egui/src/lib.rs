@@ -79,6 +79,7 @@ pub mod perf;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod play_ahead;
 mod quiet;
+mod retouch;
 pub mod scope_worker;
 pub mod scrub;
 pub mod sequence_tabs;

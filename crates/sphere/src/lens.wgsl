@@ -39,7 +39,10 @@ fn lens_part(l: u32, d: vec3<f32>, inside: f32, shift: f32, gain: vec3<f32>) -> 
     let lost = max(1.0 + s2 * (f.x + s2 * (f.y + s2 * f.z)), 0.2);
     let near = 1.0 - lens_smooth(inside / 1.3089969);
     var out: LensPart;
-    out.at = middle + k.xy * r * p.xy;
+    let v = r * p.xy;
+    let q = dot(v, v);
+    let askew = vec2<f32>(2.0 * m.w * v.x * v.y + f.w * (q + 2.0 * v.x * v.x), m.w * (q + 2.0 * v.y * v.y) + 2.0 * f.w * v.x * v.y);
+    out.at = middle + k.xy * (v + askew);
     out.edge = lens_smooth((limit - theta) / 0.026179939);
     out.gain = (vec3<f32>(1.0) + (gain - vec3<f32>(1.0)) * near) / lost;
     return out;

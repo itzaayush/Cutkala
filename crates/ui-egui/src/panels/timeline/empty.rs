@@ -40,3 +40,20 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut Ui) {
         drops::empty_apply(app, ui.ctx(), drop);
     }
 }
+
+/// What belongs in a sequence without clips, in the middle of its `lanes`, and the way to get it.
+pub(super) fn hint(app: &mut FilmcraftApp, ui: &mut Ui, lanes: egui::Rect) {
+    use craft::ui::runtime::env::Env;
+    use egui::{Align2, FontId, Rect, vec2};
+
+    let env = Env::of(ui);
+    let c = &env.tokens.tokens().color;
+    let centre = lanes.center();
+    ui.painter().text(centre - vec2(0.0, 18.0), Align2::CENTER_CENTER, tl!("Drop a clip here"), FontId::proportional(13.0), crate::look::color(c.text.muted));
+    let button = Button::new(tl!("Import")).automation_key("timeline.import");
+    if button.show_at(ui, Rect::from_center_size(centre + vec2(0.0, 14.0), vec2(96.0, 28.0))).clicks > 0
+        && let Err(e) = crate::menus::invoke(app, ui.ctx(), "file.import", json!({}))
+    {
+        app.ui.status = e;
+    }
+}

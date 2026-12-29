@@ -8,7 +8,8 @@
 //!
 //! Automation ids: `export.instagram.reel|reelMax|story`, `export.choice.youtube|custom` (the cards), `export.section.more`
 //! (More settings), `export.section.queue`, `export.progress`, `export.finished`, `export.failed`, `export.reveal`, `export.fileName`, `export.location`, `export.preset`, `export.preset.more`,
-//! `export.format`, `export.section.<video|audio|multiplexer|captions|effects|metadata>`,
+//! `export.format`, `export.hdr.off|on` (Standard / HDR, where there is HDR), `export.colour` (with HDR10), `export.colour.advice`,
+//! `export.section.<video|audio|multiplexer|captions|effects|metadata>`,
 //! `export.video.*`, `export.audio.*`, `export.effects.*`, `export.metadata.*`, `export.range`,
 //! `export.captions.warning` and `export.captions.burn` when the selected range would omit captions,
 //! `export.preview.seek` (integer `frame`), `export.preview.toggle|first|last|stepBack|stepForward`,
@@ -18,8 +19,9 @@
 use filmcraft_engine::export::presets::{DEFAULT_PRESET, preset_key};
 use filmcraft_engine::export::{
     AudioCodec, BitrateMode, ExportSettings, ExrCompression, FieldOrder, Format, GpuRendering, H264Profile, HardwareEncoding, Multiplexer, MxfVideoCodec,
-    Placement, SampleFormat, Scaling, TextOverlay, UncompressedPixelFormat, builtin_presets,
+    HdrSignal, Placement, SampleFormat, Scaling, TextOverlay, UncompressedPixelFormat, builtin_presets,
 };
+use filmcraft_engine::hdr::Advice;
 use filmcraft_engine::time::{FrameRate, Tick};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -86,6 +88,12 @@ pub struct ExportUi {
     /// The Export page's render queue selection.
     #[serde(skip)]
     pub queue_selection: craft::behavior::Selection<craft::timeline::ui::RenderItemId>,
+    /// The sequence whose HDR setting the colour was last chosen for, and what it was.
+    #[serde(skip)]
+    pub(crate) hdr_for: Option<(u64, bool)>,
+    /// The preset and settings to go back to from HDR.
+    #[serde(skip)]
+    pub(crate) before_hdr: Option<(String, ExportSettings)>,
     /// The export started here whose end the status line still has to tell.
     #[serde(skip)]
     pub(crate) started: Option<u64>,
@@ -129,10 +137,53 @@ impl craft::behavior::Codec for NonBlank {
 }
 
 impl ExportUi {
+    /// Whether the export is HDR, and how, for a sequence that is `seq_hdr` by itself.
+    pub(crate) fn hdr(&self, seq_hdr: Option<HdrSignal>) -> Option<HdrSignal> {
+        self.settings.hdr.or(seq_hdr).filter(|_| !self.settings.sdr)
+    }
+
+    /// Choose standard colour or HDR. HDR may need another format, so standard goes back to what was
+    /// there before it.
+    pub(crate) fn choose_hdr(&mut self, hdr: Option<HdrSignal>) {
+        if hdr.is_some() && self.settings.hdr.is_none() {
+            self.before_hdr = Some((self.preset.clone(), self.settings.clone()));
+        }
+        let instagram = self.preset.strip_suffix(instagram::HDR).unwrap_or(&self.preset);
+        let instagram = instagram::is_preset(instagram).then(|| instagram.to_owned());
+        match (hdr, self.before_hdr.take(), instagram) {
+            (None, Some((preset, settings)), _) => (self.preset, self.settings) = (preset, settings),
+            (_, before, Some(preset)) => {
+                self.before_hdr = before;
+                let name = if hdr.is_some() { format!("{preset}{}", instagram::HDR) } else { preset };
+                if let Some(p) = filmcraft_engine::export::presets::find_builtin(&name) {
+                    (self.preset, self.settings) = (p.name, p.settings);
+                }
+                if hdr == Some(HdrSignal::Pq) {
+                    self.settings.choose_hdr(hdr);
+                }
+            }
+            (_, before, None) => {
+                self.before_hdr = before;
+                self.settings.choose_hdr(hdr);
+            }
+        }
+    }
+
+    /// [`Self::choose_hdr`] for a sequence that is `seq_hdr` by itself: standard has to be asked for there, also of
+    /// the settings that come back from before HDR.
+    pub(crate) fn choose_colour(&mut self, hdr: Option<HdrSignal>, seq_hdr: Option<HdrSignal>) {
+        self.choose_hdr(hdr);
+        if hdr.is_none() && seq_hdr.is_some() {
+            self.settings.sdr = true;
+        }
+    }
+
     /// Takes over the state of `old` that is not serialized (the queue selection, the open Preset Manager, the preset
     /// picker): a `ui.set` patch replaces the state through JSON, which leaves these out.
     pub(crate) fn keep_unserialized(&mut self, old: ExportUi) {
         self.queue_selection = old.queue_selection;
+        self.hdr_for = old.hdr_for;
+        self.before_hdr = old.before_hdr;
         self.started = old.started;
         (self.measured, self.speed, self.finished) = (old.measured, old.speed, old.finished);
         self.toggled_checks = old.toggled_checks;
@@ -163,6 +214,8 @@ impl Default for ExportUi {
             quick_preset: String::new(),
             range_for: None,
             queue_selection: Default::default(),
+            hdr_for: None,
+            before_hdr: None,
             started: None,
             measured: None,
             speed: None,
@@ -182,12 +235,42 @@ fn settings_json(s: &ExportSettings) -> Value {
     serde_json::to_value(s).unwrap_or_default()
 }
 
+/// The HDR the exports of `q` have by themselves: its working space's.
+fn hdr_of(q: &filmcraft_engine::project::Sequence) -> Option<HdrSignal> {
+    match q.settings.color.working {
+        filmcraft_color::WorkingSpace::Rec2100Pq => Some(HdrSignal::Pq),
+        filmcraft_color::WorkingSpace::Rec2100Hlg => Some(HdrSignal::Hlg),
+        filmcraft_color::WorkingSpace::Rec709 => None,
+    }
+}
+
+/// Whether `settings` are still those of the preset `name`: as they are in the library, or, for the page's choices,
+/// the same in HDR.
+fn is_preset(app: &FilmcraftApp, name: &str, settings: &ExportSettings) -> bool {
+    let Some(mut preset) = app.session.export_presets.find(name) else { return false };
+    let now = settings_json(settings);
+    if settings_json(&preset.settings) == now {
+        return true;
+    }
+    if cards::choice_name(name).is_none() {
+        return false;
+    }
+    if settings.hdr.is_some() {
+        preset.settings.choose_hdr(settings.hdr);
+    } else {
+        // standard colour asked for on an HDR timeline
+        preset.settings.sdr = settings.sdr;
+    }
+    settings_json(&preset.settings) == now
+}
+
 /// Apply a preset by name (from the engine's library).
 pub fn apply_preset(app: &mut FilmcraftApp, name: &str) -> bool {
     match app.session.export_presets.find(name) {
         Some(p) => {
             app.ui.export.settings = p.settings;
             app.ui.export.preset = p.name;
+            app.ui.export.before_hdr = None;
             true
         }
         None => {
@@ -249,6 +332,15 @@ fn sync_sequence(app: &mut FilmcraftApp) {
     if app.ui.export.location_uses_default || app.ui.export.location.trim().is_empty() {
         app.ui.export.location = default_dir(app).to_string_lossy().into_owned();
         app.ui.export.location_uses_default = true;
+    }
+    // An HDR timeline starts with an HDR export, and one switched back with a standard one.
+    let hdr = app.session.project.sequence(seq).is_some_and(|q| q.settings.hdr);
+    if app.ui.export.hdr_for != Some((seq.0, hdr)) {
+        let was_hdr = app.ui.export.hdr_for.is_some_and(|(_, hdr)| hdr);
+        app.ui.export.hdr_for = Some((seq.0, hdr));
+        if hdr != was_hdr && (!hdr || filmcraft_engine::export::hdr_available(Format::Hevc)) {
+            app.ui.export.choose_hdr(hdr.then_some(HdrSignal::Hlg));
+        }
     }
     // As Premiere does: a sequence with In/Out marks exports that range unless another is chosen.
     // Only when the sequence or its marks change, so a Range picked by hand (or `ui.set`) stays.
@@ -334,24 +426,60 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     if sequence.is_some()
         && settings_json(&app.ui.export.settings) != before
         && app.ui.export.preset != CUSTOM
-        && app.session.export_presets.find(&app.ui.export.preset).is_none_or(|p| settings_json(&p.settings) != settings_json(&app.ui.export.settings))
+        && !is_preset(app, &app.ui.export.preset, &app.ui.export.settings)
     {
         app.ui.export.preset = CUSTOM.into();
     }
 }
 
+/// In plain words whether HDR is worth it here, where the choice made is not the better one.
+fn advice_line(ui: &mut egui::Ui, advice: Advice, hdr: bool) {
+    use craft::ui::contract::{Props as _, Show as _};
+    use craft::ui::display::{Shade, Text};
+
+    let said = match (advice, hdr) {
+        (Advice::NoHdrClips | Advice::NotBright, true) | (Advice::Useful, false) => true,
+        (Advice::Looking, _) => {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+            false
+        }
+        _ => false,
+    };
+    if said {
+        let text = crate::i18n::t(advice.text()).to_owned();
+        Text::new(text).role(craft::ui::style::TypeRole::Caption).shade(Shade::Muted).automation_key("export.colour.advice").show(ui);
+    }
+}
+
 /// The cards, the file, the check of what was exported, and the folded rest.
 fn choices_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, q: &filmcraft_engine::project::Sequence, locked: bool) {
-    use craft::ui::contract::{Bind, Gap, Props as _, Show as _, ShowContainer as _};
+    use craft::ui::choice::Segmented;
+    use craft::ui::contract::{Bind, Entry, Gap, Props as _, Show as _, ShowContainer as _, Sizing};
     use craft::ui::display::{Shade, Text};
-    use craft::ui::layout_components::Stack;
+    use craft::ui::layout_components::{Row, Stack};
     use craft::ui::sections::Section;
     use craft::ui::style::TypeRole;
 
     let (start, end) = preview::range_ticks(&app.ui.export, q);
-    Stack::new().gap(Gap::Tight).fill_width().show(ui, |ui, _| {
-        Text::new(tl!("Export")).role(TypeRole::PageTitle).show(ui);
-        Text::new(tl!("Where will it be seen?")).shade(Shade::Muted).show(ui);
+    let hdr = app.ui.export.hdr(hdr_of(q));
+    let advice = filmcraft_engine::hdr::advice(&app.session, q);
+    // HDR is offered where there is any, and where this computer can make it; More settings has it always
+    let there_is_some = filmcraft_engine::hdr::is_hdr(q) || (advice != Advice::NoHdrClips && filmcraft_engine::export::hdr_available(Format::Hevc));
+    let offered = app.ui.export.settings.has_video() && (hdr.is_some() || there_is_some);
+    Row::new().fill_width().show(ui, |ui, _| {
+        Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
+            Text::new(tl!("Export")).role(TypeRole::PageTitle).show(ui);
+            Text::new(tl!("Where will it be seen?")).shade(Shade::Muted).show(ui);
+        });
+        if offered {
+            crate::kit::Room::new(egui::vec2(8.0, 20.0)).sizing(Sizing::FillWidth).show(ui);
+            let on = if hdr == Some(HdrSignal::Pq) { tl!("HDR10") } else { tl!("HDR") };
+            let choices = [Entry::new(false, tl!("Standard")).full_key("export.hdr.off"), Entry::new(true, on).full_key("export.hdr.on")];
+            let picked = Segmented::new(tl!("Color"), Bind::given(hdr.is_some()), &choices).enabled(!locked).show(ui).value().copied();
+            if let Some(on) = picked.filter(|on| *on != hdr.is_some()) {
+                app.ui.export.choose_colour(on.then_some(HdrSignal::Hlg), hdr_of(q));
+            }
+        }
     });
     if let Some(choice) = cards::show(app, ui, q, end - start, !locked) {
         app.ui.export.finished = None;
@@ -363,7 +491,11 @@ fn choices_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, q: &filmcraft_engin
             }
         } else {
             apply_preset(app, choice);
+            cards::keep_hdr(&mut app.ui.export, hdr);
         }
+    }
+    if offered {
+        advice_line(ui, advice, app.ui.export.hdr(hdr_of(q)).is_some());
     }
     instagram::results(app, ui);
     craft::ui::runtime::env::with_env(ui, |overrides| overrides.enabled = Some(!locked), |ui| settings::file_rows(app, ui, q, locked));
@@ -398,6 +530,42 @@ mod mkv_ui_tests {
             };
             assert_eq!(ex.settings.effective_multiplexer(), Multiplexer::Mkv, "{format:?}");
             assert!(output_path(&ex).ends_with("Sequence.mkv"), "{format:?}: {}", output_path(&ex));
+        }
+    }
+
+    #[test]
+    fn standard_colour_goes_back_to_what_was_there_before_hdr() {
+        let mut ex = ExportUi::default();
+        ex.settings.bitrate_kbps = 7000;
+        let before = settings_json(&ex.settings);
+        ex.choose_hdr(Some(HdrSignal::Hlg));
+        assert_eq!((ex.settings.format, ex.hdr(None)), (Format::Hevc, Some(HdrSignal::Hlg)));
+        ex.choose_hdr(Some(HdrSignal::Pq));
+        assert_eq!(ex.hdr(None), Some(HdrSignal::Pq));
+        ex.choose_hdr(None);
+        assert_eq!((settings_json(&ex.settings), ex.preset.as_str(), ex.hdr(None)), (before, DEFAULT_PRESET, None));
+
+        // an Instagram preset changes to its twin, whichever was there first
+        let named = |name: &str| filmcraft_engine::export::presets::find_builtin(name).unwrap();
+        let reel = named("Instagram Reel HDR");
+        let mut ex = ExportUi { preset: reel.name, settings: reel.settings, ..Default::default() };
+        ex.choose_hdr(None);
+        assert_eq!((ex.preset.as_str(), settings_json(&ex.settings)), ("Instagram Reel", settings_json(&named("Instagram Reel").settings)));
+        ex.choose_hdr(Some(HdrSignal::Hlg));
+        assert_eq!(ex.preset, "Instagram Reel HDR");
+    }
+
+    #[test]
+    fn a_choice_card_keeps_hdr_and_goes_back_to_standard() {
+        let named = |name: &str| filmcraft_engine::export::presets::find_builtin(name).unwrap();
+        for (choice, in_hdr) in [("Instagram Story", "Instagram Story HDR"), (YOUTUBE, YOUTUBE)] {
+            let preset = named(choice);
+            let mut ex = ExportUi { preset: preset.name, settings: preset.settings, ..Default::default() };
+            ex.choose_hdr(Some(HdrSignal::Hlg));
+            assert_eq!((ex.preset.as_str(), ex.hdr(None), ex.settings.format), (in_hdr, Some(HdrSignal::Hlg), Format::Hevc), "{choice}");
+            assert_eq!(cards::choice_name(&ex.preset), cards::choice_name(choice), "its card stays the chosen one");
+            ex.choose_hdr(None);
+            assert_eq!((ex.preset.as_str(), settings_json(&ex.settings)), (choice, settings_json(&named(choice).settings)));
         }
     }
 
