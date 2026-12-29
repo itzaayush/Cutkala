@@ -269,12 +269,14 @@ fn looks(state: &mut SpherePanel, app: &FilmcraftApp, ui: &mut egui::Ui, clip: (
     state.draw_looks(app, &ctx, clip, view);
     let frame = app.session.active_sequence().map_or((9.0, 16.0), |q| (q.settings.width as f32, q.settings.height as f32));
     let shape = (frame.0 / frame.1.max(1.0)).clamp(0.75, 1.6);
+    // all five in one row, also beside a 13-inch screen's timeline
+    let zoom = ((ui.available_width() - 60.0) / 5.0 / 140.0).clamp(0.4, 0.72);
     let source = keyed(&LOOKS, |(id, _)| *id);
     let pictures = &state.pictures;
     let out = TileGrid::new(tl!("Looks"))
         .automation_key("sphere.looks")
         .aspect(shape)
-        .zoom(GridZoom::Fixed(0.72))
+        .zoom(GridZoom::Fixed(zoom))
         .column_rule(ColumnRule::FillRow)
         .card()
         .card_text(CardText::Library)
