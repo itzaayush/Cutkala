@@ -1,6 +1,7 @@
 //! FilmCraft text engine (layer L1).
 //!
-//! - [`fonts`]: font database — bundled OFL fonts (Inter, JetBrains Mono, Noto Serif), the optional
+//! - [`fonts`]: font database — bundled OFL fonts (Inter, JetBrains Mono, Noto Serif and the title fonts
+//!   in [`fonts::BUNDLED`]), variable fonts at any weight, the optional
 //!   craft-fonts ([`fonts::CRAFT_FONTS`], Japanese; empty unless built with `CRAFT_FONTS_DIR`) plus faces
 //!   discovered by [`fonts::FontSource`]s (system font folders on native platforms; nothing on the
 //!   web unless the host registers font data), family/style resolution with synthetic bold/italic
@@ -11,6 +12,7 @@
 //!   light is correct) and vector shapes.
 //! - [`render`]: glyph outlines and the glyph-mask cache (sub-pixel positioned), drawing layouts
 //!   under any affine transform.
+//! - [`units`]: the letters, words and lines of a layout, for text that moves piece by piece.
 //! - [`mask`]: strokes (outer/centre/inner via a Euclidean distance transform), blur, offsets.
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
@@ -21,11 +23,13 @@ pub mod mask;
 pub mod raster;
 pub mod render;
 pub mod sfnt;
+pub mod units;
 
 pub use fonts::{FaceId, Resolved, families, picker_families, resolve};
 pub use layout::{Align, Caps, Glyph, Layout, Line, ParagraphStyle, StyleRun, TextStyle, layout, layout_rich, measure};
 pub use mask::StrokeKind;
 pub use raster::{Mask, Path, Xform};
+pub use units::{Unit, Units};
 
 #[cfg(test)]
 mod perf {

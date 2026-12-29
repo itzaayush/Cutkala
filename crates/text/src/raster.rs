@@ -394,6 +394,160 @@ pub fn fill_into(path: &Path, m: &mut Mask, dx: f32, dy: f32) {
     }
 }
 
+/// A window of whole pixels, `[x0, y0, x1, y1]`.
+pub type Window = [i32; 4];
+
+/// The straight edges of a filled outline, to be drawn again and again under changing transforms.
+///
+/// Coverage is the exact area of the outline in every pixel (signed areas summed along the rows), so
+/// a shape that creeps by hundredths of a pixel changes just as gradually, in both directions.
+#[derive(Clone, Debug, Default)]
+pub struct Edges {
+    list: Vec<[f32; 4]>,
+    pub bounds: [f32; 4],
+    /// Kept where contours overlap against each other's winding: summed areas would cancel there.
+    path: Option<Path>,
+}
+
+impl Edges {
+    pub fn of(p: &Path) -> Edges {
+        let Some(b) = p.bounds() else { return Edges::default() };
+        let ring = |c: &Vec<(f32, f32)>| c.iter().zip(c.iter().cycle().skip(1)).map(|(a, b)| [a.0, a.1, b.0, b.1]).collect::<Vec<_>>();
+        let list = p.contours.iter().flat_map(ring).filter(|e| e.iter().all(|v| v.is_finite())).collect();
+        let mut e = Edges { list, bounds: [b.0, b.1, b.2, b.3], path: None };
+        let turns = |sign: f32| p.contours.iter().any(|c| contour_area(c) * sign > 0.0);
+        if turns(1.0) && turns(-1.0) {
+            let win = [b.0.floor() as i32, b.1.floor() as i32, b.2.ceil() as i32, b.3.ceil() as i32];
+            let (w, h) = ((win[2] - win[0]).max(1) as usize, (win[3] - win[1]).max(1) as usize);
+            if w * h <= 1 << 22 {
+                let mut own = vec![0.0; w * h];
+                e.draw(&IDENTITY, win, &mut Vec::new(), &mut own);
+                let filled = fill(p, w, h, -win[0] as f32, -win[1] as f32);
+                let differs = own.iter().zip(&filled.a).filter(|(a, b)| (*a - *b).abs() > 0.5).count();
+                e.path = (differs * 200 > filled.a.iter().sum::<f32>() as usize).then(|| p.clone());
+            }
+        }
+        e
+    }
+
+    /// Pixels the outline can touch under `m`.
+    pub fn window(&self, m: &Xform) -> Window {
+        window_of(self.bounds, m)
+    }
+
+    /// Add the coverage of the outline under `m` to `out`, the pixels of `win` (saturating at 1).
+    /// `acc` is scratch.
+    pub fn draw(&self, m: &Xform, win: Window, acc: &mut Vec<f32>, out: &mut [f32]) {
+        let own = self.window(m);
+        let part = [own[0].max(win[0]), own[1].max(win[1]), own[2].min(win[2]), own[3].min(win[3])];
+        if part[0] >= part[2] || part[1] >= part[3] {
+            return;
+        }
+        let (w, h) = ((part[2] - part[0]) as usize, (part[3] - part[1]) as usize);
+        let (ox, oy) = (part[0] as f32, part[1] as f32);
+        let stride = if self.path.is_some() { w } else { w + 2 };
+        acc.clear();
+        if let Some(p) = &self.path {
+            acc.extend_from_slice(&fill(&p.transformed(m), w, h, -ox, -oy).a);
+        } else {
+            acc.resize(stride * h, 0.0);
+            for e in &self.list {
+                let (x0, y0) = apply(m, e[0], e[1]);
+                let (x1, y1) = apply(m, e[2], e[3]);
+                add_edge(acc, stride, (w as f32, h as f32), (x0 - ox, y0 - oy), (x1 - ox, y1 - oy));
+            }
+        }
+        let full = (win[2] - win[0]) as usize;
+        let at = (part[1] - win[1]) as usize * full + (part[0] - win[0]) as usize;
+        for (row, areas) in out[at..].chunks_mut(full).zip(acc.chunks_exact(stride)) {
+            if self.path.is_some() {
+                row.iter_mut().zip(areas).for_each(|(o, a)| *o = (*o + a).min(1.0));
+                continue;
+            }
+            let mut sum = 0.0f32;
+            for (o, a) in row.iter_mut().zip(&areas[..w]) {
+                sum += a;
+                let cover = sum.abs();
+                if cover > 1e-4 {
+                    *o = (*o + cover).min(1.0);
+                }
+            }
+        }
+    }
+}
+
+/// Pixels that `b` can touch under `m`.
+pub fn window_of(b: [f32; 4], m: &Xform) -> Window {
+    let mut o = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for (x, y) in [(b[0], b[1]), (b[2], b[1]), (b[0], b[3]), (b[2], b[3])] {
+        let (x, y) = apply(m, x, y);
+        o = [o[0].min(x), o[1].min(y), o[2].max(x), o[3].max(y)];
+    }
+    [o[0].floor() as i32, o[1].floor() as i32, o[2].ceil() as i32, o[3].ceil() as i32]
+}
+
+/// Add an edge's signed areas to `acc`: the running sum along a row is then the coverage.
+fn add_edge(acc: &mut [f32], stride: usize, (w, h): (f32, f32), a: (f32, f32), b: (f32, f32)) {
+    if a.1 == b.1 {
+        return;
+    }
+    let (dir, a, b) = if a.1 < b.1 { (1.0f32, a, b) } else { (-1.0, b, a) };
+    if b.1 <= 0.0 || a.1 >= h {
+        return;
+    }
+    let slope = (b.0 - a.0) / (b.1 - a.1);
+    let (top, bottom) = (a.1.max(0.0), b.1.min(h));
+    let mut x = a.0 + (top - a.1) * slope;
+    for y in top as usize..bottom.ceil() as usize {
+        let dy = (y as f32 + 1.0).min(bottom) - (y as f32).max(top);
+        let next = x + slope * dy;
+        let (mut x0, mut x1) = if x < next { (x, next) } else { (next, x) };
+        x = next;
+        let mut d = dy * dir;
+        let row = &mut acc[y * stride..(y + 1) * stride];
+        if x0 < 0.0 {
+            if x1 <= 0.0 {
+                row[0] += d;
+                continue;
+            }
+            let share = -x0 / (x1 - x0);
+            row[0] += d * share;
+            d *= 1.0 - share;
+            x0 = 0.0;
+        }
+        if x1 > w {
+            if x0 >= w {
+                continue;
+            }
+            d *= (w - x0) / (x1 - x0);
+            x1 = w;
+        }
+        let i0 = x0 as usize;
+        let i1 = x1.ceil() as usize;
+        let f0 = x0 - i0 as f32;
+        if i1 <= i0 + 1 {
+            let right = 0.5 * (x0 + x1) - i0 as f32;
+            row[i0] += d - d * right;
+            row[i0 + 1] += d * right;
+            continue;
+        }
+        let s = 1.0 / (x1 - x0);
+        let f1 = x1 - i1 as f32 + 1.0;
+        let first = 0.5 * s * (1.0 - f0) * (1.0 - f0);
+        let last = 0.5 * s * f1 * f1;
+        row[i0] += d * first;
+        if i1 == i0 + 2 {
+            row[i0 + 1] += d * (1.0 - first - last);
+        } else {
+            let second = s * (1.5 - f0);
+            row[i0 + 1] += d * (second - first);
+            row[i0 + 2..i1 - 1].iter_mut().for_each(|v| *v += d * s);
+            row[i1 - 1] += d * (1.0 - second - (i1 - i0 - 3) as f32 * s - last);
+        }
+        row[i1] += d * last;
+    }
+}
+
 /// Add coverage `weight` over `[x0, x1)` with fractional ends; returns the touched pixel range.
 fn add_span(row: &mut [f32], x0: f32, x1: f32, weight: f32, w: usize) -> Option<(usize, usize)> {
     let x0 = x0.clamp(0.0, w as f32);
@@ -465,6 +619,33 @@ mod tests {
         let mut q = Path::polygon(&[(4.0, 4.0), (4.0, 14.0), (14.0, 14.0), (14.0, 4.0)]);
         q.embolden(1.0);
         assert!((q.bounds().unwrap().0 - 3.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn exact_edges_agree_with_the_scanlines_and_move_by_hundredths_of_a_pixel() {
+        let mut p = Path::ellipse(12.0, 11.0, 8.0, 6.0);
+        p.extend(&Path::rect(3.3, 2.6, 9.2, 21.7));
+        let (e, want) = (Edges::of(&p), fill(&p, 24, 24, 0.0, 0.0));
+        let draw = |e: &Edges, m: &Xform| {
+            let mut out = vec![0.0; 24 * 24];
+            e.draw(m, [0, 0, 24, 24], &mut Vec::new(), &mut out);
+            out
+        };
+        assert!(draw(&e, &IDENTITY).iter().zip(&want.a).all(|(a, b)| (a - b).abs() < 0.21));
+        // clipped on the left and at the top, the rest is the same
+        let moved = draw(&e, &[1.0, 0.0, 0.0, 1.0, -5.0, -7.0]);
+        let still = draw(&e, &IDENTITY);
+        assert!((0..17).all(|y| (0..19).all(|x| (moved[y * 24 + x] - still[(y + 7) * 24 + x + 5]).abs() < 1e-3)));
+        let bar = Edges::of(&Path::rect(2.0, 4.0, 20.0, 9.0));
+        for i in 0..100 {
+            let y = i as f32 / 100.0;
+            assert!((draw(&bar, &[1.0, 0.0, 0.0, 1.0, 0.0, y])[4 * 24 + 10] - (1.0 - y)).abs() < 1e-3);
+        }
+        // contours wound against each other still make one filled shape
+        let mut q = Path::rect(2.0, 2.0, 14.0, 14.0);
+        q.extend(&Path::polygon(&[(8.0, 8.0), (8.0, 20.0), (20.0, 20.0), (20.0, 8.0)]));
+        let filled = fill(&q, 24, 24, 0.0, 0.0);
+        assert_eq!(draw(&Edges::of(&q), &IDENTITY)[10 * 24 + 10], filled.get(10, 10));
     }
 
     #[test]
