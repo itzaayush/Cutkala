@@ -76,6 +76,7 @@ pub mod panels;
 pub mod perf;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod play_ahead;
+mod quiet;
 pub mod scope_worker;
 pub mod scrub;
 pub mod sequence_tabs;
@@ -419,6 +420,11 @@ pub struct FilmcraftApp {
     /// Per monitor: the frames it asked for on its latest paused passes, oldest first (stand-ins
     /// while the newest renders, see `panels::monitor`).
     pub(crate) monitor_asked: HashMap<String, std::collections::VecDeque<FrameKey>>,
+    /// Which parts of the window need no new drawing while the picture moves.
+    pub(crate) quiet: quiet::Quiet,
+    /// The [`quiet::Quiet::version`]s the command states and the menu bar were last made at.
+    pub(crate) commands_version: Option<u64>,
+    pub(crate) menu_version: Option<u64>,
     /// The frame whose picture the Program monitor drew last: the frame due, or its stand-in.
     pub(crate) program_shown: Option<FrameKey>,
     /// Program requested a GPU sequence plan in this dock pass, even if it is still pending.

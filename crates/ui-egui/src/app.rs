@@ -142,6 +142,9 @@ impl FilmcraftApp {
             monitor_inexact: false,
             monitor_asked: HashMap::new(),
             program_shown: None,
+            quiet: Default::default(),
+            commands_version: None,
+            menu_version: None,
             program_plan_requested: None,
             ui_error: None,
             graphics_notice: None,
@@ -514,6 +517,7 @@ impl FilmcraftApp {
             self.ui.project_panel.sync_project(&self.session.project_instance);
             panels::metadata::follow_selection(self, &ctx);
             self.handle_drops(&ctx);
+            self.note_quiet(&ctx);
             menu_model::sync(self, &ctx);
             let t = crate::frame_timing::start();
             self.scrub_audio(&ctx);

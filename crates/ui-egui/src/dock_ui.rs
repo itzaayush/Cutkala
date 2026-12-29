@@ -643,7 +643,7 @@ impl DockPanels<PanelKind> for FilmPanels<'_> {
             self.app.program_plan_requested = None;
             self.scopes_ran_early = true;
         } else {
-            panels::show(self.app, &mut child, *panel, rect);
+            crate::quiet::show_panel(self.app, &mut child, *panel, rect);
         }
         // The body fills its frame; allocating it lets a floated panel take its full size.
         ui.allocate_rect(rect, Sense::hover());
