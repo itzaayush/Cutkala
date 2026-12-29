@@ -14,9 +14,10 @@ use serde_json::json;
 use crate::FilmcraftApp;
 use crate::state::Tool;
 
-/// The least size of a clip that shows its handles, and how far from the edge a handle rests.
-const LEAST: egui::Vec2 = vec2(44.0, 22.0);
-const REST: f32 = 9.0;
+/// The least size of a clip that shows its handles, and how far from its sides and its top a handle
+/// rests: clear of the zone at each edge that trims.
+const LEAST: egui::Vec2 = vec2(60.0, 22.0);
+const REST: egui::Vec2 = vec2(15.0, 9.0);
 const RADIUS: f32 = 4.0;
 
 /// The handle being dragged.
@@ -27,6 +28,8 @@ pub struct FadeDrag {
     from: i64,
     now: i64,
     begun: bool,
+    /// Escape took the fade back: the rest of the drag does nothing.
+    escaped: bool,
     undo: filmcraft_engine::UndoMark,
 }
 
@@ -34,6 +37,19 @@ pub struct FadeDrag {
 pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     if app.ui.tool != Tool::Selection {
         app.tl.fade_drag = None;
+        return;
+    }
+    if crate::framework::escape_pressed(ui.ctx()) || crate::framework::escape_arrived(ui.ctx()) {
+        cancel(app);
+    }
+    if app.tl.fade_drag.as_ref().is_some_and(|d| d.escaped) {
+        if ui.input(|i| i.pointer.any_down()) {
+            return;
+        }
+        app.tl.fade_drag = None;
+    }
+    // another drag is on its way
+    if app.tl.fade_drag.is_none() && ui.input(|i| i.pointer.any_down() && !i.pointer.any_pressed()) {
         return;
     }
     let Some(axis) = app.tl.axis else { return };
@@ -68,8 +84,8 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         (true, "fadeOut", if track.kind == TrackKind::Audio { tl!("Drag to fade the sound out") } else { tl!("Drag to fade the picture out") }),
     ] {
         let length = fade_of(track, clip, out).map_or(0, |t| rate.frame_at(t.duration));
-        let inset = (length as f32 * frame).max(REST);
-        let at = pos2(if out { body.max.x - inset } else { body.min.x + inset }, body.min.y + REST);
+        let inset = (length as f32 * frame).min(body.width() - REST.x).max(REST.x);
+        let at = pos2(if out { body.max.x - inset } else { body.min.x + inset }, body.min.y + REST.y);
         let hit = Rect::from_center_size(at, egui::Vec2::splat(RADIUS * 3.0)).intersect(lane);
         if !hit.is_positive() {
             continue;
@@ -78,7 +94,7 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         let response = ui.interact(hit, egui::Id::unique(("timeline.fade", clip.0, out)), Sense::drag());
         let dragged = app.tl.fade_drag.as_ref().is_some_and(|d| d.clip == clip && d.out == out);
         if response.drag_started() {
-            app.tl.fade_drag = Some(FadeDrag { clip, out, from: length, now: length, begun: false, undo: app.session.undo_mark() });
+            app.tl.fade_drag = Some(FadeDrag { clip, out, from: length, now: length, begun: false, escaped: false, undo: app.session.undo_mark() });
         } else if dragged && response.dragged() {
             // from where the drag began: a step shorter than a frame is not lost
             let moved = response.total_drag_delta().unwrap_or_default().x * if out { -1.0 } else { 1.0 };
@@ -99,18 +115,9 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         if dragged {
             let text = tlf!("{seconds} s", seconds = format!("{:.2}", rate.tick_of(length).seconds()));
             let align = if out { egui::Align2::RIGHT_TOP } else { egui::Align2::LEFT_TOP };
-            let place = at + vec2(if out { -REST } else { REST }, -RADIUS);
+            let place = at + vec2(if out { -2.0 * RADIUS } else { 2.0 * RADIUS }, -RADIUS);
             painter.text(place, align, text, egui::FontId::proportional(tokens.size.icon.sm), ink);
         }
-    }
-    if ui.input(|i| i.key_pressed(egui::Key::Escape))
-        && let Some(drag) = app.tl.fade_drag.take()
-    {
-        ui.ctx().stop_dragging();
-        if drag.begun {
-            app.session.revert_to(drag.undo);
-        }
-        return;
     }
     if let (Some(frames), Some(drag)) = (edit, app.tl.fade_drag.as_mut())
         && frames != drag.now
@@ -120,5 +127,15 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         if let Err(e) = app.session.execute("clip.setFade", params) {
             app.ui.status = e.to_string();
         }
+    }
+}
+
+/// Give the fade being dragged its length back.
+fn cancel(app: &mut FilmcraftApp) {
+    let Some(drag) = app.tl.fade_drag.as_mut().filter(|d| !d.escaped) else { return };
+    drag.escaped = true;
+    if drag.begun {
+        let undo = drag.undo;
+        app.session.revert_to(undo);
     }
 }

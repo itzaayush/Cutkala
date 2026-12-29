@@ -76,7 +76,9 @@ fn a_fade_is_dragged_out_of_a_clip_s_corner() {
         d.pointer(from + vec2(10.0, 0.0), None);
         d.pointer(from + vec2(20.0, 0.0), None);
         assert_ne!(transitions(&mut d, kind), kept);
-        d.ok("ui.key", json!({"key": "Escape"}));
+        let escape = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        d.harness.input_mut().events.push(escape);
+        d.frames(1);
         d.pointer(from + vec2(20.0, 0.0), Some(false));
         d.frames(2);
         assert_eq!(transitions(&mut d, kind), kept);
