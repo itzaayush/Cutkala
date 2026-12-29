@@ -257,6 +257,11 @@ pub(crate) fn mb(bytes: u64) -> String {
     if bytes >= 1 << 30 { format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64) } else { format!("{:.1} MB", bytes as f64 / (1u64 << 20) as f64) }
 }
 
+/// Disk sizes as the limit is typed and as macOS shows them: 1 GB is 1,000,000,000 bytes.
+fn gb(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / 1e9)
+}
+
 fn t(text: &str) -> &str {
     crate::i18n::I18N.t(crate::i18n::lang(), text)
 }
@@ -653,7 +658,7 @@ impl<'a> SettingsModel<'a> {
     fn command_button(&mut self, ui: &mut Ui, id: &str, label: &str, command: &str) -> bool {
         // A labelled row of its group: its caption stands in the group's label column, the button in the value column.
         let mut clicked = false;
-        craft::ui::form::Field::new(UiLabel::from(tl!("Remove Media Cache Files").to_string())).show(ui, |ui, _| {
+        craft::ui::form::Field::new(UiLabel::from(tl!("Cache Files").to_string())).show(ui, |ui, _| {
             clicked = Button::new(UiLabel::from(t(label).to_string())).automation_key(format!("settings.{id}")).show(ui).clicked();
         });
         if clicked {
@@ -747,7 +752,21 @@ impl<'a> SettingsModel<'a> {
                 let loc = info["location"].as_str().unwrap_or(tl!("not available in this session")).to_string();
                 let size = mb(info["bytes"].as_u64().unwrap_or(0));
                 let files = info["files"].as_u64().unwrap_or(0);
-                text_line(ui, &tlf!("Currently: {loc} — {files} file(s), {size}", loc, files, size));
+                let used = match info["limitBytes"].as_u64() {
+                    Some(limit) => tlf!("Used: {size} of {limit}, {files} file(s)", size, limit = gb(limit), files),
+                    None => tlf!("Used: {size}, {files} file(s)", size, files),
+                };
+                text_line(ui, &used);
+                if let Some(kept) = info["inUseBytes"].as_u64().filter(|b| *b > 0) {
+                    text_line(ui, &tlf!("{size} of it is used by the open project and stays when you clear the cache.", size = mb(kept)));
+                }
+                if let Some(free) = info["freeBytes"].as_u64() {
+                    text_line(ui, &tlf!("Free on this disk: {size}", size = gb(free)));
+                }
+                if info["lowSpace"] == json!(true) {
+                    text_line(ui, tl!("Your disk is nearly full. An export or a light copy may fail."));
+                }
+                text_line(ui, &tlf!("Folder: {loc}", loc));
             }
             "outputMapping" => {
                 let ch = self.draft.devices.as_ref().map_or(0, |x| x.output_channels);

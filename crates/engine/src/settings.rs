@@ -33,7 +33,9 @@ pub use labels::{
     DEFAULT_LABEL_PRESET, LABEL_PRESETS_DIR, LabelColor, LabelDefaults, LabelPrefs, LabelPreset, LabelPresetNameError, PresetLabel, hex,
     is_builtin_label_preset, is_shipped_label_name, label_id, label_preset_name_error, parse_hex,
 };
-pub use media_cache::{CUSTOM_CACHE_FOLDER, cache_usage, clean, enforce_policy, media_cache_dir, previews_root};
+#[cfg(test)]
+pub(crate) use media_cache::low_space;
+pub use media_cache::{CUSTOM_CACHE_FOLDER, CacheWatch, LOW_SPACE, cache_usage, clean, enforce_policy, light_copies, media_cache_dir, previews_root};
 pub use prefs::{
     AppearancePrefs, AudioHardwarePrefs, ColorPrefs, DEFAULT_HIGHLIGHT, GeneralPrefs, GraphicsPrefs, LAST_SUITE_KEY, MediaAnalysisPrefs, MediaCachePrefs,
     MemoryPrefs, PluginPrefs, TimelinePrefs, is_last_suite_key, timebase_rate,
@@ -46,7 +48,8 @@ pub use schema::{
 /// Version of the preferences file layout ([`crate::autosave::Preferences::version`]).
 /// v1: Auto Save, Audio (mixer automation), Playback (pre/postroll), Trim, Media (proxies), guides,
 /// Essential Sound presets. v2: every Settings category. v3: audio during scrubbing is off by default.
-pub const PREFS_VERSION: u32 = 3;
+/// v4: cache files stay within 20 GB, and the recovery copy is at most 3 seconds old.
+pub const PREFS_VERSION: u32 = 4;
 const SPEAKERS: &[(&str, &str)] = &[("on", "Label speakers"), ("off", "Don't label speakers")];
 const LANGUAGES: &[(&str, &str)] = &[
     ("en", "English"),
@@ -63,9 +66,9 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("hi", "Hindi"),
 ];
 const CACHE_MGMT: &[(&str, &str)] = &[
-    ("never", "Do not delete cache files automatically"),
-    ("olderThan", "Automatically delete cache files older than"),
-    ("exceedsSize", "Automatically delete oldest cache files when cache exceeds"),
+    ("exceedsSize", "Keep the cache within the limit (least recently used files go first)"),
+    ("olderThan", "Delete cache files older than"),
+    ("never", "Never delete cache files"),
 ];
 
 // ------------------------------------------------------------------ helpers used by the engine

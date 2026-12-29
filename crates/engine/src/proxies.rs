@@ -883,15 +883,26 @@ pub fn proxy_dir(media: &str, dest: Option<&str>) -> PathBuf {
     }
 }
 
+/// About how large a copy of the media `info` under `preset` gets.
+fn estimated_bytes(info: &filmcraft_media::MediaInfo, preset: &Preset) -> u64 {
+    let Some(v) = &info.video else { return 0 };
+    let settings = ExportSettings { format: preset.format, scale: preset.scale, prores_profile: preset.prores.to_string(), quality: 85, ..Default::default() };
+    settings.estimate_bytes(v.width, v.height, info.frame_rate(), 48_000, info.duration)
+}
+
 /// `media.createProxies {items?, preset?, destination?, wait?}`.
 pub fn create(s: &mut Session, p: &Value) -> Result<Value> {
     let pr = preset(str_p(p, "preset").unwrap_or(DEFAULT_PROXY_PRESET)).ok_or_else(|| bad("media.createProxies", "unknown preset (see media.proxyPresets)"))?;
     let items = items_param(s, p);
-    // default: Project Settings ▸ Scratch Disks ▸ Captured and Generated, else next to the media
+    // default: Project Settings ▸ Scratch Disks ▸ Captured and Generated, else the media cache, whose
+    // limit they then count towards, else (no data folder) next to the media
     let dest = str_p(p, "destination").map(str::to_string).or_else(|| {
         crate::project_tools::trusted_scratch(s.project.settings.scratch.captured.as_deref(), s.path.as_deref(), &s.prefs.auto_save.scratch_folders)
-            .map(|d| d.join("Proxies").to_string_lossy().into_owned())
+            .map(|d| d.join("Proxies"))
+            .or_else(|| s.media_cache_dir().map(|d| crate::settings::light_copies(&d)))
+            .map(|d| d.to_string_lossy().into_owned())
     });
+    let mut bytes = 0;
     let mut work = Vec::new();
     let mut taken = Vec::new();
     let mut skipped = Vec::new();
@@ -917,6 +928,8 @@ pub fn create(s: &mut Session, p: &Value) -> Result<Value> {
             continue;
         }
         let stem = Path::new(&path).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name);
+        bytes += estimated_bytes(&clip.info, pr);
+        s.room_for_copies(&proxy_dir(&path, dest.as_deref()), bytes)?;
         let output = reserve_unique_path(&proxy_dir(&path, dest.as_deref()), &stem, "_Proxy", pr.extension, &taken)?;
         let out = output.path().to_string_lossy().into_owned();
         taken.push(out.clone());
@@ -930,6 +943,7 @@ pub fn create(s: &mut Session, p: &Value) -> Result<Value> {
     let label = format!("Create Proxies ({n} clip{})", if n == 1 { "" } else { "s" });
     let attach = bool_p(p, "attach").unwrap_or(true);
     let job = start_job(s, label, work, if attach { OnDone::AttachProxies } else { OnDone::Nothing }, bool_p(p, "wait").unwrap_or(false))?;
+    s.making_copies(job, taken.into_iter().map(PathBuf::from).collect());
     Ok(json!({"job": job, "preset": pr.id, "outputs": outputs, "skipped": skipped}))
 }
 

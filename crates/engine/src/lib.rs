@@ -728,6 +728,8 @@ pub struct Session {
     /// Proxy / ingest / project-manager jobs whose results still have to be applied to the project.
     pub media_jobs: Vec<proxies::PendingJob>,
     /// Mask tracking jobs whose keyframes are still being written.
+    /// Keeps the cache files within their limit and the user told of a full disk.
+    pub(crate) cache_watch: settings::CacheWatch,
     pub mask_jobs: Vec<masks::PendingTrack>,
     /// Scene Edit Detection jobs whose results are applied when they finish.
     pub scene_jobs: Vec<scene_detect::PendingScene>,
@@ -917,6 +919,7 @@ impl Session {
             offline: Default::default(),
             media_jobs: Vec::new(),
             mask_jobs: Vec::new(),
+            cache_watch: Default::default(),
             scene_jobs: Vec::new(),
             stabilizer_jobs: Vec::new(),
             pending_reads: Default::default(),
@@ -1033,6 +1036,7 @@ impl Session {
         export_tools::pump_queue(self, false);
         panels::log_jobs(self);
         let Some(p) = self.persistence.as_mut() else { return };
+        self.watch_cache();
         for ev in p.drain_events() {
             match ev {
                 autosave::WorkerEvent::SavedProject { path, revision }
