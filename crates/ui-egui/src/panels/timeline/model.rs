@@ -486,6 +486,10 @@ impl ct::TimelineModel for SequenceModel<'_> {
                 edit_times.extend([it.start, it.end()]);
             }
         }
+        // and the beats of the music, whatever is targeted
+        for it in self.seq.all_tracks().flat_map(|t| &t.items).filter(|it| it.beats.is_some()) {
+            edit_times.extend(it.beat_times().into_iter().map(|(t, _)| self.seq.settings.frame_rate.snap_nearest(t)));
+        }
         edit_times.sort_unstable();
         edit_times.dedup();
         edit_times
@@ -659,6 +663,7 @@ mod tests {
             frame_hold: None,
             scale_to_frame: false,
             essential: None,
+            beats: None,
             multicam: None,
             time_interpolation: Default::default(),
             maintain_pitch: false,

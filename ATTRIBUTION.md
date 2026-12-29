@@ -145,6 +145,8 @@ SHA-256 (craft-asr's `transcribe::models` in craft-libs, `docs/transcripts.md`).
 | Asset | Author | Source | Licence |
 |---|---|---|---|
 | Whisper tiny / base / small speech-recognition weights (`model.safetensors`, `config.json`, `generation_config.json`, `tokenizer.json`) | OpenAI | `https://huggingface.co/openai/whisper-{tiny,base,small}` (revisions `169d4a43…`, `e37978b9…`, `973afd24…`); weights released with `https://github.com/openai/whisper` | MIT (weights and code, github.com/openai/whisper); the Hugging Face conversion is labelled Apache-2.0 |
+| Whisper large v3 turbo and small, 8-bit (`ggml-large-v3-turbo-q8_0.bin`, `ggml-small-q8_0.bin`), with OpenAI's `tokenizer.json` of each | OpenAI; converted by the whisper.cpp project (Georgi Gerganov and contributors) | `https://huggingface.co/ggerganov/whisper.cpp` (revision `5359861c…`), `https://huggingface.co/openai/whisper-large-v3-turbo` (`41f01f3f…`), `https://huggingface.co/openai/whisper-small` (`973afd24…`) | MIT (weights); MIT (conversion) |
+| Whisper-Hindi2Hinglish-Apex (`model.safetensors`, `tokenizer.json`), a fine-tune of Whisper large v3 turbo | Oriserve | `https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Apex` (revision `f3214eed…`) | Apache-2.0 |
 
 ## Suite icon catalog
 

@@ -21,6 +21,9 @@ JetBrains Mono font (assets/fonts/JetBrainsMono-Regular.ttf) — OFL-1.1. See as
 The title fonts in assets/fonts (43 families from Google Fonts) — OFL-1.1. See assets/fonts/licenses.
 The 360 file format and lens model (crates/sphere) are rewritten after OpenOSV by Kemerd, Apache License 2.0,
 https://github.com/Kemerd/OpenOSV.
+Speech models are not part of Cutkala: it downloads them when the user agrees, and says whose they are. Whisper by
+OpenAI, MIT License, in the 8-bit form of the whisper.cpp project, MIT License; Whisper-Hindi2Hinglish-Apex by Oriserve,
+Apache License 2.0.
 Builds made with craft-fonts (CRAFT_FONTS_DIR; all official releases) also embed the fonts listed in
 https://github.com/storytold/craft-fonts/blob/main/ATTRIBUTION.md (BIZ UDPGothic, Shippori Mincho,
 BIZ UDMincho, Noto Sans CJK SC, Noto Sans Arabic, Noto Sans Thai, Noto Sans Georgian) — OFL-1.1. Their licence texts ship with the packages as OFL-<family>.txt.

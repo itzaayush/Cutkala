@@ -300,6 +300,10 @@ pub fn find(x: &[f32], rate: u32, go: &mut dyn FnMut(f32) -> bool) -> Vec<Beat> 
     if x.len() < rate as usize * 2 || !go(0.0) {
         return Vec::new();
     }
+    // a beat on the very first sample needs something before it to stand out from
+    let before = rate as usize / 2;
+    let padded: Vec<f32> = std::iter::repeat_n(0.0, before).chain(x.iter().copied()).collect();
+    let x = &padded[..];
     let Onsets { all, body, bass, level } = onsets(x, sr);
     if !go(0.5) {
         return Vec::new();
@@ -352,7 +356,9 @@ pub fn find(x: &[f32], rate: u32, go: &mut dyn FnMut(f32) -> bool) -> Vec<Beat> 
     while beats.first().is_some_and(|b| *b < 0.0 || !heard(*b) || near(&env, *b) < 0.8) {
         beats.remove(0);
     }
-    while beats.last().is_some_and(|b| !heard(*b) || near(&env, *b) < 0.8) {
+    // the end of a loop sounds like the beat that would come next
+    let end = x.len() as f64 / sr - 0.03;
+    while beats.last().is_some_and(|b| *b > end || !heard(*b) || near(&env, *b) < 0.8) {
         beats.pop();
     }
     if beats.len() < 4 || !go(0.85) {
@@ -367,7 +373,7 @@ pub fn find(x: &[f32], rate: u32, go: &mut dyn FnMut(f32) -> bool) -> Vec<Beat> 
     };
     go(1.0);
     let strength = |v: f32| (v / typical).clamp(0.0, 1.0);
-    beats.iter().zip(places).zip(raw).map(|((at, place), v)| Beat { at: *at, place, strength: strength(v) }).collect()
+    beats.iter().zip(places).zip(raw).map(|((at, place), v)| Beat { at: (at - before as f64 / sr).max(0.0), place, strength: strength(v) }).collect()
 }
 
 /// The tempo of `beats` in beats per minute: the middle one of all distances.
