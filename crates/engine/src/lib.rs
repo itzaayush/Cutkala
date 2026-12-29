@@ -1933,6 +1933,8 @@ mod autosave_tests;
 #[cfg(test)]
 mod avi_import_tests;
 #[cfg(test)]
+mod hdr_tests;
+#[cfg(test)]
 mod clip_mismatch_tests;
 #[cfg(test)]
 mod clip_ops_tests;

@@ -43,9 +43,10 @@ pub struct LayerPipe {
     pub primaries: Option<[[f32; 3]; 3]>,
 }
 
-/// SDR footage, titles and nested SDR sequences on an HDR sequence are decoded and graded as on an SDR
-/// one, so a LUT or a grade made for Rec. 709 gives the picture it was made for. Their white then is
-/// reference white (203 cd/m², ITU-R BT.2408). All else works in the sequence's own space.
+/// Titles and nested SDR sequences on an HDR sequence are made as on an SDR one, and their white then is
+/// reference white (203 cd/m², ITU-R BT.2408). With [`ColorPipeline::sdr_looks`] SDR footage is as well, so
+/// a LUT or a grade made for Rec. 709 gives the picture it was made for. All else works in the
+/// sequence's own space.
 pub fn layer_pipe(project: &Project, item: ItemId, pipe: &ColorPipeline) -> LayerPipe {
     let own = LayerPipe { pipe: *pipe, primaries: None };
     if !pipe.working.is_hdr() {
@@ -54,7 +55,7 @@ pub fn layer_pipe(project: &Project, item: ItemId, pipe: &ColorPipeline) -> Laye
     let from = match project.item(item).map(|p| &p.kind) {
         Some(ItemKind::Graphic { .. }) => ColorPipeline::REC709,
         Some(ItemKind::Sequence(nested)) if !nested.settings.color.working.is_hdr() => nested.settings.color,
-        Some(ItemKind::Media(_) | ItemKind::Subclip { .. }) => {
+        Some(ItemKind::Media(_) | ItemKind::Subclip { .. }) if pipe.sdr_looks => {
             let space = override_of(project, item).or_else(|| {
                 let (_, media, _) = project.resolve_media(item)?;
                 Some(ColorSpace::from_info(&media.info.video.as_ref()?.color))

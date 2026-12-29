@@ -55,31 +55,20 @@ impl LightLevel {
         self.add(&levels.reduce(|| [0; 1024], sum));
     }
 
-    /// A picture as P010 in BT.2020, limited range.
+    /// A picture as P010 in BT.2020, limited range. Four pixels share one colour there, so they are measured
+    /// together: at a sharp edge the shared colour with one pixel's luma would be a light nobody asked for.
     pub fn add_p010(&self, picture: &[u16], w: usize, h: usize) {
         let (luma, chroma) = picture.split_at((w * h).min(picture.len()));
         let levels = luma.par_chunks(w.max(1) * 2).zip(chroma.par_chunks(w.max(1))).map(|(rows, pairs)| {
             let mut n = [0; 1024];
-            // R' or B' above Y', in sixteenths of a full-range code
-            let over: Vec<i32> = pairs
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|[u, v]| {
-                    let c = |code: &u16| f32::from(code >> 6) - 512.0;
-                    let (b, r) = (1.8814 * c(u), 1.4746 * c(v));
-                    // G' = Y' - (Kr (R' - Y') + Kb (B' - Y')) / Kg
-                    (b.max(r).max((-0.2627 * r - 0.0593 * b) / 0.6780) * (1023.0 / 896.0 * 16.0)) as i32
-                })
-                .collect();
-            for row in rows.chunks_exact(w) {
-                for (pair, over) in row.as_chunks::<2>().0.iter().zip(&over) {
-                    for y in pair {
-                        // 1023 / 876 in 1/65536
-                        let level = ((i32::from(y >> 6) - 64) * 76_533 / 4096 + over + 8) / 16;
-                        n[level.clamp(0, 1023) as usize] += 1;
-                    }
-                }
+            let (upper, lower) = rows.split_at(w.min(rows.len()));
+            for (([a, b], [c, d]), [u, v]) in upper.as_chunks::<2>().0.iter().zip(lower.as_chunks::<2>().0).zip(pairs.as_chunks::<2>().0) {
+                let luma = ([a, b, c, d].iter().map(|y| u32::from(**y >> 6)).sum::<u32>() as f32 / 4.0 - 64.0) * (1023.0 / 876.0);
+                let chroma = |code: &u16| (f32::from(code >> 6) - 512.0) * (1023.0 / 896.0);
+                let (blue, red) = (1.8814 * chroma(u), 1.4746 * chroma(v));
+                // G' = Y' - (Kr (R' - Y') + Kb (B' - Y')) / Kg
+                let over = blue.max(red).max((-0.2627 * red - 0.0593 * blue) / 0.6780);
+                n[(luma + over + 0.5).clamp(0.0, 1023.0) as usize] += 4;
             }
             n
         });
@@ -168,7 +157,7 @@ mod tests {
         }
         for light in [floats, planes] {
             let (cll, fall) = light.figures();
-            assert!((595..=606).contains(&cll) && (91..=95).contains(&fall), "{cll} {fall}");
+            assert!((590..=608).contains(&cll) && (91..=95).contains(&fall), "{cll} {fall}");
         }
         assert_eq!([500, 1000, 1001, 1500, 3000, 9000].map(|n| mastering_peak(n).div_ceil(10_000)), [1000, 1000, 1000, 2000, 4000, 10_000]);
     }

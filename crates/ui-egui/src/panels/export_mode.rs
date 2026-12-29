@@ -378,6 +378,28 @@ mod mkv_ui_tests {
     }
 
     #[test]
+    fn standard_colour_goes_back_to_what_was_there_before_hdr() {
+        let mut ex = ExportUi::default();
+        ex.settings.bitrate_kbps = 7000;
+        let before = settings_json(&ex.settings);
+        ex.choose_hdr(Some(HdrSignal::Hlg));
+        assert_eq!((ex.settings.format, ex.hdr(None)), (Format::Hevc, Some(HdrSignal::Hlg)));
+        ex.choose_hdr(Some(HdrSignal::Pq));
+        assert_eq!(ex.hdr(None), Some(HdrSignal::Pq));
+        ex.choose_hdr(None);
+        assert_eq!((settings_json(&ex.settings), ex.preset.as_str(), ex.hdr(None)), (before, DEFAULT_PRESET, None));
+
+        // an Instagram preset changes to its twin, whichever was there first
+        let named = |name: &str| filmcraft_engine::export::presets::find_builtin(name).unwrap();
+        let reel = named("Instagram Reel HDR");
+        let mut ex = ExportUi { preset: reel.name, settings: reel.settings, ..Default::default() };
+        ex.choose_hdr(None);
+        assert_eq!((ex.preset.as_str(), settings_json(&ex.settings)), ("Instagram Reel", settings_json(&named("Instagram Reel").settings)));
+        ex.choose_hdr(Some(HdrSignal::Hlg));
+        assert_eq!(ex.preset, "Instagram Reel HDR");
+    }
+
+    #[test]
     fn displayed_output_name_matches_the_output_path() {
         let ex = ExportUi { file_name: "My edit?".into(), location: "/exports".into(), ..Default::default() };
         let name = output_file_name(&ex);

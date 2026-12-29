@@ -309,6 +309,7 @@ fn in_hdr(project: &Project, hdr: HdrSignal) -> Arc<Project> {
     for id in ids {
         if let Some(q) = p.sequence_mut(id) {
             q.settings.color.working = hdr.working();
+            q.settings.color.sdr_looks = true;
         }
     }
     Arc::new(p)

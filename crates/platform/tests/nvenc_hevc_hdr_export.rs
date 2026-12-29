@@ -201,14 +201,15 @@ fn hdr_sequences_export_as_main_10() {
         );
         if want_hdr {
             let hdr = v.hdr.unwrap_or_else(|| panic!("{name}: no HDR metadata"));
-            assert_eq!((hdr.mastering_max_nits, hdr.max_cll, hdr.peak_nits()), (Some(1000.0), None, Some(1000.0)), "{name}");
+            assert_eq!((hdr.mastering_max_nits, hdr.peak_nits()), (Some(1000.0), Some(203.0)), "{name}: SDR footage at reference white");
+            assert!(hdr.max_cll.is_some_and(|n| (100.0..=215.0).contains(&n)) && hdr.max_fall < hdr.max_cll, "{name}: {hdr:?}");
         }
         // and the sample entry boxes
         let file = filmcraft_isobmff::open(&bytes[..]).unwrap();
         let vt = file.track_of_kind(filmcraft_isobmff::TrackKind::Video).expect("a video track");
         let ve = file.tracks[vt].entries[0].video.clone().expect("a video sample entry");
         assert!(matches!(ve.color, Some(filmcraft_isobmff::ColorInfo::Nclx { primaries: 9, matrix: 9, full_range: false, .. })), "{name}: {:?}", ve.color);
-        assert_eq!(ve.mastering_display.is_some() && ve.content_light == Some((0, 0)), pq, "{name}: mdcv / clli");
+        assert_eq!(ve.mastering_display.is_some() && ve.content_light.is_some_and(|l| l.0 > 0), pq, "{name}: mdcv / clli");
 
         let pictures = decode(&path);
         assert_eq!(pictures.len(), FRAMES as usize, "{name}");
@@ -251,7 +252,7 @@ fn hdr_sequences_export_as_main_10() {
                 side.contains("Mastering display metadata") && side.contains("max_luminance=10000000/10000") && side.contains("min_luminance=1/10000"),
                 "{name}: {side}"
             );
-            assert!(side.contains("Content light level metadata") && side.contains("max_content=0") && side.contains("max_average=0"), "{name}: {side}");
+            assert!(side.contains("Content light level metadata") && !side.contains("max_content=0") && !side.contains("max_average=0"), "{name}: {side}");
         } else {
             assert!(!side.contains("Mastering display") && !side.contains("Content light level"), "{name}: {side}");
         }

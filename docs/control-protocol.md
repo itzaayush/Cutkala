@@ -296,6 +296,16 @@ params the menu entries open dialogs (ids `colorDialog.space.<id>`, `colorDialog
 `lumetri.match.*`; HDR scopes: `scopes.hdrWaveform`. `file.exportMedia {sdr: true}` exports an HDR
 sequence as tone-mapped SDR.
 
+**HDR** (`crates/engine/src/hdr.rs`): `sequence.hdr {on?}` makes the active sequence an HDR timeline or a standard one
+again (without `on` it changes over). It is edited and shown as before; its exports are HDR (HLG) where the format can hold
+it, except H.264 ones and those with `sdr`. `sequence.hdrAdvice` and `sequence.hdr` answer `{hdr, advice:
+useful|noHdrClips|notBright|looking, message, canExport}`: whether some clip is brighter than standard colour can show
+(looked up in the background, so ask again after `looking`). `file.exportMedia {hdr: hlg|pq|off}` chooses the colour of
+one export whatever the timeline is (H.264 then becomes H.265 Main 10): SDR clips, titles and LUTs keep their look with white
+at 203 cd/m², and `pq` files carry the MaxCLL and MaxFALL measured on their pictures. Presets: `Instagram Reel HDR`,
+`Instagram Reel Max HDR`, `Instagram Story HDR`, `Match Source – HDR`. In the Export page: `export.colour`,
+`export.colour.advice`.
+
 **Keyboard shortcuts** (`crates/engine/src/shortcuts.rs`): `shortcuts.list {query?, panel?}`,
 `shortcuts.get`, `shortcuts.set {command, keys, panel?, add?, keepConflicts?}`, `shortcuts.clear`,
 `shortcuts.undo` / `shortcuts.redo`, `shortcuts.conflicts {platform?}`, `shortcuts.forKey {key}`,
