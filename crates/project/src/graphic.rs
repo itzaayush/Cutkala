@@ -26,7 +26,7 @@ pub const STROKE_OPTS: &[&str] = &["Outer", "Center", "Inner"];
 pub const SHAPE_OPTS: &[&str] = &["Rectangle", "Ellipse", "Polygon", "Path"];
 pub const FILL_KIND_OPTS: &[&str] = &["Solid", "Linear Gradient"];
 /// What the background of a text sits behind.
-pub const BACKGROUND_FIT_OPTS: &[&str] = &["Whole Text", "Each Line", "Each Word"];
+pub const BACKGROUND_FIT_OPTS: &[&str] = &["Whole Text", "Each Line", "Each Word", "Snug"];
 
 /// Whether an effect instance is a graphic layer.
 pub fn is_layer_id(id: &str) -> bool {
@@ -190,6 +190,7 @@ pub(crate) fn layer_defs() -> Vec<EffectDef> {
                 fl("paragraph_spacing", "Paragraph Spacing", 0.0, (-5000.0, 5000.0), (0.0, 400.0), "", X),
                 fl("underline_size", "Underline Thickness", 100.0, (0.0, 2000.0), (20.0, 500.0), "%", X),
                 fl("underline_offset", "Underline Distance", 0.0, (-500.0, 500.0), (-50.0, 50.0), "%", X),
+                bo("balance", "Even Lines", false, X),
             ],
         )),
         layer_def(
@@ -323,6 +324,8 @@ pub struct TextProps {
     pub underline_size: f32,
     /// How much further down underlines sit, in em.
     pub underline_offset: f32,
+    /// Lines of about the same length ("Even Lines").
+    pub balance: bool,
     /// Per-character style overrides as *byte* ranges of `text` (sorted, non-overlapping).
     pub runs: Vec<(std::ops::Range<usize>, crate::graphic_design::CharStyle)>,
 }
@@ -455,6 +458,7 @@ pub fn eval_layer(e: &EffectInstance, t: Tick, frame: (u32, u32)) -> Option<Laye
                 paragraph_spacing: ff(e, "paragraph_spacing", t),
                 underline_size: ff(e, "underline_size", t).max(0.0) / 100.0,
                 underline_offset: ff(e, "underline_offset", t) / 100.0,
+                balance: bb(e, "balance", t),
             }
         }),
         SHAPE_LAYER => {

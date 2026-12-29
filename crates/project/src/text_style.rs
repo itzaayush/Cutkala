@@ -56,7 +56,7 @@ pub struct Keep {
 pub enum Shade {
     None,
     Soft,
-    /// A hard offset shadow in the second accent.
+    /// A hard offset shadow in an accent.
     Hard,
     /// A glow in the accent colour.
     Glow,
@@ -89,6 +89,8 @@ pub struct Words {
     pub caps: Option<bool>,
     /// Added to the theme's letter spacing.
     pub spacing: f64,
+    /// Extra width of spaces in 1/1000 em.
+    pub gaps: f64,
     /// Extra line distance in em.
     pub leading: f64,
     pub opacity: f64,
@@ -279,6 +281,7 @@ const CENTRE: u32 = 1;
 
 const EACH_LINE: u32 = 1;
 const EACH_WORD: u32 = 2;
+const SNUG: u32 = 3;
 
 fn words(name: &'static str, sample: &'static str, cut: Cut, size: f64) -> Words {
     Words {
@@ -294,6 +297,7 @@ fn words(name: &'static str, sample: &'static str, cut: Cut, size: f64) -> Words
         shade: Shade::Soft,
         caps: None,
         spacing: 0.0,
+        gaps: 0.0,
         leading: 0.0,
         opacity: 100.0,
         underline: false,
@@ -322,6 +326,10 @@ impl Words {
     }
     fn leave(mut self, kind: u32, by: u32, seconds: f64) -> Words {
         self.leave = Phase { kind, by, seconds, spread: if by == ALL { 0.0 } else { 40.0 }, ..self.leave };
+        self
+    }
+    fn strength(mut self, amount: f64) -> Words {
+        self.enter.amount = amount;
         self
     }
     fn order(mut self, order: u32) -> Words {
@@ -360,6 +368,9 @@ impl Words {
     }
     fn spacing(self, spacing: f64) -> Words {
         Words { spacing, ..self }
+    }
+    fn gaps(self, gaps: f64) -> Words {
+        Words { gaps, ..self }
     }
     fn leading(self, leading: f64) -> Words {
         Words { leading, ..self }
@@ -455,7 +466,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         1.4,
         4.0,
         vec![
-            title("Himachal", 0.17).hollow(Text, 0.018).enter(FADE, LETTER, 1.0, 70.0, GENTLE).order(RANDOM).row(0.0),
+            title("Himachal", 0.17).hollow(Text, 0.024).enter(FADE, LETTER, 1.0, 70.0, GENTLE).order(RANDOM).row(0.0),
             title("in Five Days", 0.075).ink(Bright).enter(REVEAL_UP, WORD, 0.8, 40.0, SMOOTH).row(0.012),
         ],
     );
@@ -483,7 +494,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         1.5,
         5.0,
         vec![
-            title("The Journey", 0.075).caps(true).spacing(260.0).enter(SPREAD, LETTER, 1.8, 0.0, GENTLE).leave(FADE, ALL, 0.7).row(0.0),
+            title("The Journey", 0.075).caps(true).spacing(260.0).enter(SPREAD, LETTER, 1.8, 0.0, GENTLE).strength(45.0).leave(FADE, ALL, 0.7).row(0.0),
             bar(0.035, 0.14, 0.003, Accent),
             small("Subtitle", "a film by you", 0.034).spacing(80.0).row(0.035),
         ],
@@ -1060,7 +1071,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         1.3,
         4.0,
         vec![
-            title("02", 0.24).hollow(Bright, 0.014).enter(FADE, LETTER, 1.0, 40.0, GENTLE).leading(-0.1).row(0.0),
+            title("02", 0.24).hollow(Bright, 0.02).enter(FADE, LETTER, 1.0, 40.0, GENTLE).leading(-0.1).row(0.0),
             title("The Climb", 0.085).enter(BLUR, LETTER, 1.1, 60.0, SMOOTH).row(0.0),
         ],
     );
@@ -1089,7 +1100,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         1.2,
         4.0,
         vec![
-            title("Day Three", 0.1).plate(Surface, OnSurface, 0.3, 0).enter(REVEAL_UP, LETTER, 0.8, 55.0, SMOOTH).leave(FADE, ALL, 0.4).row(0.0),
+            title("Day Three", 0.1).plate(Surface, OnSurface, 0.34, SNUG).enter(REVEAL_UP, LETTER, 0.8, 55.0, SMOOTH).leave(FADE, ALL, 0.4).row(0.0),
             small("Small Line", "the long way home", 0.04).row(0.034),
         ],
     );
@@ -1142,7 +1153,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
                 .plate(Surface, OnSurface, 0.2, EACH_WORD)
                 .enter(RISE, WORD, 0.9, 65.0, SMOOTH)
                 .leading(0.5)
-                .spacing(0.0)
+                .gaps(290.0)
                 .row(0.0),
         ],
     );

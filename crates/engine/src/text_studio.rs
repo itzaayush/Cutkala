@@ -385,7 +385,7 @@ fn roles_of(w: &Words) -> Roles {
         plate: w.plate.map(|p| p.ink),
         outline: w.outline.map(|(ink, _)| ink),
         shadow: match w.shade {
-            Shade::Hard => Some(Ink::Second),
+            Shade::Hard => Some(Ink::Mark),
             Shade::Glow => Some(Ink::Accent),
             Shade::None | Shade::Soft => None,
         },
@@ -438,6 +438,8 @@ fn words_layer(w: &Words, text: &str, align: u32, width: f64, theme: &TextTheme,
     choice(&mut e, "align", align);
     float(&mut e, "opacity", w.opacity);
     on(&mut e, "underline", w.underline);
+    on(&mut e, "balance", true);
+    float(&mut e, "word_spacing", w.gaps);
     if let Some(caps) = w.caps {
         choice(&mut e, "caps", u32::from(caps));
     }
@@ -856,6 +858,7 @@ pub(crate) fn needs_restack(item: &TrackItem, props: &serde_json::Map<String, Va
                     | "word_spacing"
                     | "leading"
                     | "paragraph_spacing"
+                    | "balance"
                     | "background"
                     | "background_size"
             )

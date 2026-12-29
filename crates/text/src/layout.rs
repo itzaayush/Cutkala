@@ -105,6 +105,8 @@ pub struct ParagraphStyle {
     pub paragraph_spacing: f32,
     /// Wrap width (area text); None = point text.
     pub width: Option<f32>,
+    /// Break a paragraph into lines of about the same length, no more of them than it needs.
+    pub balance: bool,
     /// Box height (area text only): lines that end below it are left out, except the first.
     /// None = as tall as the text.
     pub height: Option<f32>,
@@ -143,6 +145,7 @@ impl Hash for ParagraphStyle {
         self.height.map(f32::to_bits).hash(h);
         self.rtl.hash(h);
         self.vertical.hash(h);
+        self.balance.hash(h);
     }
 }
 
@@ -596,8 +599,28 @@ impl Para<'_> {
 
     /// Line breaking: byte ranges of the lines at the paragraph width.
     fn line_ranges(&self) -> Vec<Range<usize>> {
+        let Some(maxw) = self.style.width else { return std::iter::once(0..self.text.len()).collect() };
+        let mut best = self.ranges_at(maxw);
+        if !self.style.balance || !(2..=6).contains(&best.len()) {
+            return best;
+        }
+        // the narrowest width that takes as many lines and breaks no word
+        let longest = |ranges: &[Range<usize>]| ranges.iter().map(|r| self.range_w(r.start..self.trailing_ws(r).0)).fold(0.0, f32::max);
+        let (mut low, mut high) = (0.0, longest(&best));
+        for _ in 0..10 {
+            let middle = (low + high) / 2.0;
+            let ranges = self.ranges_at(middle);
+            if ranges.len() == best.len() && longest(&ranges) <= middle {
+                (best, high) = (ranges, middle);
+            } else {
+                low = middle;
+            }
+        }
+        best
+    }
+
+    fn ranges_at(&self, maxw: f32) -> Vec<Range<usize>> {
         let text = self.text;
-        let Some(maxw) = self.style.width else { return std::iter::once(0..text.len()).collect() };
         let mut ranges: Vec<Range<usize>> = Vec::new();
         let mut start = 0usize;
         let mut last_ok: Option<usize> = None;
@@ -1152,6 +1175,17 @@ mod trailing_space_tests {
         let st = TextStyle { size: 40.0, ..Default::default() };
         let para = ParagraphStyle { align, width, ..Default::default() };
         layout_uncached(text, &st, &para).lines
+    }
+
+    #[test]
+    fn balanced_lines_are_as_many_and_leave_no_word_alone() {
+        let text = "three things I wish I knew";
+        let width = measure(text, &TextStyle::default()) * 0.85;
+        let of = |balance| layout_uncached(text, &TextStyle::default(), &ParagraphStyle { width: Some(width), balance, ..Default::default() }).lines;
+        let (greedy, even) = (of(false), of(true));
+        assert_eq!((greedy.len(), even.len()), (2, 2));
+        assert!(text[greedy[1].range.clone()].split_whitespace().count() == 1);
+        assert!(text[even[1].range.clone()].split_whitespace().count() >= 2);
     }
 
     fn space_width() -> f32 {
