@@ -417,15 +417,16 @@ impl Edges {
         let mut e = Edges { list, bounds: [b.0, b.1, b.2, b.3], path: None };
         let turns = |sign: f32| p.contours.iter().any(|c| contour_area(c) * sign > 0.0);
         if turns(1.0) && turns(-1.0) {
-            let win = [b.0.floor() as i32, b.1.floor() as i32, b.2.ceil() as i32, b.3.ceil() as i32];
+            // a small picture tells just as well
+            let k = (128.0 / (b.2 - b.0).max(b.3 - b.1)).min(1.0);
+            let small = [k, 0.0, 0.0, k, 0.0, 0.0];
+            let win = e.window(&small);
             let (w, h) = ((win[2] - win[0]).max(1) as usize, (win[3] - win[1]).max(1) as usize);
-            if w * h <= 1 << 22 {
-                let mut own = vec![0.0; w * h];
-                e.draw(&IDENTITY, win, &mut Vec::new(), &mut own);
-                let filled = fill(p, w, h, -win[0] as f32, -win[1] as f32);
-                let differs = own.iter().zip(&filled.a).filter(|(a, b)| (*a - *b).abs() > 0.5).count();
-                e.path = (differs * 200 > filled.a.iter().sum::<f32>() as usize).then(|| p.clone());
-            }
+            let mut own = vec![0.0; w * h];
+            e.draw(&small, win, &mut Vec::new(), &mut own);
+            let filled = fill(&p.transformed(&small), w, h, -win[0] as f32, -win[1] as f32);
+            let differs = own.iter().zip(&filled.a).filter(|(a, b)| (*a - *b).abs() > 0.5).count();
+            e.path = (differs * 200 > filled.a.iter().sum::<f32>() as usize).then(|| p.clone());
         }
         e
     }
