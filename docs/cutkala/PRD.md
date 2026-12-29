@@ -12,7 +12,7 @@
 
 Cutkala is a personal video editor for an M2 MacBook with 16 GB of memory and 256 GB of storage. It follows the conventions you know from Premiere Pro: a timeline, stacked layers, trimming, LUTs, colour and keyframes. Everything runs on the Mac, with no cloud, account or hosting.
 
-Its main job is turning 4K footage from a phone and an action camera into the cleanest possible file for an Instagram Reel or Story. Reframing 360 footage from the DJI Osmo 360 comes in the next update, once this core is fast and finished.
+Its main job is turning 4K footage from a phone and an action camera into the cleanest possible file for an Instagram Reel or Story. It also reframes 360 footage from the DJI Osmo 360.
 
 Cutkala is built on FilmCraft, an open-source editor. We keep its timeline, replace its slow playback engine, simplify its workspace and add what it lacks. Features are built one at a time, grouped into phases. Each phase gets a quick check, and the full test comes when version 1 is complete.
 
@@ -37,7 +37,6 @@ Cutkala is built on FilmCraft, an open-source editor. We keep its timeline, repl
 ### 2.3 Non-goals
 
 - Cloud features, accounts or collaboration.
-- 360 editing in version 1. It is planned as the next update.
 - Intel Macs, or a polished Windows release (Windows is for development only).
 - Opening Premiere, DJI Studio or Insta360 project files.
 - Reading Insta360 camera files (`.insv`) in version 1.
@@ -120,7 +119,7 @@ Cutkala is built on FilmCraft, an open-source editor. We keep its timeline, repl
 
   - Curves, colour wheels, selective colour, scopes and adjustment layers.
 
-- **360 editing** (Priority: Next update)
+- **360 editing** (Priority: Medium)
 
   - Everything in section 4.3, shown only when a 360 clip is selected.
 
@@ -165,9 +164,9 @@ Cutkala is built on FilmCraft, an open-source editor. We keep its timeline, repl
 - FilmCraft opened two phone-style H.265 clips in Phase 0, one with even and one with uneven frame timing. Sound and picture ended together in both.
 - No original clips were available for Phase 0, and no official description of vivo's H.265 mode was found. This plan uses published specifications, and your first real clip from each camera confirms the details.
 
-### 4.3 360 editing (next update)
+### 4.3 360 editing (360 update)
 
-This is not part of version 1. It starts after the full test in Phase 6.
+You asked for the 360 update before the full test in Phase 6, so both are tested together.
 
 | Feature | How it works |
 |---|---|
@@ -543,24 +542,25 @@ Each phase starts only when you say go. The times are the AI assistant's working
 
   - Presets, bitrate rule, sharper shrinking, dithering, file check and the two-size upload test.
 
-- **Phase 4**: Text, motion and audio (15 to 30 minutes)
+- **Phase 4**: Text, motion and audio (built on 29 December 2026, M2 check to do)
 
   - Titles, keyframes, transitions, fades and meters.
+  - The Text Studio in 4.4, which you added on 27 December 2026.
 
-- **Phase 5**: Advanced colour and reliability (20 to 40 minutes)
+- **Phase 5**: Advanced colour and reliability (built on 29 December 2026, M2 check to do)
 
   - Curves, wheels, scopes, crash recovery and final polish.
 
-- **Phase 6**: Full test and fixes (15 to 30 minutes)
+- **Phase 6**: Full test and fixes (next, needs the MacBook and your own footage)
 
   - Every version 1 story and the reports in 8.4, tested with real vivo clips in both modes and real Action 6 clips. Your own testing time is extra.
   - Version 1 is finished when it meets the targets in 7.3, or when you accept what is left.
 
-- **Phase 7, 360 update**: 360 reframing (35 to 60 minutes)
+- **Phase 7, 360 update**: 360 reframing (built on 29 December 2026, a real `.OSV` file to try)
 
   - Opening `.OSV` files, aiming on the picture, keyframes, looks, steadying and a basic stitch.
 
-- **Phase 8, 360 update**: 360 stitch quality and Follow (40 to 70 minutes)
+- **Phase 8, 360 update**: 360 stitch quality and Follow (built on 29 December 2026, comparison with DJI Studio to do)
 
   - Lens alignment, seam finding, sky matching, subject following and the comparison with DJI Studio. If the comparison falls short of the goal, you decide whether to keep improving or accept it.
 
