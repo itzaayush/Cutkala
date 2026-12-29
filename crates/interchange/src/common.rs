@@ -521,6 +521,7 @@ impl Builder {
             frame_hold: None,
             scale_to_frame: false,
             essential: None,
+            beats: None,
             multicam: None,
             time_interpolation: Default::default(),
             maintain_pitch: false,

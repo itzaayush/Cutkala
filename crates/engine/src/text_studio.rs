@@ -106,6 +106,7 @@ fn has_copied(s: &Session) -> std::result::Result<(), String> {
 pub struct Prefs {
     pub theme: String,
     pub favourites: BTreeSet<String>,
+    pub captions: crate::auto_captions::Choices,
 }
 
 /// Where the user's themes, styles and choices are; `None` without preferences on disk.
@@ -154,7 +155,7 @@ pub fn prefs(s: &Session) -> Prefs {
     folder(s).and_then(|dir| read(&dir.join(PREFS)).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
 }
 
-fn keep_prefs(s: &Session, prefs: &Prefs) -> Result<()> {
+pub(crate) fn keep_prefs(s: &Session, prefs: &Prefs) -> Result<()> {
     let Some(dir) = folder(s) else { return Ok(()) };
     write(&dir.join(PREFS), &serde_json::to_vec_pretty(prefs).unwrap_or_default()).map_err(|e| EngineError::Other(e.to_string()))
 }
@@ -190,7 +191,7 @@ fn find_theme(s: &Session, key: &str) -> Option<TextTheme> {
     all.iter().find(|t| t.id == key).or_else(|| all.iter().find(|t| t.name.eq_ignore_ascii_case(key))).cloned()
 }
 
-fn theme_p(s: &Session, p: &Value, cmd: &str) -> Result<TextTheme> {
+pub(crate) fn theme_p(s: &Session, p: &Value, cmd: &str) -> Result<TextTheme> {
     if let Some(theme) = p.get("theme").filter(|t| t.is_object()) {
         return TextTheme::from_json(&theme.to_string()).map_err(|e| bad(cmd, e));
     }
@@ -270,7 +271,7 @@ pub fn styles(s: &Session) -> Vec<Style> {
     all
 }
 
-fn find_style(s: &Session, key: &str, cmd: &str) -> Result<Style> {
+pub(crate) fn find_style(s: &Session, key: &str, cmd: &str) -> Result<Style> {
     let all = styles(s);
     all.iter()
         .find(|t| t.id() == key)
@@ -758,6 +759,13 @@ pub(crate) struct LayerBox {
     line: Option<[f64; 2]>,
 }
 
+#[cfg(test)]
+impl LayerBox {
+    pub(crate) fn bounds(&self) -> [f64; 4] {
+        self.rect
+    }
+}
+
 /// The layers' boxes in canvas pixels, by effect index.
 pub(crate) fn boxes(effects: &[EffectInstance], canvas: (u32, u32)) -> Vec<LayerBox> {
     // past every shape's coming in and before its going
@@ -963,7 +971,7 @@ impl Sample {
 // Commands
 // ------------------------------------------------------------------------------------------------
 
-fn frame(s: &Session) -> Result<(u32, u32)> {
+pub(crate) fn frame(s: &Session) -> Result<(u32, u32)> {
     s.active_sequence().map(|q| (q.settings.width, q.settings.height)).ok_or(EngineError::NoSequence)
 }
 
@@ -975,8 +983,17 @@ fn texts_p(p: &Value) -> Option<Vec<String>> {
     }
 }
 
-/// Swap the layers of the title `it` for `layers`, where the first of them stood.
-fn relayer(it: &mut TrackItem, layers: Vec<EffectInstance>, meta: GraphicMeta) {
+/// Swap the layers of the title `it` for `layers`, where the first of them stood. A caption keeps the
+/// times of its words.
+pub(crate) fn relayer(it: &mut TrackItem, mut layers: Vec<EffectInstance>, meta: GraphicMeta) {
+    let words = |e: &EffectInstance| words_of(std::slice::from_ref(e)).iter().flat_map(|t| t.split_whitespace()).count();
+    if let Some(said) = it.effects.iter().filter_map(|e| e.layer.as_ref()).map(|x| &x.said).find(|said| !said.is_empty())
+        && let Some(e) = layer_indices(&layers).get(main_layer(&layers)).copied().and_then(|i| layers.get_mut(i))
+        && words(e) == said.len()
+        && let Some(extra) = e.layer.as_mut()
+    {
+        extra.said.clone_from(said);
+    }
     let first = layer_indices(&it.effects).first().copied().unwrap_or(it.effects.len());
     it.effects.retain(|e| !graphic::is_layer(e));
     let first = first.min(it.effects.len());
@@ -985,7 +1002,7 @@ fn relayer(it: &mut TrackItem, layers: Vec<EffectInstance>, meta: GraphicMeta) {
 }
 
 /// The first row of words among the layers, or the largest, ready to type into.
-fn main_layer(effects: &[EffectInstance]) -> usize {
+pub(crate) fn main_layer(effects: &[EffectInstance]) -> usize {
     let layers = layer_indices(effects);
     let size = |i: &usize| if effects[layers[*i]].effect == TEXT_LAYER { num(&effects[layers[*i]], "size") } else { -1.0 };
     (0..layers.len()).max_by(|a, b| size(a).total_cmp(&size(b)).then(b.cmp(a))).unwrap_or(0)

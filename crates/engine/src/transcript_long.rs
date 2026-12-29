@@ -81,6 +81,7 @@ fn model_bytes(model: &str) -> u64 {
         "whisper-tiny" => 250_000_000,
         "whisper-base" => 450_000_000,
         "whisper-small" => 1_300_000_000,
+        "whisper-small-q8" => 700_000_000,
         _ => 1_500_000_000,
     }
 }

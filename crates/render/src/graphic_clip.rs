@@ -749,7 +749,7 @@ pub fn item_layer_specs(item: &TrackItem, mt: Tick, canvas: (u32, u32)) -> Vec<(
         if filmcraft_project::graphic::is_layer(e)
             && let Some(mut s) = eval_layer(e, t, canvas)
         {
-            s.motion = filmcraft_project::text_motion::TextMotion::of(e, t, u.seconds(), d.seconds());
+            s.motion = filmcraft_project::text_motion::TextMotion::of(e, t, u.seconds(), d.seconds()).map(|m| m.beginning(item.source_in.seconds()));
             if glides {
                 s.animated = Animated::Place;
             }

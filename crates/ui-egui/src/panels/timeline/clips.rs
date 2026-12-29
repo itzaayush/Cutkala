@@ -34,6 +34,9 @@ const DUPLICATE_FRAME_COLORS: [Color32; filmcraft_engine::sequence_tools::DUPLIC
     Color32::from_rgb(0xf5, 0xf5, 0xf5),
 ];
 
+/// The colour of beats on a clip.
+const BEAT: Color32 = Color32::from_rgb(255, 196, 61);
+
 /// (session revision, sequence, project address): what a set of duplicate frame markers was worked out for.
 pub(super) type DuplicatesKey = (u64, ItemId, usize);
 
@@ -392,6 +395,23 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
             if er.width() > 0.0 {
                 cx.data_shapes([Shape::rect_filled(er.intersect(visible), 0.0, Color32::from_black_alpha(110))]);
                 paint_hatch(&cx.painter, er);
+            }
+        }
+        // The beats of the music: a line for each, over the whole height where a bar begins
+        if let Some(axis) = &axis
+            && it.beats.is_some()
+        {
+            let moved = info.range.start - it.start;
+            let beats = it.beat_times();
+            // beats closer than a few points become a blur: then only the bars show, and at last nothing
+            let apart = beats.windows(2).next().map_or(f32::MAX, |b| axis.x_of(b[1].0) - axis.x_of(b[0].0));
+            for (t, bar) in &beats {
+                let x = axis.x_of(*t + moved);
+                if x < visible.min.x || x > visible.max.x || (apart < 4.0 && !bar) || apart < 1.0 {
+                    continue;
+                }
+                let (top, width) = if *bar { (body.min.y, tokens.stroke.thick) } else { (body.max.y - body.height() * 0.3, tokens.stroke.thin) };
+                cx.data_shapes([Shape::line_segment([pos2(x, top), pos2(x, body.max.y)], Stroke::new(width, BEAT))]);
             }
         }
         // Show Duplicate Frame Markers: a stripe along the bottom under each repeated frame, in the colour of the

@@ -99,6 +99,9 @@ pub struct TrackItem {
     /// Essential Sound audio type and settings (audio clips).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub essential: Option<EssentialSound>,
+    /// The beats of its music, when they were looked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beats: Option<Box<crate::beats::ClipBeats>>,
     /// Multi-camera clip (a nested multi-camera source sequence): enabled flag and angle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multicam: Option<MulticamSel>,

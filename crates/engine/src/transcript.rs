@@ -40,6 +40,9 @@ pub fn models_dir() -> Option<std::path::PathBuf> {
     crate::autosave::default_data_dir().map(|d| d.join("models"))
 }
 
+/// The model Transcribe uses until Settings names another one: the one captions use too.
+pub const DEFAULT_MODEL: &str = filmcraft_speech::catalogue::BEST;
+
 /// Whether this build can transcribe with Whisper (feature `whisper`).
 pub fn speech_available() -> bool {
     asr::available()
@@ -55,6 +58,7 @@ pub fn from_asr(t: asr::Transcript) -> Transcript {
         source: t.source,
         speakers: t.speakers.into_iter().map(|sp| Speaker { name: sp.name }).collect(),
         words: t.words.into_iter().map(|w| Word { text: w.text, start: w.start, end: w.end, speaker: w.speaker, confidence: w.confidence }).collect(),
+        heard: Vec::new(),
     }
 }
 
@@ -220,10 +224,15 @@ enum Span {
     Media(TimeRange),
     /// The active sequence's In to Out (`inOut`), mapped to the media of the clips inside it.
     InOut(TimeRange),
+    /// What the active sequence plays of each item (`used`).
+    Used,
 }
 
 fn span_p(s: &Session, p: &Value) -> Result<Span> {
     let cmd = "transcript.generate";
+    if bool_p(p, "used").unwrap_or(false) {
+        return Ok(Span::Used);
+    }
     let range = p.get("range").filter(|v| !v.is_null());
     let in_out = bool_p(p, "inOut").unwrap_or(false);
     match (range, in_out) {
@@ -261,6 +270,29 @@ fn in_out_clips(s: &Session, seq: TimeRange) -> Vec<(ItemId, TimeRange, &filmcra
         .collect()
 }
 
+/// The parts of `item` that the active sequence plays, with a little around them. Most of it counts
+/// as all of it, and so does a short recording.
+pub(crate) fn used_ranges(s: &Session, item: ItemId) -> Vec<TimeRange> {
+    let Some(ItemKind::Media(m)) = s.project.item(item).map(|i| &i.kind) else { return Vec::new() };
+    let whole = TimeRange::from_bounds(Tick::ZERO, m.duration());
+    let end = s.active_sequence().map_or(Tick::ZERO, |q| q.duration());
+    let played = media_ranges(s, item, Span::InOut(TimeRange::from_bounds(Tick::ZERO, end)));
+    if played.is_empty() {
+        return Vec::new();
+    }
+    let around = Tick::from_seconds_f64(0.6);
+    let mut out: Vec<TimeRange> = Vec::new();
+    for r in played {
+        let r = TimeRange::from_bounds((r.start - around).max(Tick::ZERO), (r.end() + around).min(whole.end()));
+        match out.last_mut() {
+            Some(last) if (r.start - last.end()).seconds() < 5.0 => *last = TimeRange::from_bounds(last.start, last.end().max(r.end())),
+            _ => out.push(r),
+        }
+    }
+    let sum: f64 = out.iter().map(|r| r.duration.seconds()).sum();
+    if whole.duration.seconds() < 90.0 || sum > whole.duration.seconds() * 0.6 { vec![whole] } else { out }
+}
+
 /// Items to transcribe over `span`: `transcript.generate`'s, and so the ones `transcript.plan` plans.
 fn span_targets(s: &Session, p: &Value, span: Span) -> Vec<ItemId> {
     let explicit = p.get("items").is_some() || p.get("item").is_some();
@@ -286,6 +318,7 @@ fn media_ranges(s: &Session, item: ItemId, span: Span) -> Vec<TimeRange> {
     let whole = TimeRange::from_bounds(Tick::ZERO, m.duration());
     let mut out: Vec<TimeRange> = match span {
         Span::Whole => vec![whole],
+        Span::Used => used_ranges(s, item),
         Span::Media(r) => r.intersect(&whole).into_iter().collect(),
         Span::InOut(seq) => in_out_clips(s, seq)
             .into_iter()
@@ -500,7 +533,7 @@ impl TranscriberSource {
     fn load(self) -> std::result::Result<Arc<dyn Transcriber>, String> {
         match self {
             TranscriberSource::Installed(t) => Ok(t),
-            TranscriberSource::Model { dir, id } => asr::load(&dir, &id).map_err(|e| load_error(&dir, e)),
+            TranscriberSource::Model { dir, id } => filmcraft_speech::load(&dir, &id).map_err(|e| load_error(&dir, e)),
         }
     }
 }
@@ -513,7 +546,7 @@ fn model_id(s: &Session, p: &Value) -> Result<String> {
     }
     // Settings ▸ Media Analysis & Transcription ▸ Speech model
     let model = str_p(p, "model").unwrap_or(&s.prefs.media_analysis.whisper_model);
-    if asr::models::find(model).is_none() {
+    if filmcraft_speech::catalogue::find(model).is_none() {
         return Err(speech_err(SpeechError::UnknownModel(model.into())));
     }
     Ok(model.to_string())
@@ -525,7 +558,7 @@ fn transcriber(s: &Session, model: &str) -> Result<TranscriberSource> {
     if let Some(t) = &s.transcriber {
         return Ok(TranscriberSource::Installed(t.clone()));
     }
-    let Some(info) = asr::models::find(model) else {
+    let Some(info) = filmcraft_speech::catalogue::find(model) else {
         return Err(speech_err(SpeechError::UnknownModel(model.into())));
     };
     if !asr::available() {
@@ -581,7 +614,7 @@ pub(crate) fn load_error(dir: &std::path::Path, e: SpeechError) -> String {
     let SpeechError::NotInstalled(id) = e else { return e.to_string() };
     // every file at its size, following links as loading does: a linked file that fails its checksum
     // is damaged too, or Transcribe ([`model_ready`]) would count it ready and never offer the download
-    if let Some(m) = asr::models::find(&id).filter(|m| files_at_size(dir, m)) {
+    if let Some(m) = filmcraft_speech::catalogue::find(&id).filter(|m| files_at_size(dir, m)) {
         set_damaged(m.id, true);
         return format!(
             "a file of the speech model `{id}` is damaged (its checksum does not match): Transcribe again to download it again, or run transcript.downloadModel"
@@ -834,6 +867,16 @@ fn plan_range(
 }
 
 fn generate(s: &mut Session, p: &Value) -> Result<Value> {
+    transcribe(s, p, None)
+}
+
+/// `transcript.generate` in the background for captions: its transcripts are stored together with
+/// the captions that `then` makes of them.
+pub(crate) fn generate_then(s: &mut Session, p: &Value, then: crate::auto_captions::Then) -> Result<Value> {
+    transcribe(s, p, Some(then))
+}
+
+fn transcribe(s: &mut Session, p: &Value, then: Option<crate::auto_captions::Then>) -> Result<Value> {
     let channel = channel_p(p)?;
     let span = span_p(s, p)?;
     let requested_part_seconds = requested_part_seconds(p, "transcript.generate")?;
@@ -865,7 +908,13 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
     let mut cached = Vec::new();
     let mut unreadable: Vec<String> = Vec::new();
     for item in items {
-        let ranges = media_ranges(s, item, span);
+        // a transcript of the same recogniser is continued where the sequence plays more now
+        let known = s.project.transcripts.get(&item).filter(|t| matches!(span, Span::Used) && t.source == model);
+        let known = known.filter(|t| opts.language.as_ref().is_none_or(|l| *l == t.language)).map(|t| (**t).clone());
+        let mut ranges = media_ranges(s, item, span);
+        if let Some(known) = &known {
+            ranges.retain(|r| !known.has_heard(*r));
+        }
         let key = cache.as_ref().filter(|_| may_use_cache(s, item)).and_then(|_| cache_key(s, item, &model, &opts));
         if let (Some(dir), Some(key)) = (&cache, &key)
             && let Some(tr) = crate::transcript_cache::load(dir, key)
@@ -900,7 +949,7 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
         // With `merge` the words outside the transcribed ranges stay; without it the result replaces the
         // transcript. The transcript it starts from is the one the basis records, so a change meanwhile keeps
         // the result out.
-        let base = if merge { s.project.transcripts.get(&item).map(|t| (**t).clone()) } else { None };
+        let base = if merge { s.project.transcripts.get(&item).map(|t| (**t).clone()) } else { known };
         let ranges = ranges
             .into_iter()
             .map(|range| {
@@ -932,6 +981,9 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
     // everything came from the cache: nothing to recognise, so no model and no job
     if work.is_empty() {
         let items = report(&done);
+        if let Some(then) = then {
+            return Ok(json!({"job": crate::auto_captions::compose(s, then, done, done_bases)?}));
+        }
         apply_transcripts(s, done, &done_bases)?;
         return Ok(json!({"items": items, "skipped": skipped, "cached": cached, "errors": unreadable}));
     }
@@ -971,18 +1023,32 @@ fn generate(s: &mut Session, p: &Value) -> Result<Value> {
     let id = job.id;
     let reused = !done.is_empty();
     let stage = Arc::new(std::sync::Mutex::new(None));
-    s.transcribe_jobs.push(PendingTranscribe { stage: stage.clone(), job: id, epoch: s.document_epoch, results, bases: done_bases, cached: done, cache, keys });
+    s.transcribe_jobs.push(PendingTranscribe {
+        stage: stage.clone(),
+        job: id,
+        epoch: s.document_epoch,
+        results,
+        bases: done_bases,
+        cached: done,
+        cache,
+        keys,
+        then,
+    });
     crate::narration::spawn(s, job, false, "filmcraft-transcribe", move || {
         let t0 = web_time::Instant::now();
+        let sound: f64 = work.iter().flat_map(|w| &w.ranges).map(|r| r.range.duration.seconds()).sum();
         // the model loads here, in the job: a failure ends the job with its reason
         *lock(&prog.status) = "Loading the speech model".into();
         let r = t
             .load()
             .and_then(|t| {
-                run_transcription(&work, t.as_ref(), &opts, &prog, |name, step| {
+                let listening = web_time::Instant::now();
+                let done = run_transcription(&work, t.as_ref(), &opts, &prog, |name, step| {
                     *lock(&stage) = Some((name.to_owned(), step.to_owned()));
                 })
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+                crate::speech_models::keep_pace(&t.id(), sound, listening.elapsed().as_secs_f64());
+                Ok(done)
             })
             .and_then(|(fresh, failed)| {
                 if fresh.is_empty() && !reused {
@@ -1009,9 +1075,9 @@ fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 const PROGRESS_STEPS: u64 = 1000;
 
 /// One clip's new transcript, recognised or from the cache.
-struct Recognised {
-    item: ItemId,
-    transcript: Transcript,
+pub(crate) struct Recognised {
+    pub(crate) item: ItemId,
+    pub(crate) transcript: Transcript,
     /// Its saved parts ([`crate::transcript_long`]), removed once the transcript is stored.
     stores: Vec<crate::transcript_long::Store>,
 }
@@ -1049,7 +1115,7 @@ struct TranscribeWork {
 /// What an item was when its transcription started. A result is stored only while the item still
 /// is: Replace Footage, or a transcript set meanwhile (imported, edited), keeps it out.
 #[derive(Clone)]
-struct Basis {
+pub(crate) struct Basis {
     media: Option<filmcraft_project::MediaRef>,
     /// The file reread at the same path ([`Session::media_revisions`]): new audio, same reference.
     revision: u64,
@@ -1121,6 +1187,8 @@ pub struct PendingTranscribe {
     /// The media cache folder the recognised transcripts go to, and their keys.
     cache: Option<std::path::PathBuf>,
     keys: Vec<(ItemId, crate::transcript_cache::Key)>,
+    /// The captions the transcripts are for: they are stored together.
+    pub(crate) then: Option<crate::auto_captions::Then>,
 }
 
 impl PendingTranscribe {
@@ -1188,6 +1256,10 @@ fn run_transcription(
                 out.splice(part.range, &tr).map_err(|e| bad("transcript.generate", format!("item {}: {e}", w.item.0)))?;
             }
         }
+        // a transcript of the whole recording stays one
+        if !w.whole && w.base.as_ref().is_none_or(|b| !b.heard.is_empty()) {
+            w.ranges.iter().for_each(|r| out.hear(r.range));
+        }
         done.push(Recognised { item: w.item, transcript: out, stores });
         prog.done.store(base + PROGRESS_STEPS, Ordering::Relaxed);
     }
@@ -1196,7 +1268,7 @@ fn run_transcription(
 
 /// Store transcripts as one undo step. Items deleted or changed since the transcription started
 /// are left out (their count is returned); with none left there is no undo step.
-fn apply_transcripts(s: &mut Session, done: Vec<Recognised>, bases: &[(ItemId, Basis)]) -> Result<usize> {
+pub(crate) fn apply_transcripts(s: &mut Session, done: Vec<Recognised>, bases: &[(ItemId, Basis)]) -> Result<usize> {
     let total = done.len();
     let mut keep: Vec<_> = done.into_iter().filter(|d| unchanged(s, d.item, bases)).collect();
     let left_out = total - keep.len();
@@ -1251,6 +1323,12 @@ pub fn poll(s: &mut Session) {
         store_in_cache(s, pj.cache.as_deref(), &pj.keys, &fresh);
         let mut done = pj.cached;
         done.extend(fresh);
+        if let Some(then) = pj.then {
+            if let Err(e) = crate::auto_captions::compose(s, then, done, pj.bases) {
+                s.error_toast("captions.make", format!("Captions: {e}"));
+            }
+            continue;
+        }
         let total = done.len();
         match apply_transcripts(s, done, &pj.bases) {
             Ok(0) => {}
@@ -1542,9 +1620,9 @@ fn models(_: &mut Session, _: &Value) -> Result<Value> {
     let dir = models_dir();
     Ok(json!({
         "available": asr::available(),
-        "default": asr::models::DEFAULT_MODEL,
+        "default": DEFAULT_MODEL,
         "dir": dir.as_ref().map(|d| d.to_string_lossy().to_string()),
-        "models": asr::models::catalogue().iter().map(|m| json!({
+        "models": filmcraft_speech::catalogue::all().map(|m| json!({
             "id": m.id, "name": m.name, "multilingual": m.multilingual, "description": m.description,
             "license": m.license, "licences": crate::speech_models::licences(m), "source": m.source, "size": m.size(),
             "installed": dir.as_ref().is_some_and(|d| asr::models::installed(d, m)),
@@ -1601,7 +1679,7 @@ pub fn models_generation() -> u64 {
 /// What `transcript.removeModel` would delete for model `id`: the bytes of its files and partial
 /// downloads, and whether anything is there at all.
 pub fn model_leftovers(id: &str) -> Option<(u64, bool)> {
-    let m = asr::models::find(id)?;
+    let m = filmcraft_speech::catalogue::find(id)?;
     Some(crate::speech_models::leftovers(&models_dir()?, m))
 }
 
@@ -1634,7 +1712,7 @@ pub fn pinned_transcription(s: &Session, command: &str, p: &Value) -> Option<(St
 /// is there, for showing in Settings. None for an id outside the catalogue or without a data
 /// directory.
 pub fn model_status(id: &str) -> Option<(&'static asr::models::ModelInfo, u64, bool)> {
-    let m = asr::models::find(id)?;
+    let m = filmcraft_speech::catalogue::find(id)?;
     let (bytes, complete) = present_in(&models_dir()?, m);
     Some((m, bytes, complete))
 }
@@ -1667,13 +1745,13 @@ pub fn model_ready(s: &Session, id: Option<&str>) -> Option<(&'static asr::model
     if s.transcriber.is_some() {
         return None;
     }
-    let m = asr::models::find(id.unwrap_or(&s.prefs.media_analysis.whisper_model))?;
+    let m = filmcraft_speech::catalogue::find(id.unwrap_or(&s.prefs.media_analysis.whisper_model))?;
     Some((m, ready_in(&models_dir()?, m)))
 }
 
 /// A catalogue speech model by id.
 pub fn find_model(id: &str) -> Option<&'static asr::models::ModelInfo> {
-    asr::models::find(id)
+    filmcraft_speech::catalogue::find(id)
 }
 
 /// The speech model `transcript.generate` will use (Settings ▸ Media Analysis & Transcription ▸
@@ -1683,7 +1761,7 @@ pub fn selected_model(s: &Session) -> Option<(&'static asr::models::ModelInfo, b
     if s.transcriber.is_some() {
         return None;
     }
-    let m = asr::models::find(&s.prefs.media_analysis.whisper_model)?;
+    let m = filmcraft_speech::catalogue::find(&s.prefs.media_analysis.whisper_model)?;
     let installed = models_dir().is_some_and(|d| asr::models::installed(&d, m));
     Some((m, installed))
 }
@@ -1694,8 +1772,8 @@ pub fn selected_model(s: &Session) -> Option<(&'static asr::models::ModelInfo, b
 /// it finishes before returning, as it always did.
 fn download_model(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "transcript.downloadModel";
-    let id = str_p(p, "model").unwrap_or(asr::models::DEFAULT_MODEL);
-    let m = asr::models::find(id).ok_or_else(|| speech_err(SpeechError::UnknownModel(id.into())))?;
+    let id = str_p(p, "model").unwrap_or(DEFAULT_MODEL);
+    let m = filmcraft_speech::catalogue::find(id).ok_or_else(|| speech_err(SpeechError::UnknownModel(id.into())))?;
     // first, so a cancelled download that is still stopping is never joined by a second one
     let Some(in_flight) = InFlight::start(m.id) else {
         return Err(bad(cmd, format!("the previous download of {} is still stopping; try again in a moment", m.name)));
@@ -1742,7 +1820,7 @@ fn download_model(s: &mut Session, p: &Value) -> Result<Value> {
 fn remove_model(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "transcript.removeModel";
     let id = str_p(p, "model").unwrap_or(&s.prefs.media_analysis.whisper_model).to_string();
-    let m = asr::models::find(&id).ok_or_else(|| speech_err(SpeechError::UnknownModel(id.clone())))?;
+    let m = filmcraft_speech::catalogue::find(&id).ok_or_else(|| speech_err(SpeechError::UnknownModel(id.clone())))?;
     // reserved like a download, so none can start between this check and the removal
     let Some(_reserved) = InFlight::start(m.id) else {
         return Err(bad(cmd, format!("{} is still downloading; cancel it and wait for it to stop first", m.name)));

@@ -168,6 +168,29 @@ Panel ids: `textStudio.tab.<styles|text|colour|animate>`, `textStudio.style.<id>
 `textStudio.font.<family>`, `textStudio.move.<n>`, `textStudio.own.<words|accent|second|box|boxWords|titleFont|smallFont|round>`,
 `textStudio.<control>`.
 
+**Captions from speech** (`crates/engine/src/auto_captions.rs`): `captions.make {language?: auto|en|hi|hi-Latn|…,
+quality?: best|fast, style?, theme?, words?: 0..6 (0: whole lines), wait?=true}` transcribes what the sequence plays
+of its spoken clips (not those marked as music or effects, and nothing twice), and puts animated titles on the track
+“Captions”, each word lit when it is said; what was made from speech before is replaced. One undo step with the
+transcript. `wait: false` replies `{job}` (`jobs.list`, `jobs.cancel`); from the interface without the speech model
+the Captions tab asks first (`{"dialog": "speechModel"}`). `captions.plan {language?, quality?}` tells the model, its
+size, whether it is `ready`, `soundSeconds` still to be heard and `takesSeconds` for that here. `captions.look {style?,
+theme?, clips?, wait?}` gives all of them another style, `captions.correct {clip, text}` and `transcript.setWord
+{word, text}` change words in title and transcript together and keep their times, `captions.clear` removes them. UI
+ids: `text.maker.<language|quality|style|words|make|remove|about>`, `text.maker.<clip>.<text|goto|row>`,
+`text.making[.progress|.cancel]`, `text.captions.speech`, `text.captions.showTrack` (from the subtitle track to them and back),
+`textStudio.captions`.
+
+**Beats** (`crates/engine/src/beats.rs`): `beats.find {clips?, every?: 1|2|4, sensitivity?: 0..100, again?, merge?,
+begin?, wait?=true}` listens to the music (the selected clips with sound, else what is marked as music) and keeps its
+beats with the clip; with beats there already it only changes which ones count, unless `again`. `beats.inspect
+{clips?}` lists them (`bpm`, `beats` and `bars` in sequence ticks), `beats.clear {clips?}` forgets them.
+`beats.split {clips?}` cuts the selected clips at their own beats, or pictures at those of the music under them;
+`beats.cutTo {clips?, beats?=4}` lays the selected clips one after another so that every cut is on a beat (`short`:
+clips too short for that many beats got fewer). The Timeline draws beats on the clip, bars over its full height, and
+snaps to them. UI ids: `beats.<find|every.<1|2|4>|sensitivity|again|clear|progress>`, `timeline.clipMenu.beats.<find|split|cutTo>`,
+`timeline.clipMenu.beats.<1|2|4|8>`.
+
 Essential Sound: `essentialSound.inspect`, `essentialSound.setType {type: dialogue|music|sfx|ambience}`,
 `essentialSound.clearType`, `essentialSound.set {key, value}` or `{values: {key: value}}` (keys such as
 `repair.noise.on`, `repair.noise.amount` (0–10), `repair.humHz`, `clarity.eqPreset`, `clarity.enhanceTone`,

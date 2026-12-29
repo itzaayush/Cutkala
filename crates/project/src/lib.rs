@@ -11,6 +11,7 @@
 
 pub mod caption;
 pub mod effect;
+pub mod beats;
 pub mod essential;
 pub mod find;
 pub mod graphic;
@@ -560,6 +561,7 @@ impl Project {
             frame_hold: None,
             scale_to_frame: false,
             essential: None,
+            beats: None,
             multicam,
             time_interpolation: TimeInterpolation::default(),
             maintain_pitch: false,

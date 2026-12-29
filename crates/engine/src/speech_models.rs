@@ -2,8 +2,8 @@
 //! the licences the download notice discloses, and the download job's fetch with byte progress and
 //! Cancel.
 //!
-//! The catalogue, the consent gate and the verified download are craft-asr's
-//! ([`craft_asr::transcribe::models`], [`craft_asr::download_with`]). The model folder is
+//! The catalogue is craft-asr's ([`craft_asr::transcribe::models`]) and
+//! [`filmcraft_speech::catalogue`]. The model folder is
 //! FilmCraft's: `<data dir>/models/<id>/`, as [`crate::transcript::models_dir`] names it.
 
 use std::path::Path;
@@ -32,10 +32,68 @@ static WHISPER_LICENCES: &[LicenceLabel] = &[
     LicenceLabel { covers: "files", name: "Apache-2.0", stated_by: "Hugging Face", url: "https://www.apache.org/licenses/LICENSE-2.0" },
 ];
 
-/// The licences to disclose for catalogue model `m`. Every model in craft-asr's catalogue is one
-/// of OpenAI's Whisper checkpoints from OpenAI's Hugging Face repositories.
+/// The same weights in the smaller form the whisper.cpp project publishes them in.
+static SMALL_FILES_LICENCES: &[LicenceLabel] = &[
+    LicenceLabel { covers: "weights", name: "MIT", stated_by: "OpenAI", url: "https://github.com/openai/whisper/blob/main/LICENSE" },
+    LicenceLabel { covers: "files", name: "MIT", stated_by: "whisper.cpp", url: "https://github.com/ggml-org/whisper.cpp/blob/master/LICENSE" },
+];
+
+static HINGLISH_LICENCES: &[LicenceLabel] =
+    &[LicenceLabel { covers: "weights", name: "Apache-2.0", stated_by: "Oriserve", url: "https://www.apache.org/licenses/LICENSE-2.0" }];
+
+/// The licences to disclose for catalogue model `m`: one of OpenAI's Whisper checkpoints, from
+/// OpenAI's own repositories or in whisper.cpp's form, or the Hinglish one made from them.
 pub fn licences(m: &ModelInfo) -> &'static [LicenceLabel] {
-    if m.author == "OpenAI" { WHISPER_LICENCES } else { &[] }
+    match m.author {
+        "OpenAI" if filmcraft_speech::catalogue::own(m.id).is_some() => SMALL_FILES_LICENCES,
+        "OpenAI" => WHISPER_LICENCES,
+        filmcraft_speech::catalogue::APEX_AUTHOR => HINGLISH_LICENCES,
+        _ => &[],
+    }
+}
+
+/// Where how fast each model listens on this computer is kept.
+const PACE: &str = "pace.json";
+
+fn paces() -> std::collections::BTreeMap<String, f64> {
+    let file = crate::transcript::models_dir().map(|d| d.join(PACE));
+    file.and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Seconds that `model` needs for a second of sound: as measured here, else a guess.
+pub fn pace(model: &str) -> f64 {
+    use filmcraft_speech::catalogue::FAST;
+    static KNOWN: std::sync::Mutex<Option<std::collections::BTreeMap<String, f64>>> = std::sync::Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if known.is_none() || STALE.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        *known = Some(paces());
+    }
+    let guess = match (cfg!(target_os = "macos"), model == FAST) {
+        (true, true) => 0.05,
+        (true, false) => 0.12,
+        (false, true) => 0.25,
+        (false, false) => 0.8,
+    };
+    known.as_ref().and_then(|k| k.get(model)).copied().filter(|p| p.is_finite() && *p > 0.0).unwrap_or(guess)
+}
+
+static STALE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Remember that `model` took `seconds` for `sound` seconds of sound. A short piece says little.
+pub(crate) fn keep_pace(model: &str, sound: f64, seconds: f64) {
+    if sound < 10.0 || filmcraft_speech::catalogue::find(model).is_none() {
+        return;
+    }
+    let Some(dir) = crate::transcript::models_dir() else { return };
+    let mut all = paces();
+    let now = seconds / sound;
+    let kept = all.entry(model.to_string()).or_insert(now);
+    *kept = (*kept + now) / 2.0;
+    if let Ok(bytes) = serde_json::to_vec_pretty(&all)
+        && std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(PACE), bytes)).is_ok()
+    {
+        STALE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// The hidden file craft-asr takes its install lock on, and the provenance sidecar it writes.
@@ -134,77 +192,137 @@ pub fn remove(models_dir: &Path, m: &ModelInfo) -> std::io::Result<u64> {
     Ok(freed)
 }
 
-/// Download catalogue model `m` into its folder through craft-asr's verified downloader,
-/// reporting bytes to `prog` as they arrive and stopping when `prog.cancel` is set. The download
-/// job is the consent: the notice (or the agent) showed the size, source and licences first.
+/// Download catalogue model `m` into its folder, reporting bytes to `prog` as they arrive and stopping
+/// when `prog.cancel` is set. The download job is the consent: the notice (or the agent) showed the
+/// size, source and licences first.
+///
+/// A file arrives in a hidden file beside the model, which stays when the download stops, so the next
+/// one continues there. It becomes the model's file once its size and SHA-256 are right. (craft-asr's
+/// own download starts anew every time, and takes no file over 1 GB.)
 #[cfg(feature = "speech-download")]
 pub(crate) fn fetch(models_dir: &Path, m: &ModelInfo, prog: &filmcraft_export::Progress) -> std::result::Result<(), String> {
+    use craft_asr::transcribe::SpeechError;
     use std::sync::atomic::Ordering;
-    let manifest = m.manifest();
-    let mut consent = craft_asr::Consent::new();
-    consent.accept(&manifest).map_err(|e| format!("download: {e}"))?;
-    let transport = Progressive { inner: craft_asr::HttpTransport::new(), prog, base: std::cell::Cell::new(0) };
-    let mut progress = |done: u64, total: u64| {
-        transport.base.set(done);
-        prog.done.store(done, Ordering::Relaxed);
-        prog.total.store(total, Ordering::Relaxed);
+    let failed = |e: &dyn std::fmt::Display| match prog.cancel.load(Ordering::Relaxed) {
+        true => SpeechError::Cancelled.to_string(),
+        false => SpeechError::Download(e.to_string()).to_string(),
     };
-    match craft_asr::download_with(&consent, &manifest, &model_dir(models_dir, m), &transport, &mut progress) {
-        Ok(()) => Ok(()),
-        Err(_) if prog.cancel.load(Ordering::Relaxed) => Err(craft_asr::transcribe::SpeechError::Cancelled.to_string()),
-        Err(e) => Err(craft_asr::transcribe::SpeechError::Download(e.to_string()).to_string()),
-    }
-}
-
-/// craft-asr's HTTPS transport with byte progress and Cancel: craft-asr reports whole files only
-/// and has no cancel, so the body is counted, and refused once Cancel is pressed, as it is written.
-/// craft-asr then removes the temporary file and returns, and nothing is installed.
-#[cfg(feature = "speech-download")]
-struct Progressive<'a> {
-    inner: craft_asr::HttpTransport,
-    prog: &'a filmcraft_export::Progress,
-    /// Bytes of the files before this one.
-    base: std::cell::Cell<u64>,
-}
-
-#[cfg(feature = "speech-download")]
-impl craft_asr::Transport for Progressive<'_> {
-    fn fetch(&self, url: &str, sink: &mut dyn std::io::Write) -> std::result::Result<(), craft_asr::TransportError> {
-        use std::sync::atomic::Ordering;
-        if self.prog.cancel.load(Ordering::Relaxed) {
-            return Err(craft_asr::TransportError::new("stopped"));
+    let dir = model_dir(models_dir, m);
+    std::fs::create_dir_all(&dir).map_err(|e| failed(&e))?;
+    // one download into this folder at a time, also from another window of the app
+    let lock = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join(LOCK)).map_err(|e| failed(&e))?;
+    lock.try_lock().map_err(|_| failed(&"another download of this model is running"))?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .https_only(true)
+        // the certificates the computer trusts, as its browser does: also behind a company's proxy
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .timeout_connect(Some(std::time::Duration::from_secs(20)))
+        .timeout_recv_response(Some(std::time::Duration::from_secs(60)))
+        .timeout_per_read(Some(std::time::Duration::from_secs(60)))
+        .build()
+        .into();
+    prog.total.store(m.size(), Ordering::Relaxed);
+    let mut before = 0;
+    for file in m.files {
+        let whole = dir.join(file.name);
+        let intact = |path: &Path| {
+            std::fs::symlink_metadata(path).is_ok_and(|md| md.is_file() && md.len() == file.size)
+                && sha256(path).is_ok_and(|sum| sum.eq_ignore_ascii_case(file.sha256))
+        };
+        if !intact(&whole) {
+            *prog.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = format!("Downloading {}", file.name);
+            let kept = dir.join(format!(".{}.kept.part", file.name));
+            let mut open = |from: u64| -> std::io::Result<Part> {
+                let mut request = agent.get(file.url);
+                if from > 0 {
+                    request = request.header("Range", format!("bytes={from}-"));
+                }
+                let response = request.call().map_err(std::io::Error::other)?;
+                let partial = response.status().as_u16() == 206;
+                Ok(Part { from: if partial { from } else { 0 }, body: Box::new(response.into_body().into_reader()) })
+            };
+            let mut arrived = |bytes: u64| {
+                prog.done.store(before + bytes, Ordering::Relaxed);
+                !prog.cancel.load(Ordering::Relaxed)
+            };
+            continue_file(&kept, file.size, &mut open, &mut arrived).map_err(|e| failed(&format!("{}: {e}", file.name)))?;
+            if !intact(&kept) {
+                let _ = std::fs::remove_file(&kept);
+                return Err(failed(&format!("{} arrived damaged; try again", file.name)));
+            }
+            std::fs::rename(&kept, &whole).map_err(|e| failed(&e))?;
         }
-        let file = url.rsplit('/').next().unwrap_or(url);
-        *self.prog.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = format!("Downloading {file}");
-        let mut counted = Counted { sink, prog: self.prog, base: self.base.get(), written: 0 };
-        self.inner.fetch(url, &mut counted)
+        before += file.size;
+        prog.done.store(before, Ordering::Relaxed);
     }
+    Ok(())
 }
 
 #[cfg(feature = "speech-download")]
-struct Counted<'a, 'b> {
-    sink: &'b mut dyn std::io::Write,
-    prog: &'a filmcraft_export::Progress,
-    base: u64,
-    written: u64,
+fn sha256(path: &Path) -> std::io::Result<String> {
+    craft_asr::manifest::sha256_file(path).map(|(_, sum)| sum)
 }
 
-#[cfg(feature = "speech-download")]
-impl std::io::Write for Counted<'_, '_> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        use std::sync::atomic::Ordering;
-        if self.prog.cancel.load(Ordering::Relaxed) {
-            return Err(std::io::Error::other("stopped"));
+/// The rest of a file as a server sends it, from byte `from` on.
+#[cfg(any(feature = "speech-download", test))]
+struct Part {
+    from: u64,
+    body: Box<dyn std::io::Read>,
+}
+
+/// Bring `kept` to `size` bytes with what `open` gives after those it has. A connection that breaks is
+/// opened again a few times. `arrived` hears how many bytes there are and says whether to go on.
+#[cfg(any(feature = "speech-download", test))]
+fn continue_file(kept: &Path, size: u64, open: &mut dyn FnMut(u64) -> std::io::Result<Part>, arrived: &mut dyn FnMut(u64) -> bool) -> std::io::Result<()> {
+    use std::io::{Read as _, Write as _};
+    let stopped = || std::io::Error::other("stopped");
+    if std::fs::symlink_metadata(kept).is_ok_and(|m| !m.is_file() || m.len() > size) {
+        std::fs::remove_file(kept)?;
+    }
+    let mut keep = std::fs::OpenOptions::new().create(true).append(true).open(kept)?;
+    let mut have = keep.metadata()?.len();
+    let mut buffer = vec![0u8; 256 * 1024];
+    let mut failures = 0;
+    while have < size {
+        if !arrived(have) {
+            return Err(stopped());
         }
-        let n = self.sink.write(buf)?;
-        self.written = self.written.saturating_add(n as u64);
-        self.prog.done.store(self.base.saturating_add(self.written), Ordering::Relaxed);
-        Ok(n)
+        let before = have;
+        let broken = match open(have) {
+            Err(e) => Some(e),
+            Ok(mut part) => {
+                // a server that sends everything again: pass over what is here
+                let mut skip = have.saturating_sub(part.from);
+                loop {
+                    match part.body.read(&mut buffer) {
+                        Ok(0) => break None,
+                        Ok(n) => {
+                            let old = skip.min(n as u64);
+                            skip -= old;
+                            let new = &buffer[old as usize..n];
+                            if have + new.len() as u64 > size {
+                                return Err(std::io::Error::other("the file is larger than it should be"));
+                            }
+                            keep.write_all(new)?;
+                            have += new.len() as u64;
+                            if !arrived(have) {
+                                return Err(stopped());
+                            }
+                        }
+                        Err(e) => break Some(e),
+                    }
+                }
+            }
+        };
+        if have < size {
+            failures = if have > before { 1 } else { failures + 1 };
+            if failures > 3 {
+                return Err(broken.unwrap_or_else(|| std::io::Error::other("the download ended early")));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(if cfg!(test) { 1 } else { 1500 }));
+        }
     }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.sink.flush()
-    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -228,6 +346,39 @@ mod tests {
             revision: "",
             files: FILES,
         }
+    }
+
+    /// A download that was stopped goes on where it ended, and one that breaks is taken up again.
+    #[test]
+    fn a_stopped_download_continues() {
+        let root = tempfile::tempdir().unwrap();
+        let kept = root.path().join(".model.bin.kept.part");
+        let whole: Vec<u8> = (0..1_000_000u32).map(|i| (i % 251) as u8).collect();
+        let asked = std::cell::RefCell::new(Vec::new());
+        // each connection brings 300 000 bytes and then breaks
+        let mut open = |from: u64| {
+            asked.borrow_mut().push(from);
+            let end = whole.len().min(from as usize + 300_000);
+            Ok(Part { from, body: Box::new(std::io::Cursor::new(whole[from as usize..end].to_vec())) })
+        };
+        let size = whole.len() as u64;
+        assert!(continue_file(&kept, size, &mut open, &mut |have| have < 500_000).is_err());
+        let had = std::fs::metadata(&kept).unwrap().len();
+        assert!(had >= 500_000 && had < size);
+        asked.borrow_mut().clear();
+        continue_file(&kept, size, &mut open, &mut |_| true).unwrap();
+        assert!(std::fs::read(&kept).unwrap() == whole, "the whole file, in order");
+        assert_eq!(asked.borrow()[0], had, "only the rest was asked for");
+
+        // a server that always sends everything
+        std::fs::write(&kept, &whole[..1234]).unwrap();
+        let mut open = |_| Ok(Part { from: 0, body: Box::new(std::io::Cursor::new(whole.clone())) });
+        continue_file(&kept, size, &mut open, &mut |_| true).unwrap();
+        assert!(std::fs::read(&kept).unwrap() == whole);
+        assert!(continue_file(&root.path().join("small"), 10, &mut open, &mut |_| true).is_err(), "more than there should be");
+        // one that is not there
+        let mut gone = |_| Err(std::io::Error::other("404"));
+        assert!(continue_file(&root.path().join("gone"), 10, &mut gone, &mut |_| true).is_err());
     }
 
     #[test]

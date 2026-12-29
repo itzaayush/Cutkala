@@ -25,6 +25,9 @@ What is known about Insta360's .insv files (crates/sphere/src/insv.rs, own code)
 Adrian (MIT or Apache License 2.0), https://github.com/AdrianEddy/telemetry-parser, insta360-rs by OpenSpeleo
 (Apache License 2.0), https://github.com/OpenSpeleo/insta360-rs, and VR180-Silver-Bullet by silverqsy (MIT License),
 https://github.com/silverqsy/VR180-Silver-Bullet.
+Speech models are not part of Cutkala: it downloads them when the user agrees, and says whose they are. Whisper by
+OpenAI, MIT License, in the 8-bit form of the whisper.cpp project, MIT License; Whisper-Hindi2Hinglish-Apex by Oriserve,
+Apache License 2.0.
 Builds made with craft-fonts (CRAFT_FONTS_DIR; all official releases) also embed the fonts listed in
 https://github.com/storytold/craft-fonts/blob/main/ATTRIBUTION.md (BIZ UDPGothic, Shippori Mincho,
 BIZ UDMincho, Noto Sans CJK SC, Noto Sans Arabic, Noto Sans Thai, Noto Sans Georgian) — OFL-1.1. Their licence texts ship with the packages as OFL-<family>.txt.

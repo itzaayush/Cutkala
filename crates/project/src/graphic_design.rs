@@ -41,12 +41,45 @@ pub struct LayerExtra {
     /// Responsive Design – Position.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pin: Option<Pin>,
+    /// When each word of a caption is said, in seconds of the clip's source time. The highlight goes
+    /// from word to word at these times. Empty for any other text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub said: Vec<f32>,
 }
 
 impl LayerExtra {
     pub fn is_empty(&self) -> bool {
-        self.uid == 0 && self.runs.is_empty() && self.pin.is_none()
+        self.uid == 0 && self.runs.is_empty() && self.pin.is_none() && self.said.is_empty()
     }
+}
+
+/// The times of the words of `new`, where those of `old` were said at `said`: words that stay keep
+/// theirs, and what replaces others shares their time by length.
+pub fn adjust_said(old: &str, new: &str, said: &[f32]) -> Vec<f32> {
+    let (old, new): (Vec<&str>, Vec<&str>) = (old.split_whitespace().collect(), new.split_whitespace().collect());
+    if said.is_empty() || said.len() != old.len() || new.is_empty() {
+        return Vec::new();
+    }
+    if old.len() == new.len() {
+        return said.to_vec();
+    }
+    let most = old.len().min(new.len());
+    let head = old.iter().zip(&new).take(most).take_while(|(a, b)| a == b).count();
+    let tail = old.iter().rev().zip(new.iter().rev()).take(most - head).take_while(|(a, b)| a == b).count();
+    let changed = &new[head..new.len() - tail];
+    let letters = |words: &[&str]| words.iter().map(|w| w.chars().count() + 1).sum::<usize>() as f32;
+    // a word put in where none was taken out shares the time of the one before it
+    let (first, words) = if old.len() - tail == head && head > 0 { (head - 1, &new[head - 1..new.len() - tail]) } else { (head, changed) };
+    let from = said.get(first).copied().unwrap_or(0.0);
+    let to = said.get(old.len() - tail).copied().unwrap_or_else(|| from + (letters(&old[first..]) * 0.07).max(0.3));
+    let mut out = said[..first].to_vec();
+    let mut before = 0.0;
+    for w in words {
+        out.push(from + (to - from) * before / letters(words).max(1.0));
+        before += letters(&[w]);
+    }
+    out.extend(&said[old.len() - tail..]);
+    out
 }
 
 /// Character formatting overrides (None = inherit the layer's value).
@@ -560,6 +593,18 @@ pub type SourceGraphics = BTreeMap<crate::ItemId, SourceGraphic>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corrected_words_keep_their_times() {
+        let said = [0.0, 0.5, 1.0, 1.5];
+        assert_eq!(adjust_said("a b c d", "a x c d", &said), said);
+        assert_eq!(adjust_said("a b c d", "a bb bb c d", &said), [0.0, 0.5, 0.75, 1.0, 1.5]);
+        assert_eq!(adjust_said("a b c d", "a c d", &said), [0.0, 1.0, 1.5]);
+        assert_eq!(adjust_said("a b c d", "a b c n d", &said), [0.0, 0.5, 1.0, 1.25, 1.5]);
+        let longer = adjust_said("a b", "a b c", &[0.0, 0.5]);
+        assert!(longer.len() == 3 && longer[1] == 0.5 && longer[2] > 0.5, "{longer:?}");
+        assert!(adjust_said("a b", "", &[0.0, 0.5]).is_empty() && adjust_said("a b", "a", &[]).is_empty());
+    }
     use filmcraft_time::TICKS_PER_SECOND;
 
     fn sec(s: f64) -> Tick {

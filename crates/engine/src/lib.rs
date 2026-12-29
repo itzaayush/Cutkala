@@ -11,6 +11,8 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
 pub mod aaf_omf;
+pub mod auto_captions;
+pub mod beats;
 pub mod autosave;
 pub mod camera;
 pub mod captions;
@@ -747,6 +749,10 @@ pub struct Session {
     pub(crate) pending_reads: media_watch::PendingReads,
     /// Background transcriptions whose transcripts are stored when they finish.
     pub transcribe_jobs: Vec<transcript::PendingTranscribe>,
+    /// Captions being made from speech in the background.
+    pub(crate) caption_job: Option<auto_captions::Pending>,
+    /// Beats being looked for in the background.
+    pub(crate) beat_job: Option<beats::Pending>,
     /// How many times each media item's file was reread at the same path (`media.refreshChanged`),
     /// so a background transcription can tell its audio was replaced while it ran.
     pub(crate) media_revisions: std::collections::HashMap<ItemId, u64>,
@@ -935,6 +941,8 @@ impl Session {
             hdr_peaks: Default::default(),
             pending_reads: Default::default(),
             transcribe_jobs: Vec::new(),
+            caption_job: None,
+            beat_job: None,
             media_revisions: Default::default(),
             transcript_revisions: Default::default(),
             presets: Default::default(),
@@ -1046,6 +1054,8 @@ impl Session {
         sphere::poll(self);
         self.poll_reads();
         transcript::poll(self);
+        auto_captions::poll(self);
+        beats::poll(self);
         export_tools::pump_queue(self, false);
         panels::log_jobs(self);
         self.watch_cache();
@@ -1184,6 +1194,12 @@ impl Session {
         // the session before a transcription's result is stored wins, so the next poll stores nothing
         if self.exec_depth == 0 && !self.transcribe_jobs.is_empty() && id != "jobs.cancel" {
             transcript::poll(self);
+        }
+        if self.exec_depth == 0 && self.caption_job.is_some() && id != "jobs.cancel" {
+            auto_captions::poll(self);
+        }
+        if self.exec_depth == 0 && self.beat_job.is_some() && id != "jobs.cancel" {
+            beats::poll(self);
         }
         let journal = spec.journal && !commands::reports_only(id, &params);
         if self.exec_depth == 0 && journal && self.trim_play.active() {

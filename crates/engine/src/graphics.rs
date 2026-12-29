@@ -285,6 +285,7 @@ fn apply_props(e: &mut EffectInstance, props: &serde_json::Map<String, Value>, m
             && let Some(x) = e.layer.as_mut()
         {
             x.runs = filmcraft_project::graphic_design::adjust_runs(a, b, &x.runs);
+            x.said = filmcraft_project::graphic_design::adjust_said(a, b, &x.said);
         }
     }
     Ok(counts)
