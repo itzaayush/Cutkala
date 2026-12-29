@@ -409,7 +409,11 @@ fn beats(ui: &mut egui::Ui, actions: &Actions, items: &[TrackItem], progress: Op
                 return;
             };
             Text::new(tlf!("{bpm} beats per minute, {n} marked", bpm = b.bpm.round(), n = b.shown().count())).show(ui);
-            let entries = [Entry::new(1, tl!("Every Beat")), Entry::new(2, tl!("Every 2nd")), Entry::new(4, tl!("Every Bar"))];
+            let entries = [
+                Entry::new(1, tl!("Every Beat")).full_key("beats.every.1"),
+                Entry::new(2, tl!("Every 2nd")).full_key("beats.every.2"),
+                Entry::new(4, tl!("Every Bar")).full_key("beats.every.4"),
+            ];
             let out = Segmented::new(tl!("Marked beats"), Bind::given(u32::from(b.every)), &entries).automation_key("beats.every").show(ui);
             for event in out.events {
                 if let Some(n) = event.value().copied() {

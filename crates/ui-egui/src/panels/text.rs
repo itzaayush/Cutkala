@@ -139,35 +139,16 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     });
 }
 
-/// Captions made from speech, or the subtitles of a caption track; a switch between them when there is
-/// such a track.
+/// Captions made from speech, or the subtitles of a caption track, which come first where there are
+/// such and nothing was made from speech. Each page leads to the other.
 fn captions_tab(app: &mut FilmcraftApp, ui: &mut egui::Ui, body: Rect) {
-    use craft::ui::choice::Segmented;
-    use craft::ui::contract::{Bind, Entry, Pad, Props as _, Show as _, ShowContainer as _, Sizing};
-    use craft::ui::layout_components::Stack;
-
-    let tracks = app.session.active_sequence().is_some_and(|q| !q.caption_tracks.is_empty());
+    let Some(seq) = app.session.active_sequence() else { return captions::show(app, ui, body) };
+    let tracks = !seq.caption_tracks.is_empty();
     let made = filmcraft_engine::auto_captions::titles(&app.session).next().is_some();
-    if app.session.active_sequence().is_none() {
-        return captions::show(app, ui, body);
-    }
-    let mut subtitles = tracks && app.ui.caption_subtitles.unwrap_or(!made);
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt("text-captions"));
-    if tracks {
-        let entries = [Entry::new(false, tl!("From Speech").to_string()), Entry::new(true, tl!("Subtitle Track").to_string())];
-        Stack::new().pad(Pad::Regular).fill_width().show(&mut child, |ui, _| {
-            Segmented::new(tl!("Kind of captions"), Bind::bound(&mut subtitles), &entries)
-                .sizing(Sizing::FillWidth)
-                .automation_key("text.captions.kind")
-                .show(ui);
-        });
-        app.ui.caption_subtitles = Some(subtitles);
-    }
-    if subtitles {
-        let rest = child.available_rect_before_wrap();
-        captions::show(app, &mut child, rest);
+    if tracks && app.ui.caption_subtitles.unwrap_or(!made) {
+        captions::show(app, ui, body);
     } else {
-        maker::show(app, &mut child);
+        maker::show(app, &mut ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt("text-captions")));
     }
 }
 

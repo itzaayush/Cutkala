@@ -10,7 +10,7 @@ fn an_empty_captions_tab_offers_speech_and_subtitles() {
     d.ok("ui.panel.show", json!({"panel": "Text"}));
     d.ok("ui.click", json!({"id": "text.tab.Captions"}));
     d.frames(5);
-    let panel = d.expect_rect("text.tab.Captions");
+    let panel = d.rect("text.tab.Captions").expect("the tab");
     for id in [
         "text.maker.language",
         "text.maker.quality",
@@ -27,7 +27,10 @@ fn an_empty_captions_tab_offers_speech_and_subtitles() {
     d.click("text.captions.newTrack");
     d.frames(3);
     assert!(d.has("text.captions.search") && !d.has("text.maker.make"));
-    d.click("text.captions.kind.0");
+    d.app().ui.caption_subtitles = Some(false);
     d.frames(2);
     assert!(d.has("text.maker.make") && !d.has("text.captions.search"));
+    d.click("text.captions.showTrack");
+    d.frames(2);
+    assert!(d.has("text.captions.search"));
 }

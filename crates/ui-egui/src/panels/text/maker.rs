@@ -19,6 +19,7 @@ use craft::ui::layout_components::{Row, Stack};
 use craft::ui::list::{LeadColumn, List, ListRow, RowEvent};
 use craft::ui::notices::{Notice, NoticeAction, NoticeLayout};
 use craft::ui::pickers::Select;
+use craft::ui::primitives::SubmitKey;
 use craft::ui::style::{SurfaceKind, TypeRole};
 use craft::ui::text::{FieldLook, TextField};
 use filmcraft_engine::auto_captions::{self as captions, Choices};
@@ -27,35 +28,40 @@ use serde_json::{Value, json};
 
 use crate::FilmcraftApp;
 
-/// The languages offered, by code and in their own words. Whisper knows more; these are the ones it is
-/// good at and people here ask for.
-const LANGUAGES: &[(&str, &str)] = &[
-    ("en", "English"),
-    ("hi", "हिन्दी (Hindi)"),
-    ("hi-Latn", "Hinglish (Hindi in Latin letters)"),
-    ("bn", "বাংলা (Bengali)"),
-    ("gu", "ગુજરાતી (Gujarati)"),
-    ("kn", "ಕನ್ನಡ (Kannada)"),
-    ("ml", "മലയാളം (Malayalam)"),
-    ("mr", "मराठी (Marathi)"),
-    ("pa", "ਪੰਜਾਬੀ (Punjabi)"),
-    ("ta", "தமிழ் (Tamil)"),
-    ("te", "తెలుగు (Telugu)"),
-    ("ur", "اردو (Urdu)"),
-    ("ar", "العربية (Arabic)"),
-    ("de", "Deutsch"),
-    ("es", "Español"),
-    ("fr", "Français"),
-    ("id", "Bahasa Indonesia"),
-    ("it", "Italiano"),
-    ("ja", "日本語"),
-    ("ko", "한국어"),
-    ("nl", "Nederlands"),
-    ("pt", "Português"),
-    ("ru", "Русский"),
-    ("tr", "Türkçe"),
-    ("zh", "中文"),
-];
+/// The languages offered, by code. Whisper knows more; these are the ones it is good at and people
+/// here ask for. Their names are English ones, which every interface font can draw.
+fn languages() -> Vec<Entry<String>> {
+    [
+        ("auto", tl!("Automatic")),
+        ("en", tl!("English")),
+        ("hi", tl!("Hindi")),
+        ("hi-Latn", tl!("Hinglish (Hindi in Latin letters)")),
+        ("bn", tl!("Bengali")),
+        ("gu", tl!("Gujarati")),
+        ("kn", tl!("Kannada")),
+        ("ml", tl!("Malayalam")),
+        ("mr", tl!("Marathi")),
+        ("pa", tl!("Punjabi")),
+        ("ta", tl!("Tamil")),
+        ("te", tl!("Telugu")),
+        ("ur", tl!("Urdu")),
+        ("ar", tl!("Arabic")),
+        ("zh", tl!("Chinese")),
+        ("nl", tl!("Dutch")),
+        ("fr", tl!("French")),
+        ("de", tl!("German")),
+        ("id", tl!("Indonesian")),
+        ("it", tl!("Italian")),
+        ("ja", tl!("Japanese")),
+        ("ko", tl!("Korean")),
+        ("pt", tl!("Portuguese")),
+        ("ru", tl!("Russian")),
+        ("es", tl!("Spanish")),
+        ("tr", tl!("Turkish")),
+    ]
+    .map(|(code, name)| Entry::new(code.to_string(), name.to_string()))
+    .into()
+}
 
 /// A length of time as people say it.
 pub(crate) fn about(seconds: f64) -> String {
@@ -97,9 +103,7 @@ fn making(app: &mut FilmcraftApp, ui: &mut egui::Ui, id: u64) {
 /// The choices. What to run for what was changed.
 fn form(app: &mut FilmcraftApp, ui: &mut egui::Ui, choices: &mut Choices, any: bool) -> Vec<(String, Value)> {
     let mut actions = Vec::new();
-    let languages: Vec<Entry<String>> = std::iter::once(Entry::new("auto".to_string(), tl!("Automatic").to_string()))
-        .chain(LANGUAGES.iter().map(|(code, name)| Entry::new((*code).to_string(), (*name).to_string())))
-        .collect();
+    let languages = languages();
     let qualities = [Entry::new("best".to_string(), tl!("Best").to_string()), Entry::new("fast".to_string(), tl!("Fast").to_string())];
     let styles: Vec<Entry<String>> = filmcraft_project::text_style::builtin_styles()
         .iter()
@@ -195,6 +199,8 @@ fn list(app: &FilmcraftApp, ui: &mut egui::Ui) -> Vec<(String, Value)> {
             let field = TextField::new(tl!("Caption words"), Bind::given(before.clone()))
                 .lines(1)
                 .max_lines(4)
+                .submits()
+                .submit_key(SubmitKey::Enter)
                 .look(FieldLook::Inline)
                 .automation_key(format!("text.maker.{clip}.text"));
             let actions = actions.clone();
@@ -221,6 +227,26 @@ fn list(app: &FilmcraftApp, ui: &mut egui::Ui) -> Vec<(String, Value)> {
     out
 }
 
+/// The way to subtitles as a track of their own: the one there is, or for files people bring.
+fn subtitles(app: &mut FilmcraftApp, ui: &mut egui::Ui, any: bool, actions: &mut Vec<(String, Value)>) {
+    let tracks = app.session.active_sequence().is_some_and(|q| !q.caption_tracks.is_empty());
+    if tracks {
+        if Button::new(tl!("Show Subtitle Track")).automation_key("text.captions.showTrack").show(ui).clicked() {
+            app.ui.caption_subtitles = Some(true);
+        }
+    } else if !any {
+        Text::new(tl!("Or use subtitles as a separate track:")).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+        Row::new().fill_width().show(ui, |ui, _| {
+            if Button::new(tl!("Import Subtitle File…")).automation_key("text.captions.import").show(ui).clicked() {
+                actions.push(("captions.import".into(), json!({})));
+            }
+            if Button::new(tl!("New Subtitle Track")).automation_key("text.captions.newTrack").show(ui).clicked() {
+                actions.push(("captions.newTrack".into(), json!({})));
+            }
+        });
+    }
+}
+
 pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let mut choices = chosen(app);
     let running = captions::running(&app.session);
@@ -235,23 +261,11 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                 crate::panels::speech_model::show(app, ui);
             } else {
                 actions.extend(form(app, ui, &mut choices, any));
+                subtitles(app, ui, any, &mut actions);
             }
         });
         if any {
             actions.extend(list(app, ui));
-        } else if running.is_none() && !asking && app.session.active_sequence().is_some_and(|q| q.caption_tracks.is_empty()) {
-            // subtitles as a track of their own, for files people bring
-            Stack::new().pad(Pad::Regular).fill_width().show(ui, |ui, _| {
-                Text::new(tl!("Or use subtitles as a separate track:")).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
-                Row::new().fill_width().show(ui, |ui, _| {
-                    if Button::new(tl!("Import Subtitle File…")).automation_key("text.captions.import").show(ui).clicked() {
-                        actions.push(("captions.import".into(), json!({})));
-                    }
-                    if Button::new(tl!("New Subtitle Track")).automation_key("text.captions.newTrack").show(ui).clicked() {
-                        actions.push(("captions.newTrack".into(), json!({})));
-                    }
-                });
-            });
         }
     });
     app.ui.caption_choices = Some(choices);

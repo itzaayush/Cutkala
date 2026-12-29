@@ -65,9 +65,9 @@ fn one_button_makes_captions_that_can_be_corrected_and_restyled() {
 
     let first = auto_captions::titles(&d.app().session).next().unwrap().0.id.0;
     d.click(&format!("text.maker.{first}.text"));
-    d.key(egui::Key::A, egui::Modifiers::COMMAND);
+    d.ok("ui.key", json!({"key": "A", "command": true}));
     d.ok("ui.type", json!({"text": "Hello our"}));
-    d.key(egui::Key::Enter, egui::Modifiers::NONE);
+    d.ok("ui.key", json!({"key": "Enter"}));
     d.frames(3);
     assert_eq!((d.texts()[0].as_str(), d.steps()), ("Hello our", steps + 2));
 
@@ -108,7 +108,7 @@ fn the_beats_of_music_are_chosen_in_essential_sound() {
     d.frames(3);
     let shown = |d: &mut Driver, clip: ClipId| d.app().session.active_sequence().unwrap().find_item(clip).unwrap().1.beats.as_ref().map(|b| b.shown().count());
     assert_eq!(shown(&mut d, clip), Some(8));
-    d.ok("ui.click", json!({"id": "beats.every.2"}));
+    d.ok("ui.click", json!({"id": "beats.every.4"}));
     d.frames(2);
     assert_eq!(shown(&mut d, clip), Some(2), "every bar");
     d.ok("ui.click", json!({"id": "beats.clear"}));

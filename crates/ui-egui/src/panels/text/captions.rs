@@ -22,6 +22,8 @@ pub(super) fn font_picker(ui: &mut egui::Ui, font: &str) -> Option<String> {
 
 #[derive(Clone, Debug, PartialEq)]
 enum TrackPick {
+    /// The page of captions made from speech.
+    Speech,
     Track(filmcraft_project::TrackId),
     New(CaptionFormat),
 }
@@ -58,18 +60,6 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         return;
     };
     if seq.caption_tracks.is_empty() {
-        use craft::behavior::IconId;
-        use craft::ui::notices::{NoticeAction, NoticeIcon};
-        use craft::ui::primitives::IconSpec;
-
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-        let notice = crate::panels::empty_state(tl!("Create a caption track or import a caption file."))
-            .icon(NoticeIcon::Custom(IconSpec::svg(IconId::new("captions"))))
-            .title(tl!("Add captions"))
-            .action(NoticeAction::command("captions.newTrack").part("newTrack"))
-            .action(NoticeAction::command("captions.import").part("import"))
-            .automation_key("text.captions");
-        crate::panels::show_feature_empty_state(notice, &mut child);
         return;
     }
     let format = TimeFormat::timecode(seq.settings.frame_rate).drop_frame(seq.settings.drop_frame).display(seq.settings.display);
@@ -113,6 +103,7 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     .map(|(i, tr)| Entry::new(TrackPick::Track(tr.id), format!("C{} · {}", i + 1, tr.name)))
                     .collect();
                 entries.push(Entry::separator());
+                entries.push(Entry::new(TrackPick::Speech, tl!("Captions from Speech…").to_string()).full_key("text.captions.speech"));
                 entries.extend(
                     CaptionFormat::ALL.into_iter().map(|format| Entry::new(TrackPick::New(format), tlf!("New {format} track", format = format_label(format)))),
                 );
@@ -120,6 +111,7 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     Select::new(tl!("Caption track"), Bind::given(TrackPick::Track(track.id)), &entries).automation_key("text.captions.track").show(ui).value()
                 {
                     match picked {
+                        TrackPick::Speech => app.ui.caption_subtitles = Some(false),
                         TrackPick::Track(id) => app.ui.caption_track = Some(*id),
                         TrackPick::New(format) => actions.push(("captions.newTrack".into(), json!({"format": format.label()}))),
                     }
