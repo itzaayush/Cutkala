@@ -103,7 +103,7 @@ fn panel_body(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let e = it.effects[idx].clone();
     // HDR mode: the sequence's working space is Rec. 2100 PQ or HLG
     let hdr = app.session.active_sequence().is_some_and(|q| q.settings.color.working.is_hdr());
-    let mt = crate::panels::effect_controls::effect_time_now(&it, app.session.playhead());    Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| {
+    let mt = crate::panels::effect_controls::effect_time_now(&it, app.session.playhead());    Stack::new().fill().scroll(Scroll::vertical()).gap(Gap::Tight).show(ui, |ui, _| {
         presets(ui, app);
         grade_section(ui, app, &e, ("Basic Correction", "basic_on", "basic"), clip, |ui, app| {
             lut_select(ui, app, &e, "input_lut", tl!("Input LUT"), (true, clip));

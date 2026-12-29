@@ -47,6 +47,16 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, target: &ParamTarg
     let since = crate::retouch::Since::now(ui);
     let row = ui.max_rect();
     cell(app, ui, target, pd, value);
+    // the numbers on the line of the row's name
+    let mut low = None;
+    since.each(ui.ctx(), |_, shape| {
+        if let egui::Shape::Text(text) = shape {
+            low.get_or_insert(row.center().y - text.visual_bounding_rect().center().y);
+        }
+    });
+    if let Some(by) = low.filter(|by| (1.0..6.0).contains(&by.abs())) {
+        since.each(ui.ctx(), |_, shape| shape.translate(egui::vec2(0.0, by)));
+    }
     // only a changed value has the accent; the place of a clip and its anchor differ from clip to clip
     if *value == pd.default || matches!(pd.id, "position" | "anchor") {
         crate::inspector::mark(ui, since, row.expand(4.0), false);

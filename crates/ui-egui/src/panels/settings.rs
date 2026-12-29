@@ -2,10 +2,10 @@
 //! menu bar; General is Cmd+,): the framework's [`PreferencesWindow`] over the engine's field
 //! schema ([`filmcraft_engine::settings::categories`]). Edits go to a draft (`UiState::settings`,
 //! serde so `ui.inspect` / `ui.set` reach it) and are applied with `prefs.set` on OK. The window is
-//! laid out as production's dialog ([`PreferencesLayout::ClassicFooter`]): the framed category list, framed
-//! groups, no search field, Help / Reset… / Cancel / OK across the foot.
+//! laid out as a list of pages with a search field ([`PreferencesLayout::Paged`]); a page holds one or more
+//! categories ([`PAGES`]). What Appearance changes shows at once, and Cancel takes it back.
 //!
-//! Automation ids: `settings.help`, `settings.reset`, `settings.cancel` and `settings.ok` are the
+//! Automation ids: `settings.appearance.mode.<dark|light|auto>`, `settings.appearance.accent.<name>`; `settings.reset`, `settings.cancel` and `settings.ok` are the
 //! window's footer buttons; controls of custom rows are keyed
 //! `settings.<key>` (`settings.<key>.browse` for folder fields, `settings.labels.colors.<label>.name`
 //! and `.color`, `settings.mediaCache.clean`).
@@ -102,11 +102,6 @@ impl ColorPick {
         let value = craft::color_ui::ui::PickedColor::rgb(request.color.unwrap_or(Srgba::BLACK));
         ColorPick { request, value }
     }
-}
-
-/// The Help page of the Settings window.
-fn help_url() -> String {
-    format!("{}/blob/main/docs/project-files.md#settings", crate::links::GITHUB)
 }
 
 /// Keys the Appearance page draws itself (the suite's mode, themes, favourites and contrast).
@@ -397,7 +392,7 @@ impl<'a> SettingsModel<'a> {
         parts.sort_by_key(|c| (c.id != self.draft.page, c.id != main.id));
         let (title, icon) = page_look(main);
         let several = parts.len() > 1;
-        let groups = parts.into_iter().flat_map(|c| self.groups(c, several.then(|| t(c.title)))).collect();
+        let groups = parts.into_iter().flat_map(|c| self.groups(c, (several && c.id != main.id).then(|| t(c.title)))).collect();
         let arrangement = match main.columns {
             settings::Columns::Stacked => PageArrangement::Stacked,
             settings::Columns::Two => PageArrangement::Two,
@@ -414,7 +409,7 @@ impl<'a> SettingsModel<'a> {
         for row in c.rows {
             if let Row::Group(title, inner) = row {
                 if !loose.is_empty() {
-                    groups.push(GroupSpec::new(name, std::mem::take(&mut loose)));
+                    groups.push(GroupSpec::new(name.filter(|_| groups.is_empty()), std::mem::take(&mut loose)));
                 }
                 let mut rows = Vec::new();
                 inner.iter().for_each(|r| self.push_row(r, &mut rows));
@@ -424,7 +419,7 @@ impl<'a> SettingsModel<'a> {
             }
         }
         if !loose.is_empty() {
-            groups.push(GroupSpec::new(name, loose));
+            groups.push(GroupSpec::new(name.filter(|_| groups.is_empty()), loose));
         }
         groups
     }
@@ -1196,7 +1191,6 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut Ui) -> bool {
                 .size(egui::vec2(880.0, 640.0))
                 .hide_apply()
                 .embedded()
-                .help(help_url())
                 .automation_key("settings")
                 .show(ui, &mut model)
         },

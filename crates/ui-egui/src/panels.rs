@@ -222,8 +222,14 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: PanelKind, rect: egui:
         PanelKind::Markers => misc::markers(app, ui, rect),
         PanelKind::Info => info::show(app, ui),
         PanelKind::MediaBrowser => media_browser::show(app, ui),
-        PanelKind::AudioTrackMixer => mixer::track_mixer(app, ui),
-        PanelKind::AudioClipMixer => mixer::clip_mixer(app, ui),
+        // a fader's place says how loud it is; the accent is left for what plays and what was chosen
+        PanelKind::AudioTrackMixer | PanelKind::AudioClipMixer => craft::ui::runtime::env::with_env(
+            ui,
+            |env| {
+                env.values.set(craft::ui::style::TrackFill::Muted);
+            },
+            |ui| if p == PanelKind::AudioTrackMixer { mixer::track_mixer(app, ui) } else { mixer::clip_mixer(app, ui) },
+        ),
         PanelKind::LumetriScopes => scopes::show(app, ui, rect),
         PanelKind::Metadata => metadata::show(app, ui, rect),
         PanelKind::Timecode => timecode::show(app, ui, rect),

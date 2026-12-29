@@ -12,7 +12,7 @@ use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
 use craft::ui::choice::Segmented;
 use craft::ui::contract::{
-    Bind, CollectionEvent, Entry, Gap, LabelScheme, Pad, Politeness, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+    Bind, CollectionEvent, Entry, Gap, LabelScheme, Pad, Politeness, Props as _, Scroll, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
 use craft::ui::display::{Progress, Shade, Text};
 use craft::ui::form::{Field, FieldGroup};
@@ -141,6 +141,12 @@ fn form(app: &mut FilmcraftApp, ui: &mut egui::Ui, choices: &mut Choices, any: b
             actions.push(("captions.look".into(), json!({"style": look, "wait": false})));
         }
     }
+    actions
+}
+
+/// What it will take, the button that starts it, and where it happens.
+fn make_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, choices: &Choices, any: bool) -> Vec<(String, Value)> {
+    let mut actions = Vec::new();
     let about = captions::plan_for(&app.session, choices).map(|plan| {
         let mut parts = vec![plan.model.name.to_string()];
         if !plan.ready {
@@ -242,6 +248,8 @@ fn subtitles(app: &mut FilmcraftApp, ui: &mut egui::Ui, any: bool, actions: &mut
     }
 }
 
+/// The height of the button that makes captions with the lines around it.
+const FOOT: f32 = 98.0;
 /// The choices are unfolded although there are captions.
 const AGAIN: &str = "captions:again";
 
@@ -251,13 +259,28 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let asking = app.ui.speech_download.as_ref().is_some_and(|d| d.then_command == "captions.make");
     let any = captions::titles(&app.session).next().is_some();
     let mut actions = Vec::new();
+    if running.is_none() && !asking && !any {
+        // the button stays in sight however low the panel is
+        let room = ui.available_rect_before_wrap();
+        let foot = room.with_min_y((room.bottom() - FOOT).max(room.top()));
+        Stack::new().pad(Pad::Regular).fill().scroll(Scroll::vertical()).show_at(ui, room.with_max_y(foot.top()), |ui, _| {
+            Text::new(tl!("Captions from speech")).role(TypeRole::BodyStrong).show(ui);
+            Text::new(tl!("Cutkala listens to your video and writes down what is said, word by word.")).shade(Shade::Muted).show(ui);
+            actions.extend(form(app, ui, &mut choices, any));
+            subtitles(app, ui, any, &mut actions);
+        });
+        Stack::new().pad(Pad::Regular).fill().show_at(ui, foot, |ui, _| actions.extend(make_row(app, ui, &choices, any)));
+        app.ui.caption_choices = Some(choices);
+        super::run(app, ui, actions);
+        return;
+    }
     Stack::new().fill().show(ui, |ui, _| {
         Stack::new().pad(Pad::Regular).fill_width().gap(Gap::Item).show(ui, |ui, _| {
             if let Some(id) = running {
                 making(app, ui, id);
             } else if asking {
                 crate::panels::speech_model::show(app, ui);
-            } else if any {
+            } else {
                 // what was made comes first; how it is made waits behind its title
                 let mut open = app.ui.expanded_fx.iter().any(|k| k == AGAIN);
                 let group = crate::inspector::Group {
@@ -268,16 +291,14 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                     changed: false,
                     reset: None,
                 };
-                crate::inspector::group(ui, group, |ui| actions.extend(form(app, ui, &mut choices, any)));
+                crate::inspector::group(ui, group, |ui| {
+                    actions.extend(form(app, ui, &mut choices, any));
+                    actions.extend(make_row(app, ui, &choices, any));
+                });
                 app.ui.expanded_fx.retain(|k| k != AGAIN);
                 if open {
                     app.ui.expanded_fx.push(AGAIN.to_owned());
                 }
-                subtitles(app, ui, any, &mut actions);
-            } else {
-                Text::new(tl!("Captions from speech")).role(TypeRole::BodyStrong).show(ui);
-                Text::new(tl!("Cutkala listens to your video and writes down what is said, word by word.")).shade(Shade::Muted).show(ui);
-                actions.extend(form(app, ui, &mut choices, any));
                 subtitles(app, ui, any, &mut actions);
             }
         });

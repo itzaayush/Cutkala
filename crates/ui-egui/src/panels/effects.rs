@@ -37,6 +37,67 @@ pub(super) struct Row {
     /// The effect runs on the GPU: a gauge icon at the row's end, after the text badges.
     accelerated: bool,
     texture: Option<egui::TextureId>,
+    /// An effect's icon: what kind of thing it does.
+    icon: &'static str,
+}
+
+/// The icon of a folder by what is in it, and of the effects in it.
+fn folder_icon(key: &str) -> &'static str {
+    let (top, sub) = key.split_once('/').unwrap_or((key, ""));
+    match (top, sub) {
+        ("Presets", "") => "sparkles",
+        ("Presets", _) => "folder",
+        (filmcraft_project::vtransition::COLOR_PRESETS_FOLDER_KEY, _) => "palette",
+        ("Audio Effects", "") => "audio",
+        ("Audio Transitions", "") => "chart_line",
+        ("Video Effects", "") => "wand_sparkles",
+        ("Video Transitions", "") => "blend",
+        ("Legacy", _) => "clock",
+        (_, sub) => kind_icon(sub),
+    }
+}
+
+fn kind_icon(sub: &str) -> &'static str {
+    const KINDS: &[(&str, &str)] = &[
+        ("Blur", "droplet"),
+        ("Color", "palette"),
+        ("Adjust", "adjustments"),
+        ("Image Control", "adjustments"),
+        ("Distort", "perspective_crop"),
+        ("Generate", "sparkles"),
+        ("Keying", "scissors"),
+        ("Noise", "scan_line"),
+        ("Perspective", "cube"),
+        ("Styl", "brush"),
+        ("Time", "clock"),
+        ("Transform", "move"),
+        ("Transition", "blend"),
+        ("Utility", "wrench"),
+        ("Channel", "layers"),
+        ("Immersive", "sphere"),
+        ("Dissolve", "blend"),
+        ("Wipe", "square_half"),
+        ("Slide", "slide"),
+        ("Push", "slide"),
+        ("Zoom", "zoom_in"),
+        ("Iris", "circle"),
+        ("Page", "file"),
+        ("3D", "cube"),
+        ("Animation", "play"),
+        ("Amplitude", "volume"),
+        ("Compress", "volume"),
+        ("Delay", "remix"),
+        ("Echo", "remix"),
+        ("EQ", "adjustments"),
+        ("Filter", "adjustments"),
+        ("Modulation", "zigzag"),
+        ("Reduction", "wand"),
+        ("Restoration", "wand"),
+        ("Reverb", "ambience"),
+        ("Pitch", "music_note"),
+        ("Crossfade", "chart_line"),
+    ];
+    KINDS.iter().find(|(part, _)| sub.contains(part)).map_or("fx", |(_, icon)| icon)
 }
 impl Row {
     pub(super) fn leaf(kind: RowKind, label: String, depth: usize) -> Self {
@@ -53,6 +114,7 @@ impl Row {
             badges: Vec::new(),
             accelerated: false,
             texture: None,
+            icon: "fx",
         }
     }
     pub(super) fn folder(key: String, label: String, depth: usize, open: bool, preset: bool) -> Self {
@@ -187,7 +249,11 @@ fn rows(app: &mut FilmcraftApp, ctx: &egui::Context, filter: &str) -> Vec<Row> {
             for d in items.iter().filter(|d| d.category.get(1).copied().unwrap_or("") == sub) {
                 let mut row = Row::leaf(RowKind::Effect(d.id.into()), d.name.into(), if sub.is_empty() { 1 } else { 2 });
                 row.legacy = d.category.first() == Some(&"Legacy");
-                row.transition = matches!(d.kind, filmcraft_project::EffectKind::VideoTransition | filmcraft_project::EffectKind::AudioTransition);
+                row.icon = match kind_icon(sub) {
+                    "fx" if row_is_transition(d) => "blend",
+                    icon => icon,
+                };
+                row.transition = row_is_transition(d);
                 for (on, text, name) in [(d.yuv, "YUV", "YUV"), (d.float32, "32", "32-bit")] {
                     if on {
                         row.badges.push((text, name));
@@ -199,6 +265,10 @@ fn rows(app: &mut FilmcraftApp, ctx: &egui::Context, filter: &str) -> Vec<Row> {
         }
     }
     rows
+}
+
+fn row_is_transition(d: &filmcraft_project::EffectDef) -> bool {
+    matches!(d.kind, filmcraft_project::EffectKind::VideoTransition | filmcraft_project::EffectKind::AudioTransition)
 }
 
 fn payload(kind: &RowKind) -> Option<crate::drag::DragPayload> {
@@ -320,7 +390,7 @@ fn pick_row(app: &mut FilmcraftApp, ctx: &egui::Context, key: &RowKind, filter: 
 const WIDE_PANEL: f32 = 640.0;
 
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, _rect: Rect) {
-    Stack::new().fill().show(ui, |ui, _| {
+    Stack::new().fill().pad(craft::ui::contract::Pad::Regular).show(ui, |ui, _| {
         // Production's search spans the panel and says what it searches while it is empty.
         let mut search = TextField::search(tl!("Search effects"), Bind::bound(&mut app.ui.effects_search))
             .placeholder(tl!("Search effects"))
@@ -348,6 +418,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, _rect: Rect) {
 fn list(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) {
     let entries = rows(app, ui.ctx(), filter);
     let source = TreeRows(&entries);
+    let since = crate::retouch::Since::now(ui);
+    let place = ui.available_rect_before_wrap();
     let out = List::new(tl!("Effects")).tree(true).automation_key("effects.list").drag_payload(|drag: &ListDrag<RowKind>| payload(&drag.grabbed)).show_items(
         ui,
         &source,
@@ -355,7 +427,8 @@ fn list(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) {
             let row = &entries[cx.at];
             let mut item = ListRow::new(row.display_label().into_owned()).depth(row.depth).automation_key(row.automation_key());
             if let Some(open) = row.open {
-                item = item.group(open).icon(IconSpec::svg(IconId::new("folder")));
+                let RowKind::Folder(key, _) = &row.kind else { return item };
+                item = item.group(open).icon(IconSpec::svg(IconId::new(folder_icon(key))));
             }
             if matches!(row.kind, RowKind::Preset(_)) {
                 item = item.icon(IconSpec::svg(IconId::new("sparkle_filled"))).tone(if row.accent { Tone::Accent } else { Tone::Neutral });
@@ -368,7 +441,7 @@ fn list(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) {
                 item = item.icon(IconSpec::svg(IconId::new(glyph)));
             }
             if matches!(row.kind, RowKind::Effect(_)) {
-                item = item.icon(if row.transition { IconSpec::initial("/") } else { IconSpec::svg(IconId::new("fx_boxed")) });
+                item = item.icon(IconSpec::svg(IconId::new(row.icon)));
             }
             // Each capability is a small filled tag in the muted ink: `32` for 32-bit colour; GPU acceleration is an
             // icon, as no bundled font draws a bolt glyph.
@@ -397,6 +470,9 @@ fn list(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) {
             item
         },
     );
+    // what an effect can do beside its work is for the one under the pointer
+    let tags = Rect::from_x_y_ranges(place.right() - 110.0..=place.right(), place.y_range());
+    crate::inspector::quiet_column(ui, since, egui::Id::unique("effects.tags"), tags, 28.0, true);
     if let Some(request) = &out.menu {
         let transition = entries.iter().find(|row| row.kind == request.key).is_some_and(|row| row.transition);
         menu(app, ui, &out.response, &request.key, transition);

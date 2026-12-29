@@ -208,7 +208,7 @@ pub(super) fn caption_looks(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut
     let (over, previews) = (under(), &state.previews);
     let (cards, since) = (crate::cards::Cards::default(), crate::retouch::Since::now(ui));
     let mut visible = Vec::new();
-    let (columns, ..) = super::few(ui, 104.0, looks.len(), None, true);
+    let (columns, ..) = super::few(ui, 80.0, looks.len(), None, true);
     let out = TileGrid::new(tl!("Look"))
         .automation_key("text.maker.style")
         .aspect(SHAPE)

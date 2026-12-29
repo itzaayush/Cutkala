@@ -411,16 +411,23 @@ pub(crate) fn empty(ui: &mut Ui, icon: &'static str, title: &str, message: &str,
     pressed
 }
 /// Lets the small marks in `column` (a list's Reset arrows, stopwatches) rest: only those in the row under the pointer
-/// show, and those in the accent, which say that something is on.
-pub(crate) fn quiet_column(ui: &Ui, since: Since, id: Id, column: Rect, row: f32) {
+/// show, and those in the accent, which say that something is on. With `words` small tags rest too.
+pub(crate) fn quiet_column(ui: &Ui, since: Since, id: Id, column: Rect, row: f32, words: bool) {
     let accent = {
         let c = &Env::of(ui).tokens.tokens().color.clone();
         [ink(c.accent.text), ink(c.accent.solid), ink(c.line.focus)]
     };
     let small = |shape: &Shape| {
         let at = shape.visual_bounding_rect();
-        let lit = matches!(shape, Shape::Rect(r) if accent.contains(&r.fill));
-        (at.is_positive() && at.width() <= 18.0 && at.height() <= 18.0 && column.contains(at.center()) && !lit).then(|| at.center().y)
+        // icons are small pictures; a disclosure is none and stays
+        let icon = at.width() <= 18.0
+            && match shape {
+                Shape::Rect(r) => r.brush.is_some() && !accent.contains(&r.fill),
+                Shape::Mesh(m) => m.texture_id != egui::TextureId::default() && !m.vertices.first().is_some_and(|v| accent.contains(&v.color)),
+                _ => false,
+            };
+        let word = words && matches!(shape, Shape::Rect(_) | Shape::Text(_)) && at.width() <= 44.0;
+        (at.is_positive() && at.height() <= 20.0 && column.contains(at.center()) && (icon || word)).then(|| at.center().y)
     };
     let mut rows: Vec<i32> = Vec::new();
     since.each(ui.ctx(), |_, shape| {
@@ -435,7 +442,7 @@ pub(crate) fn quiet_column(ui: &Ui, since: Since, id: Id, column: Rect, row: f32
         .into_iter()
         .map(|y| {
             let lit = near.is_some_and(|p| (p - y as f32).abs() <= row / 2.0);
-            (y, glide(ui, id.with(y), if lit { 1.0_f32 } else { 0.0 }, REVEAL, MotionKind::Fade))
+            (y, glide(ui, id.with(y / 4), if lit { 1.0_f32 } else { 0.0 }, REVEAL, MotionKind::Fade))
         })
         .collect();
     since.each(ui.ctx(), |_, shape| {

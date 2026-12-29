@@ -102,7 +102,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             craft::ui::runtime::env::with_env(
                 ui,
                 |overrides| {
-                    overrides.values.set(TextTabLook::Strong);
+                    overrides.values.set(TextTabLook::Accent);
                 },
                 |ui| {
                     strip.shown(current).show_items(ui, &TextTabs, &mut |at, _| {

@@ -230,8 +230,7 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
     };
     use craft::timeline::{FollowMode, TimeFormat, TimeRange, TimeView};
     use craft::ui::buttons::IconButton;
-    use craft::ui::choice::Segmented;
-    use craft::ui::contract::{Bind, Entry, Show as _};
+    use craft::ui::contract::{Bind, Show as _};
     use craft::ui::layout_components::Stack;
     use craft::ui::runtime::env::Env;
     use craft::ui::sections::Panel;
@@ -259,7 +258,6 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
     let range = TimeRange::from_bounds(start, end);
     let list = list_width(if app.ui.effect_controls_split > 0.0 { app.ui.effect_controls_split } else { rect.width() * 0.58 }, rect.width());
     let playhead = app.session.playhead();
-    let seq_name = seq_name(app);
     let info = [craft::timeline::model::ClipInfo {
         id: craft::timeline::model::ClipId(clip.0),
         track: craft::timeline::model::TrackId(track),
@@ -361,12 +359,7 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
                 let rtl = ui.layout().prefer_right_to_left();
                 let top = TopStrip::new(list).show(ui, |ui, _| {
                     Stack::new().fill_width().show(ui, |ui, _| {
-                        let entries = [
-                            Entry::new(false, tlf!("Source · {name}", name = it.name).to_string()).enabled(false),
-                            Entry::new(true, format!("{seq_name} · {}", it.name)),
-                        ];
-                        // one line across the list column, the two halves cut, as production's pair of pills
-                        Segmented::new(tl!("Source and sequence"), Bind::given(true), &entries).sizing(Sizing::FillWidth).show(ui);
+                        crate::inspector::header(app, ui, it, clips[0].2, |_, _| {});
                     });
                     Stack::new().fill_width().show(ui, |ui, _| {
                         // production's lane header: a short ruler and a thin clip bar over the lanes
@@ -460,7 +453,7 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
             let edge = lanes_rect.left();
             for (at, column) in [(edge - 40.0, edge), (edge - list, edge - list + 46.0)].into_iter().enumerate() {
                 let column = Rect::from_x_y_ranges(column.0..=column.1, rows_top..=rect.bottom());
-                crate::inspector::quiet_column(ui, rows_since, egui::Id::unique(("effect-controls", at)), column, 30.0);
+                crate::inspector::quiet_column(ui, rows_since, egui::Id::unique(("effect-controls", at)), column, 30.0, false);
             }
             if let Some(width) = output.list_width.as_ref().and_then(|event| event.value()) {
                 app.ui.effect_controls_split = list_width(*width, rect.width());
@@ -497,10 +490,6 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
     if let Some(Keyframes { area, shown, view, .. }) = keyframes.get() {
         area.keep(app, shown, view);
     }
-}
-
-fn seq_name(app: &FilmcraftApp) -> String {
-    app.session.state.active_sequence.and_then(|s| app.session.project.item(s)).map(|i| i.name.clone()).unwrap_or_default()
 }
 
 pub(super) fn param_text(project: &filmcraft_project::Project, id: &str, value: &ParamValue) -> String {

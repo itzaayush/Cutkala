@@ -18,11 +18,12 @@ use craft::behavior::keyed;
 use craft::host::PickRequest;
 use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
-use craft::ui::contract::{ActivateOn, Bind, CollectionEvent, Pad, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing};
+use craft::ui::contract::{ActivateOn, Bind, CollectionEvent, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing};
 use craft::ui::display::{Elide, Shade, Text};
-use craft::ui::layout_components::{Row, Stack};
+use craft::ui::layout_components::Row;
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::patterns::form_dialogs::{DialogFields, HostedParamDialog, Param, ParamDialog, ParamResult};
+use craft::ui::sections::Panel;
 use craft::ui::text::TextField;
 use craft::ui::tile_grid::{BadgeKind, BadgeSlot, CardMark, CardText, ColumnRule, GridZoom, Tile, TileBadge, TileGrid, TileStatus};
 use egui::Rect;
@@ -299,7 +300,8 @@ fn table(tables: &Mutex<HashMap<u64, Arc<Lut>>>, source: &Source, project: &Proj
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let mut gallery = std::mem::take(&mut app.lut_gallery);
     let mut import = false;
-    Stack::new().fill().pad(Pad::Regular).show_at(ui, rect, |ui, _| import = body(&mut gallery, app, ui));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("luts"));
+    Panel::new(tl!("LUTs").to_string()).show(&mut child, |ui, _| import = body(&mut gallery, app, ui));
     app.lut_gallery = gallery;
     if import {
         let ctx = ui.ctx().clone();
@@ -381,9 +383,7 @@ fn body(gallery: &mut LutGallery, app: &mut FilmcraftApp, ui: &mut egui::Ui) -> 
             visible.push(cx.at);
             let key = if item.id.is_empty() { "none" } else { &item.id };
             let mut tile = Tile::new(item.name.clone()).automation_key(format!("luts.item.{key}")).tooltip(item.name.clone());
-            if clip.is_some() && item.id == look {
-                tile = tile.badge(TileBadge::new(BadgeSlot::StartTop, BadgeKind::Text(tl!("In use").into()), Tone::Accent, None).keyed("used"));
-            } else if !camera.is_empty() && item.id == camera {
+            if !camera.is_empty() && item.id == camera {
                 tile = tile.badge(TileBadge::new(
                     BadgeSlot::StartTop,
                     BadgeKind::Text(tl!("Camera").into()),

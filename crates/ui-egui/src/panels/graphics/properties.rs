@@ -232,7 +232,12 @@ impl<'a> Ctx<'a> {
         let Some(animated) = self.animation(id) else { return field };
         let key = format!("graphics.prop.{id}.stopwatch");
         field.leading(move |ui, _| {
+            let since = crate::retouch::Since::now(ui);
             let out = AnimationToggle::new(Bind::given(animated)).automation_key(key.clone()).show(ui);
+            // what does not move shows its stopwatch only under the pointer
+            let place = out.response.rect;
+            let line = Rect::from_x_y_ranges(ui.clip_rect().x_range(), place.y_range().expand(3.0));
+            crate::inspector::reveal(ui, since, egui::Id::unique(("stopwatch", &key)), place, line, animated);
             if out.value().is_some_and(|value| *value != animated) {
                 *toggled = true;
             }
@@ -242,8 +247,33 @@ impl<'a> Ctx<'a> {
         self.actions.push(("effects.toggleAnimation".into(), json!({"clip": self.clip.0, "effect": self.eidx, "param": id})));
     }
     fn number(&mut self, ui: &mut egui::Ui, label: &str, field: NumericSpec<'_>) {
-        let (id, mut toggled) = (field.id, false);
-        self.animated_field(label, id, &mut toggled).show(ui, |ui, _| self.number_in(ui, label, field));
+        use filmcraft_project::ParamKind;
+        let NumericSpec { id, range, decimals, unit, .. } = field;
+        let mut toggled = false;
+        let def = self.e.def().and_then(|d| d.param(id));
+        // a slider over the part of the range that is used
+        let spans = match def.map(|d| &d.kind) {
+            Some(ParamKind::Float { soft_min, soft_max, .. }) if soft_max > soft_min => (soft_min.max(range.0), soft_max.min(range.1)),
+            Some(ParamKind::Angle) => (-180.0, 180.0),
+            _ => range,
+        };
+        let current = self.value(id).as_f64().unwrap_or(0.0);
+        let rest = def.and_then(|d| d.default.as_f64()).unwrap_or(0.0);
+        let round = move |v: f64| (v * 10f64.powi(decimals as i32)).round() / 10f64.powi(decimals as i32);
+        let mut edits = Vec::new();
+        self.animated_field(label, id, &mut toggled).show(ui, |ui, _| {
+            let slide = crate::inspector::Slide {
+                typed: range,
+                decimals,
+                shown: decimals,
+                unit: unit.trim(),
+                ..crate::inspector::Slide::new(label, format!("graphics.prop.{id}.slider"), current, rest, spans)
+            };
+            edits.extend(slide.pair(ui, format!("graphics.prop.{id}")));
+        });
+        for (event, dragged) in edits {
+            self.edit(id, event.map(|v| json!(if dragged { round(v) } else { v })), json!(current));
+        }
         if toggled {
             self.toggle_animation(id);
         }
@@ -251,6 +281,7 @@ impl<'a> Ctx<'a> {
     fn number_in(&mut self, ui: &mut egui::Ui, label: &str, field: NumericSpec<'_>) {
         let NumericSpec { id, speed, range, decimals, unit } = field;
         let current = self.value(id).as_f64().unwrap_or(0.0);
+        let since = crate::retouch::Since::now(ui);
         let out = CraftNumberField::new(label.to_owned(), Bind::given(Some(current)))
             .look(FieldLook::Inline)
             .fit(craft::ui::text::NumberFit::Value)
@@ -260,6 +291,7 @@ impl<'a> Ctx<'a> {
             .unit(unit.to_owned())
             .automation_key(format!("graphics.prop.{id}"))
             .show(ui);
+        crate::inspector::mark(ui, since, out.edit.response.rect, false);
         for event in out.edit.events {
             self.edit(id, event.map(|value| json!(value.unwrap_or(current))), json!(current));
         }
@@ -270,6 +302,7 @@ impl<'a> Ctx<'a> {
         self.animated_field(label, id, &mut toggled).show(ui, |ui, _| {
             Row::new().show(ui, |ui, _| {
                 for (axis, current, other) in [("x", point.x, point.y), ("y", point.y, point.x)] {
+                    let since = crate::retouch::Since::now(ui);
                     let out = CraftNumberField::new(format!("{label} {axis}"), Bind::given(Some(current)))
                         .look(FieldLook::Inline)
                         .fit(craft::ui::text::NumberFit::Value)
@@ -278,6 +311,7 @@ impl<'a> Ctx<'a> {
                         .unit(axis.to_uppercase())
                         .automation_key(format!("graphics.prop.{id}.{axis}"))
                         .show(ui);
+                    crate::inspector::mark(ui, since, out.edit.response.rect, false);
                     for event in out.edit.events {
                         let as_point = |value: Option<f64>| {
                             let value = value.unwrap_or(current);
@@ -564,14 +598,14 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let sel = app.session.state.graphic_layers.first().copied().filter(|l| *l < idx.len());
     let group = sel.map_or_else(Vec::new, |l| property_targets(app, clip, &it, l));
     let mut actions: Vec<(String, Value)> = Vec::new();
-    let [r, g, b] = app.session.prefs.labels.rgb(it.label);
     // An inspector leaves its inset to its host: the docked Properties pads it by the panel padding, as production
     // kept its header and rows in from the panel's edges.
     craft::ui::layout_components::Stack::new().pad(craft::ui::contract::Pad::Regular).sizing(craft::ui::contract::Sizing::Fill).show(&mut bui, |bui, _| {
-        Inspector::new(tl!("Properties"))
-            .target(clip.0)
-            .header(it.name.clone())
-            .icon(IconSpec::swatch(Srgba::rgb(f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0)))
+        crate::inspector::header(app, bui, &it, filmcraft_project::TrackKind::Video, |_, _| {});
+        craft::ui::sections::Panel::new(tl!("Properties"))
+            .labels(LabelScheme::Inspector)
+            .pad(craft::ui::contract::Pad::None)
+            .id_salt(clip.0)
             .show(bui, |ui, _| {
                 // One label column for the whole inspector, so the values line up under every section.
                 FieldGroup::new(tl!("Properties")).labels(LabelScheme::Inspector).show(ui, |ui, _| {

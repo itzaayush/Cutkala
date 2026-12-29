@@ -53,6 +53,7 @@ pub(crate) fn open(app: &mut FilmcraftApp, ctx: &egui::Context) -> Result<Value,
 pub(crate) fn poll(app: &mut FilmcraftApp, ctx: &egui::Context) {
     tell_dropped(app, ctx);
     let host = super::dialogs::host(ctx);
+    crate::polish::keyboard_shown(ctx, host.with(|host| host.get_mut::<HostedShortcuts>().is_some()));
     match host.with(|host| host.take::<HostedShortcuts>()) {
         Some(DialogResult::Ok(answer)) => return app.session.shortcuts.accept(answer.keymap, answer.profiles),
         Some(_) => return app.session.shortcuts.end_preview(),

@@ -2,13 +2,14 @@
 use super::labels;
 use super::marker_properties::Owner;
 use crate::FilmcraftApp;
-use craft::behavior::{DisplayOrder, ItemSource, Selection, SelectionChange};
+use craft::behavior::{DisplayOrder, IconId, ItemSource, Selection, SelectionChange};
 use craft::theme::variant::Tone;
-use craft::ui::buttons::Button;
+use craft::ui::buttons::{Button, IconButton};
 use craft::ui::choice::{Segmented, Swatch};
 use craft::ui::contract::overlay::Anchor;
-use craft::ui::contract::{Bind, CollectionEvent, Entry, LeadSource, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Trigger};
+use craft::ui::contract::{Bind, CollectionEvent, Entry, LeadSource, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing, Trigger};
 use craft::ui::display::Text;
+use craft::ui::layout_components::Row;
 use craft::ui::list::{List, ListRow, StripeLook};
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::notices::{Notice, NoticeLayout};
@@ -81,17 +82,19 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
 fn panel_body(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let mut state = std::mem::take(&mut app.ui.markers_panel);
     let ctx = ui.ctx().clone();
-    ui.horizontal_wrapped(|ui| {
+    Row::new().fill_width().show(ui, |ui, _| {
         let entries = [Entry::new(false, tl!("Sequence")).key("Sequence"), Entry::new(true, tl!("Source")).key("Source")];
-        Segmented::new(tl!("Scope"), Bind::bound(&mut state.source), &entries).automation_key("markers.scope").show(ui);
-        if Button::new(tl!("Manage Colors…")).automation_key("markers.manageColors").show(ui).clicks > 0 {
+        crate::inspector::segmented(ui, Segmented::new(tl!("Scope"), Bind::bound(&mut state.source), &entries).automation_key("markers.scope"));
+        TextField::search(tl!("Search markers"), Bind::bound(&mut state.search))
+            .placeholder(tl!("Search name, notes, author"))
+            .sizing(Sizing::FillWidth)
+            .automation_key("markers.search")
+            .show(ui);
+        let colors = IconButton::new(IconId::new("palette")).label(tl!("Manage Colors…")).tooltip(tl!("Manage Colors…")).automation_key("markers.manageColors");
+        if colors.show(ui).clicks > 0 {
             super::palette_manager::open(app, &ctx);
         }
     });
-    TextField::search(tl!("Search markers"), Bind::bound(&mut state.search))
-        .placeholder(tl!("Search name, notes, author"))
-        .automation_key("markers.search")
-        .show(ui);
     let owner = Owner::current(app, state.source);
     if owner != state.owner || state.project.as_ref().is_none_or(|p| !std::sync::Arc::ptr_eq(p, &app.session.project_instance)) {
         state.selection = Selection::default();
@@ -104,6 +107,17 @@ fn panel_body(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         app.ui.markers_panel = state;
         return;
     };
+    if markers.is_empty() {
+        let hint = tlf!("Press M while “{name}” plays to mark a place worth coming back to.", name = title);
+        let add = (tl!("Add Marker"), "markers.addFirst");
+        if crate::inspector::empty(ui, "marker", tl!("No markers"), &hint, Some(add).filter(|_| !state.source))
+            && let Err(e) = app.session.execute("markers.add", json!({}))
+        {
+            app.ui.status = e.to_string();
+        }
+        app.ui.markers_panel = state;
+        return;
+    }
     Text::new(title).role(TypeRole::Label).show(ui);
     let hidden = app.session.state.hidden_marker_colors.clone();
     let hidden_custom = app.session.state.hidden_custom_marker_colors.clone();
@@ -128,6 +142,8 @@ fn panel_body(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         let rgba = labels::rgba(&app.session.prefs.labels, Label::ALL[0], Some(color));
         chips.push((color.hex(), super::custom_colors::name(app, color), rgba, !hidden_custom.contains(&color), json!(color)));
     }
+    let since = crate::retouch::Since::now(ui);
+    let whole = chips.iter().all(|(.., on, _)| *on);
     ui.horizontal_wrapped(|ui| {
         for (key, name, rgba, on, command_color) in chips {
             // Small cells, as production's filter row of small colour chips in one line.
@@ -139,6 +155,17 @@ fn panel_body(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
             }
         }
     });
+    if whole {
+        // nothing is filtered out, so no colour needs a ring
+        let accent = crate::look::color(craft::ui::runtime::env::Env::of(ui).tokens.tokens().color.accent.solid);
+        since.each(ui.ctx(), |_, shape| {
+            if let egui::Shape::Rect(r) = shape
+                && r.stroke.color == accent
+            {
+                r.stroke = egui::Stroke::NONE;
+            }
+        });
+    }
     let query = state.search.to_lowercase();
     let shown: Vec<&Marker> = markers
         .iter()

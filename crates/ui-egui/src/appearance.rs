@@ -154,6 +154,7 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     // What is merely on keeps to a quiet fill; the accent is for what is active now.
     env.values.set(craft::ui::buttons::ActiveLook::Pressed);
     env.values.set(craft::ui::style::ScrollBarSize::Slim);
+    env.values.set(craft::ui::tabs::TextTabLook::Accent);
     env.values.set(SwitchTones::Status);
     env.values.set(SwitchFaces::Letters);
     // Production's targeting switch shows the track's label (V1, A1), filled while targeted, with the track's name

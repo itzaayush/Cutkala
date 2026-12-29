@@ -14,7 +14,9 @@ const DOT: f32 = 26.0;
 /// Three small windows; the one that was clicked. Each is its name, its key and whether it is the one in use.
 pub(super) fn modes(ui: &mut Ui, modes: &[(&str, &str, bool)]) -> Option<usize> {
     let step = WINDOW.x + 14.0;
-    let place = Room::new(vec2(step * modes.len() as f32 - 14.0, WINDOW.y + 26.0)).show(ui).rect;
+    let room = Room::new(vec2(step * modes.len() as f32 - 6.0, WINDOW.y + 34.0)).show(ui).rect;
+    // room for the ring round the chosen one
+    let place = Rect::from_min_max(room.min + vec2(4.0, 4.0), room.max);
     let cards: Vec<Card> = modes
         .iter()
         .enumerate()

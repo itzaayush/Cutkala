@@ -29,10 +29,13 @@ const DIALOG_WIDTH: f32 = 400.0;
 #[derive(Clone, Copy)]
 struct Marks {
     hover: [Color32; 2],
+    rows: [Color32; 4],
     knob: Color32,
     knob_side: f32,
     box_side: f32,
     box_radius: CornerRadius,
+    /// The colours of the keys in the Keyboard Shortcuts, the surface they go over into, and their words.
+    keys: Option<([Color32; 4], Color32, Color32)>,
     ink: [Color32; 3],
     moves: bool,
     fades: bool,
@@ -40,6 +43,15 @@ struct Marks {
 
 fn marks_id() -> egui::Id {
     egui::Id::unique("cutkala.polish")
+}
+
+fn keys_id() -> egui::Id {
+    egui::Id::unique("cutkala.polish.keys")
+}
+
+/// Whether the keyboard of the Keyboard Shortcuts shows: a hundred keys in full colour would shout.
+pub(crate) fn keyboard_shown(ctx: &egui::Context, shown: bool) {
+    ctx.data_mut(|d| d.insert_temp(keys_id(), shown));
 }
 
 /// Notes the looks of the window `ui` belongs to and makes sure the pass runs in it.
@@ -52,10 +64,15 @@ pub(crate) fn begin(ui: &egui::Ui) {
         let color = crate::look::color;
         Marks {
             hover: [color(c.state.hover), color(c.state.selected_hover)],
+            rows: [color(c.state.hover), color(c.state.selected_hover), color(c.state.selected), color(c.state.pressed)],
             knob: color(c.surface.knob),
             knob_side: cx.glyph(),
             box_side: cx.control().icon,
             box_radius: CornerRadius::from(env.tokens.tokens().shape.radius.control),
+            keys: ctx.data(|d| d.get_temp::<bool>(keys_id())).unwrap_or(false).then(|| {
+                let s = &c.status;
+                ([c.accent.solid, s.warn.solid, s.bad.solid, s.info.solid].map(color), color(c.surface.raised), color(c.text.normal))
+            }),
             ink: [color(c.text.normal), color(c.text.muted), color(c.text.faint)],
             moves: env.motion.mode.playback(MotionKind::Travel) == Playback::Run,
             fades: env.motion.mode.playback(MotionKind::Fade) == Playback::Run,
@@ -208,6 +225,7 @@ impl Kept {
         let under = pointer.and_then(|p| ctx.layer_id_at(p));
         let mut present = Vec::new();
 
+        let mut keys: Vec<Rect> = Vec::new();
         let (patches, thumbs) = (&mut self.patches, &mut self.thumbs);
         ctx.graphics_mut(|g| {
             for &layer in &layers {
@@ -217,6 +235,25 @@ impl Kept {
                 let mut change = |clip: Rect, shape: &Shape| -> Option<Shape> {
                     match shape {
                         Shape::Mesh(mesh) => chevron(mesh, &marks.ink),
+                        Shape::Text(text) if !keys.is_empty() && layer.order != Order::Background => {
+                            let at = text.visual_bounding_rect().center();
+                            let (_, _, words) = marks.keys.filter(|_| keys.iter().any(|key| key.contains(at)))?;
+                            let mut text = text.clone();
+                            text.override_text_color = Some(words);
+                            Some(Shape::Text(text))
+                        }
+                        Shape::Rect(key)
+                            if marks.keys.is_some_and(|(colors, ..)| colors.contains(&key.fill))
+                                && layer.order != Order::Background
+                                && ((40.0..=70.0).contains(&key.rect.height()) || (16.0..=26.0).contains(&key.rect.height())) =>
+                        {
+                            let (_, plain, _) = marks.keys?;
+                            keys.push(key.rect);
+                            let mut quiet = key.clone();
+                            quiet.fill = plain.lerp_to_gamma(key.fill, 0.24);
+                            quiet.corner_radius = CornerRadius::same(5);
+                            Some(Shape::Rect(quiet))
+                        }
                         Shape::Rect(RectShape { rect, corner_radius, fill, stroke, brush: None, blur_width, .. }) if *blur_width == 0.0 && rect.is_positive() => {
                             let size = rect.size();
                             let square = (size.x - size.y).abs() < 0.6;
@@ -255,6 +292,14 @@ impl Kept {
                                     r.stroke_kind = StrokeKind::Inside;
                                 }
                                 new = Some(rounded);
+                            }
+                            // a chosen or lit row of a list or menu has the soft corners of a button
+                            if *corner_radius == CornerRadius::ZERO && (20.0..=52.0).contains(&size.y) && size.x > 56.0 && marks.rows.contains(fill) {
+                                let mut soft = shape.clone();
+                                if let Shape::Rect(r) = &mut soft {
+                                    r.corner_radius = CornerRadius::same(6);
+                                }
+                                new = Some(soft);
                             }
                             if !marks.fades || fill.a() == 0 || size.y > 170.0 || size.x > 1000.0 {
                                 return new;
