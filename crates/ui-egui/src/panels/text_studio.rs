@@ -23,6 +23,7 @@ use craft::ui::layout_components::{Row, Stack};
 use craft::ui::sections::Panel;
 use craft::ui::tabs::{Tab, TabKind, TabStrip};
 use craft::ui::text::{FieldLook, TextField};
+use craft::ui::tile_grid::ColumnRule;
 use egui::Rect;
 use filmcraft_engine::text_studio as studio;
 use filmcraft_project::graphic::{TEXT_LAYER, layer_indices};
@@ -223,6 +224,8 @@ struct Knob {
     typed: (f64, f64),
     reset: f64,
     decimals: usize,
+    /// What values are rounded to; 0 for the decimals shown.
+    step: f64,
     unit: &'static str,
     /// The stored value of one shown unit.
     scale: f64,
@@ -230,13 +233,16 @@ struct Knob {
 
 impl Knob {
     fn new(id: &'static str, range: (f64, f64), reset: f64, unit: &'static str) -> Knob {
-        Knob { id, range, typed: range, reset, decimals: 0, unit, scale: 1.0 }
+        Knob { id, range, typed: range, reset, decimals: 0, step: 0.0, unit, scale: 1.0 }
     }
     fn typed(self, from: f64, to: f64) -> Knob {
         Knob { typed: (from, to), ..self }
     }
     fn decimals(self, decimals: usize) -> Knob {
         Knob { decimals, ..self }
+    }
+    fn step(self, step: f64) -> Knob {
+        Knob { step, ..self }
     }
     fn scale(self, scale: f64) -> Knob {
         Knob { scale: if scale.is_finite() && scale != 0.0 { scale } else { 1.0 }, ..self }
@@ -249,12 +255,16 @@ impl Knob {
         }
     }
 
-    /// The labelled slider with its number; its edits are rounded to the decimals it shows.
+    /// The labelled slider with its number; its edits are rounded. The slider itself gets the value it
+    /// last gave, not the rounded one: another value would end the drag, as a change by the app.
     fn slide(&self, ui: &mut egui::Ui, label: &str, value: f64) -> Vec<EditEvent<f64>> {
-        let factor = 10f64.powi(self.decimals as i32);
+        let factor = if self.step > 0.0 { 1.0 / self.step } else { 10f64.powi(self.decimals as i32) };
         let round = move |v: f64| (v * factor).round() / factor;
+        let key = egui::Id::new(("text-studio-slider", self.id));
+        let value = round(value);
+        let given = ui.data(|d| d.get_temp::<f64>(key)).filter(|v| round(*v) == value).unwrap_or(value);
         let out = Field::new(label.to_string()).show(ui, |ui, _| {
-            SliderField::new(label.to_string(), Bind::given(round(value)).reset(self.reset), self.range.0..=self.range.1)
+            SliderField::new(label.to_string(), Bind::given(given).reset(self.reset), self.range.0..=self.range.1)
                 .layout(SliderFieldLayout::Inline)
                 .numeric_range(self.typed.0..=self.typed.1)
                 .typed_decimals(self.decimals)
@@ -265,7 +275,11 @@ impl Knob {
                 .automation_key(format!("textStudio.{}", self.id))
                 .show(ui)
         });
-        out.inner.map(|out| out.edit.events.iter().map(|event| event.clone().map(round)).collect()).unwrap_or_default()
+        let events = out.inner.map(|out| out.edit.events).unwrap_or_default();
+        if let Some(last) = events.iter().rev().find_map(|event| event.value().copied()) {
+            ui.data_mut(|d| d.insert_temp(key, last));
+        }
+        events.into_iter().map(|event| event.map(round)).collect()
     }
 }
 
@@ -284,10 +298,12 @@ fn part(app: &mut FilmcraftApp, ui: &mut egui::Ui, key: &str, title: &str, mut b
     }
 }
 
-/// A tab's scrolling body with one column of labels.
-fn page(ui: &mut egui::Ui, mut body: impl FnMut(&mut egui::Ui)) {
-    Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| {
-        FieldGroup::new(tl!("Text Studio")).labels(LabelScheme::Inspector).show(ui, |ui, _| body(ui));
+/// The scrolling body of tab `key` with one column of labels.
+fn page(ui: &mut egui::Ui, key: &str, mut body: impl FnMut(&mut egui::Ui)) {
+    ui.push_id(key, |ui| {
+        Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| {
+            FieldGroup::new(tl!("Text Studio")).labels(LabelScheme::Inspector).show(ui, |ui, _| body(ui));
+        });
     });
 }
 
@@ -329,13 +345,13 @@ fn name_row(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     }
 }
 
-/// How many cards of a gallery show: two rows of columns `column` wide, more when the current one is
-/// further down, or all.
-fn few(ui: &egui::Ui, column: f32, cards: usize, current: Option<usize>, all: bool) -> usize {
+/// The columns of a gallery whose cards are about `card` wide, and how many cards show: two rows, more
+/// when the current one is further down, or all.
+fn few(ui: &egui::Ui, card: f32, cards: usize, current: Option<usize>, all: bool) -> (ColumnRule, usize) {
     const GAP: f32 = 12.0;
-    let columns = ((ui.available_width() + GAP) / (column + GAP)).floor().max(1.0) as usize;
+    let columns = ((ui.available_width() + GAP) / (card + GAP)).floor().max(1.0) as usize;
     let rows = current.map_or(2, |at| at / columns + 1).max(2);
-    if all { cards } else { (rows * columns).min(cards) }
+    (ColumnRule::Exactly(columns), if all { cards } else { (rows * columns).min(cards) })
 }
 
 /// The button that opens and closes such a gallery.

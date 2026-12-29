@@ -14,7 +14,7 @@ use craft::ui::display::{Shade, Text};
 use craft::ui::form::Field;
 use craft::ui::layout_components::Row;
 use craft::ui::menu::{Menu, MenuItem};
-use craft::ui::tile_grid::{CardText, ColumnRule, GridZoom, Tile, TileGrid};
+use craft::ui::tile_grid::{CardText, Tile, TileGrid};
 use filmcraft_engine::text_studio::{self as studio, theme_card};
 use filmcraft_project::graphic::{SHAPE_LAYER, layer_indices};
 use filmcraft_project::text_theme::{Ink, TextTheme, contrast, rgba};
@@ -30,7 +30,7 @@ const SHAPE: f32 = 1.6;
 
 pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let title = Title::of(app);
-    page(ui, |ui| {
+    page(ui, "colour", |ui| {
         part(app, ui, "themes", tl!("Themes"), |app, ui| {
             themes(state, app, ui, title.as_ref());
         });
@@ -218,19 +218,18 @@ fn shown_theme<'a>(state: &'a TextStudio, title: Option<&Title>) -> Option<&'a T
 fn themes(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, title: Option<&Title>) {
     let current = shown_theme(state, title).map(|t| t.id.clone());
     let cards = state.library.themes.len();
+    let at = state.library.themes.iter().position(|t| Some(&t.id) == current.as_ref());
+    let (columns, shown) = few(ui, 120.0, cards, at, state.all[1]);
     let grid = TileGrid::new(tl!("Themes"))
         .automation_key("textStudio.themeGrid")
         .aspect(SHAPE)
-        .zoom(GridZoom::Fixed(0.8))
-        .column_rule(ColumnRule::FillRow)
+        .column_rule(columns)
         .card()
         .card_text(CardText::Library)
         .natural_height(true)
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
         .current(current.clone());
-    let at = state.library.themes.iter().position(|t| Some(&t.id) == current.as_ref());
-    let shown = few(ui, grid.column_width(ui), cards, at, state.all[1]);
     let all = &state.library.themes[..shown];
     let source = keyed(all, |t| t.id.clone());
     let (over, previews) = (under(), &state.previews);

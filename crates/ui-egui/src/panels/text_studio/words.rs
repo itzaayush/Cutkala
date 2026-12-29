@@ -12,10 +12,10 @@ use craft::ui::layout_components::Row;
 use craft::ui::primitives::IconSpec;
 use craft::ui::style::GlyphRole;
 use craft::ui::text::TextField;
-use craft::ui::tile_grid::{CardText, ColumnRule, GridZoom, Tile, TileGrid};
+use craft::ui::tile_grid::{CardText, Tile, TileGrid};
 use filmcraft_engine::text_studio::font_card;
 use filmcraft_project::{HexColor, ParamValue};
-use filmcraft_text::fonts::{BUNDLED, Face, MOODS, resolve};
+use filmcraft_text::fonts::{BUNDLED, Face, MOODS, resolve, resolve_at};
 use serde_json::{Value, json};
 
 use super::previews::{Card, Picture, hash_of};
@@ -44,7 +44,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
         return;
     };
     let mut layer = title.layer;
-    page(ui, |ui| {
+    page(ui, "text", |ui| {
         let Some(mut cx) = Ctx::of(app, title.clip, &title.item, title.layer) else { return };
         let rows = title.rows();
         if rows.len() > 1 {
@@ -75,7 +75,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
                     cx.edit("font", event.map(Value::from), json!(family));
                 }
             });
-            look(ui, &mut cx, &face(&family, &style));
+            look(ui, &mut cx, &family, &face(&family, &style));
         });
         part(app, ui, "spacing", tl!("Spacing"), |_, ui| {
             let size = cx.value("size").as_f64().unwrap_or(100.0).max(1.0);
@@ -84,7 +84,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
             Knob::new("word_spacing", (-20.0, 150.0), 0.0, " %").typed(-100.0, 1000.0).scale(10.0).show(ui, &mut cx, tl!("Word Spacing"));
             Knob::new("leading", (-40.0, 120.0), 0.0, " %").typed(-200.0, 400.0).scale(size / 100.0).show(ui, &mut cx, tl!("Line Spacing"));
             Knob::new("paragraph_spacing", (0.0, 200.0), 0.0, " %").typed(-200.0, 400.0).scale(size / 100.0).show(ui, &mut cx, tl!("Paragraph Spacing"));
-            Field::new(tl!("Even Lines")).show(ui, |ui, _| cx.check(ui, "balance", tl!("Even Lines")));
+            cx.check(ui, "balance", tl!("Even Lines"));
         });
         if cx.flag("underline") {
             part(app, ui, "underline", tl!("Underline"), |_, ui| {
@@ -120,18 +120,17 @@ fn fonts(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, current:
     let mood = MOODS.get(state.mood).copied().unwrap_or(MOODS[0]);
     let fonts: Vec<_> = BUNDLED.iter().filter(|f| f.mood == mood).collect();
     let cards = fonts.len();
+    let (columns, shown) = few(ui, 120.0, cards, fonts.iter().position(|f| f.family == current), state.all[0]);
     let grid = TileGrid::new(tl!("Fonts"))
         .automation_key("textStudio.fonts")
         .aspect(SHAPE)
-        .zoom(GridZoom::Fixed(1.0))
-        .column_rule(ColumnRule::FillRow)
+        .column_rule(columns)
         .card()
         .card_text(CardText::Library)
         .natural_height(true)
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
         .current(Some(current.to_string()));
-    let shown = few(ui, grid.column_width(ui), cards, fonts.iter().position(|f| f.family == current), state.all[0]);
     let fonts = &fonts[..shown];
     let source = keyed(fonts, |f| f.family.to_string());
     let (over, previews) = (under(), &state.previews);
@@ -158,13 +157,19 @@ fn fonts(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, current:
     }
 }
 
-fn look(ui: &mut egui::Ui, cx: &mut Ctx<'_>, face: &Face) {
+/// The lightest and heaviest weight of a family: a variable font's range, else those of its fixed cuts.
+fn weights(family: &str, face: &Face) -> Option<(u16, u16)> {
+    let cut = |weight: f32| filmcraft_text::fonts::face(resolve_at(family, "Regular", weight, 100.0).face).info.weight;
+    face.weight_range().or_else(|| Some((cut(100.0), cut(900.0))).filter(|(light, heavy)| light < heavy))
+}
+
+fn look(ui: &mut egui::Ui, cx: &mut Ctx<'_>, family: &str, face: &Face) {
     Knob::new("size", (20.0, 400.0), 100.0, "").typed(1.0, 2000.0).show(ui, cx, tl!("Size"));
-    if let Some((light, heavy)) = face.weight_range() {
+    if let Some((light, heavy)) = weights(family, face) {
         // 0 leaves it to the font's style
         let weight = cx.value("weight").as_f64().filter(|w| *w > 0.0).unwrap_or_else(|| f64::from(face.info.weight));
-        for event in Knob::new("weight", (f64::from(light), f64::from(heavy)), 400.0, "").slide(ui, tl!("Boldness"), weight) {
-            cx.edit("weight", event.map(|v| json!((v / 10.0).round() * 10.0)), json!(weight));
+        for event in Knob::new("weight", (f64::from(light), f64::from(heavy)), 400.0, "").step(10.0).slide(ui, tl!("Boldness"), weight) {
+            cx.edit("weight", event.map(Value::from), json!(weight));
         }
     }
     let caps = cx.caps();

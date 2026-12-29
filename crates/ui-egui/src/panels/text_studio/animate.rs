@@ -6,7 +6,7 @@ use craft::ui::choice::Segmented;
 use craft::ui::contract::{ActivateOn, Bind, CollectionEvent, Entry, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
-use craft::ui::tile_grid::{CardText, ColumnRule, GridZoom, Tile, TileGrid};
+use craft::ui::tile_grid::{CardText, Tile, TileGrid};
 use filmcraft_engine::text_studio::demo;
 use filmcraft_project::ParamValue;
 use filmcraft_project::text_motion::{BY_OPTS, EASE_OPTS, HIGHLIGHT_OPTS, LOOP_OPTS, MOVE_OPTS, ORDER_OPTS};
@@ -126,7 +126,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
     Segmented::new(tl!("Movement"), Bind::bound(&mut state.side), &entries).sizing(Sizing::FillWidth).automation_key("textStudio.side").show(ui);
 
     let side = state.side.min(3);
-    page(ui, |ui| {
+    page(ui, "animate", |ui| {
         let Some(mut cx) = Ctx::of(app, title.clip, &title.item, title.layer) else { return };
         let param = ["in_move", "out_move", "loop_move", "highlight"][side];
         let current = match cx.value(param) {
@@ -174,18 +174,17 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
 /// The movements to pick from, the one under the pointer moving; the one clicked.
 fn tiles(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, side: usize, current: u32) -> Option<u32> {
     let names: Vec<(u32, &str)> = [MOVE_OPTS, MOVE_OPTS, LOOP_OPTS, HIGHLIGHT_OPTS][side].iter().enumerate().map(|(i, n)| (i as u32, *n)).collect();
+    let (columns, shown) = few(ui, 98.0, names.len(), Some(current as usize), state.all[2]);
     let grid = TileGrid::new(tl!("Movements"))
         .automation_key("textStudio.moves")
         .aspect(SHAPE)
-        .zoom(GridZoom::Fixed(0.72))
-        .column_rule(ColumnRule::FillRow)
+        .column_rule(columns)
         .card()
         .card_text(CardText::Library)
         .natural_height(true)
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
         .current(Some(current));
-    let shown = few(ui, grid.column_width(ui), names.len(), Some(current as usize), state.all[2]);
     let source = keyed(&names[..shown], |(i, _)| *i);
     let (over, previews) = (under(), &state.previews);
     let mut visible = Vec::new();

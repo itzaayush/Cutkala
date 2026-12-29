@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use crate::support::{Drive, Launch, builder, demo_session, driver};
+use crate::support::{Drive, Launch, builder, demo_session, driver, reveal_in_panel};
 use filmcraft_project::graphic::layer_indices;
 use filmcraft_project::{ClipId, EffectInstance, ParamValue, TrackItem};
 use serde_json::json;
@@ -121,6 +121,7 @@ fn a_movement_and_a_theme_of_ones_own_are_a_click_each() {
     d.wait_for("textStudio.themeCopy");
     d.click("textStudio.themeCopy");
     d.wait_for("textStudio.own.accent");
+    reveal_in_panel(&mut d, "textStudio.own.round");
     let undo = d.steps();
     let at = |fx: f64| json!({"id": "textStudio.own.round", "fx": fx, "fy": 0.5});
     d.ok("ui.drag", json!({"from": at(0.2), "to": at(0.6), "steps": 6}));
