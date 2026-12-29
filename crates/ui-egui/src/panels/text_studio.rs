@@ -300,10 +300,8 @@ fn part(app: &mut FilmcraftApp, ui: &mut egui::Ui, key: &str, title: &str, mut b
 
 /// The scrolling body of tab `key` with one column of labels.
 fn page(ui: &mut egui::Ui, key: &str, mut body: impl FnMut(&mut egui::Ui)) {
-    ui.push_id(key, |ui| {
-        Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| {
-            FieldGroup::new(tl!("Text Studio")).labels(LabelScheme::Inspector).show(ui, |ui, _| body(ui));
-        });
+    Stack::new().id_salt(("text-studio", key)).fill().scroll(Scroll::vertical()).show(ui, |ui, _| {
+        FieldGroup::new(tl!("Text Studio")).labels(LabelScheme::Inspector).show(ui, |ui, _| body(ui));
     });
 }
 
@@ -345,18 +343,19 @@ fn name_row(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     }
 }
 
-/// The columns of a gallery whose cards are about `card` wide, and how many cards show: two rows, more
-/// when the current one is further down, or all.
-fn few(ui: &egui::Ui, card: f32, cards: usize, current: Option<usize>, all: bool) -> (ColumnRule, usize) {
+/// How a gallery of cards about `card` wide is laid out: its columns, how many cards show (two rows,
+/// more when the current one is further down, or all), and whether some can be folded away.
+fn few(ui: &egui::Ui, card: f32, cards: usize, current: Option<usize>, all: bool) -> (ColumnRule, usize, bool) {
     const GAP: f32 = 12.0;
     let columns = ((ui.available_width() + GAP) / (card + GAP)).floor().max(1.0) as usize;
     let rows = current.map_or(2, |at| at / columns + 1).max(2);
-    (ColumnRule::Exactly(columns), if all { cards } else { (rows * columns).min(cards) })
+    let folded = (rows * columns).min(cards);
+    (ColumnRule::Exactly(columns), if all { cards } else { folded }, folded < cards)
 }
 
 /// The button that opens and closes such a gallery.
-fn more(ui: &mut egui::Ui, key: &str, cards: usize, shown: usize, all: &mut bool) {
-    if !*all && shown == cards {
+fn more(ui: &mut egui::Ui, key: &str, cards: usize, folds: bool, all: &mut bool) {
+    if !folds {
         return;
     }
     let label = if *all { tl!("Show Fewer").to_string() } else { tlf!("Show All {n}", n = cards) };

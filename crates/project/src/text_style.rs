@@ -623,6 +623,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
                 .outline(Edge, 0.055)
                 .enter(POP, WORD, 0.25, 40.0, SPRING)
                 .leave(0, ALL, 0.1)
+                .gaps(80.0)
                 .lit(LIT_COLOUR_GROW)
                 .row(0.0),
         ],
@@ -636,7 +637,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         CENTRE,
         0.88,
         3.0,
-        vec![title("the box follows your voice", 0.068).enter(FADE, ALL, 0.15, 0.0, SMOOTH).leave(0, ALL, 0.1).lit(LIT_BOX).leading(0.12).row(0.0)],
+        vec![title("the box follows your voice", 0.068).enter(FADE, ALL, 0.15, 0.0, SMOOTH).leave(0, ALL, 0.1).gaps(110.0).lit(LIT_BOX).leading(0.12).row(0.0)],
     );
     add(
         s,
@@ -695,6 +696,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
                 .outline(Edge, 0.05)
                 .enter(RISE, WORD, 0.35, 40.0, BOUNCE)
                 .leave(0, ALL, 0.1)
+                .gaps(80.0)
                 .lit(LIT_GROW)
                 .row(0.0),
         ],

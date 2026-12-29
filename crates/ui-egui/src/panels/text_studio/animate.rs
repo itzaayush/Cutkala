@@ -174,7 +174,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
 /// The movements to pick from, the one under the pointer moving; the one clicked.
 fn tiles(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, side: usize, current: u32) -> Option<u32> {
     let names: Vec<(u32, &str)> = [MOVE_OPTS, MOVE_OPTS, LOOP_OPTS, HIGHLIGHT_OPTS][side].iter().enumerate().map(|(i, n)| (i as u32, *n)).collect();
-    let (columns, shown) = few(ui, 98.0, names.len(), Some(current as usize), state.all[2]);
+    let (columns, shown, folds) = few(ui, if names.len() > 10 { 98.0 } else { 120.0 }, names.len(), Some(current as usize), state.all[2]);
     let grid = TileGrid::new(tl!("Movements"))
         .automation_key("textStudio.moves")
         .aspect(SHAPE)
@@ -194,7 +194,7 @@ fn tiles(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, side: us
         let tile = Tile::new(name.clone()).automation_key(format!("textStudio.move.{kind}")).tooltip(name);
         previews.face(tile, &format!("move:{side}:{kind}"), cx.at, SHAPE, &over)
     });
-    more(ui, "moves", names.len(), shown, &mut state.all[2]);
+    more(ui, "moves", names.len(), folds, &mut state.all[2]);
     if let Some(theme) = state.library.theme().cloned() {
         let (ctx, playing) = (ui.ctx().clone(), app.playback.playing);
         let look = hash_of((serde_json::to_string(&theme).unwrap_or_default(), filmcraft_text::fonts::generation()));

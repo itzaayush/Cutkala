@@ -120,7 +120,7 @@ fn fonts(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, current:
     let mood = MOODS.get(state.mood).copied().unwrap_or(MOODS[0]);
     let fonts: Vec<_> = BUNDLED.iter().filter(|f| f.mood == mood).collect();
     let cards = fonts.len();
-    let (columns, shown) = few(ui, 120.0, cards, fonts.iter().position(|f| f.family == current), state.all[0]);
+    let (columns, shown, folds) = few(ui, 120.0, cards, fonts.iter().position(|f| f.family == current), state.all[0]);
     let grid = TileGrid::new(tl!("Fonts"))
         .automation_key("textStudio.fonts")
         .aspect(SHAPE)
@@ -146,7 +146,7 @@ fn fonts(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, current:
             *picked = fonts.iter().map(|f| f.family).find(|f| *f == family);
         }
     }
-    more(ui, "fonts", cards, shown, &mut state.all[0]);
+    more(ui, "fonts", cards, folds, &mut state.all[0]);
     let ink = ui.visuals().strong_text_color();
     let ink = HexColor([ink.r(), ink.g(), ink.b()]);
     let ctx = ui.ctx().clone();

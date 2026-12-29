@@ -129,7 +129,7 @@ impl TextTheme {
                     let (a, b) = (oklch(c), oklch(self.over_video()));
                     (a[0] - b[0]).hypot(a[1] - b[1])
                 };
-                if far(self.accent) >= 0.1 { self.accent } else { self.second }
+                readable_behind(if far(self.accent) >= 0.1 { self.accent } else { self.second }, DARK_FOOTAGE)
             }
             Ink::Edge => {
                 let dark = if luminance(self.surface) <= luminance(self.on_surface) { self.surface } else { self.on_surface };
@@ -228,7 +228,7 @@ fn readable_behind(ground: HexColor, words: HexColor) -> HexColor {
     let [mut l, c, h] = oklch(ground);
     let step = if luminance(words) > 0.35 { -0.02 } else { 0.02 };
     let mut out = ground;
-    while contrast(out, words) < 3.2 && (0.02..=1.02).contains(&l) {
+    while contrast(out, words) < 3.6 && (0.02..=1.02).contains(&l) {
         l += step;
         out = from_oklch([l, c, h]);
     }

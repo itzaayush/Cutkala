@@ -219,7 +219,7 @@ fn themes(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, tit
     let current = shown_theme(state, title).map(|t| t.id.clone());
     let cards = state.library.themes.len();
     let at = state.library.themes.iter().position(|t| Some(&t.id) == current.as_ref());
-    let (columns, shown) = few(ui, 120.0, cards, at, state.all[1]);
+    let (columns, shown, folds) = few(ui, 120.0, cards, at, state.all[1]);
     let grid = TileGrid::new(tl!("Themes"))
         .automation_key("textStudio.themeGrid")
         .aspect(SHAPE)
@@ -271,7 +271,7 @@ fn themes(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, tit
         }
     }
     Row::new().wrap(true).show(ui, |ui, _| {
-        more(ui, "themes", cards, shown, &mut state.all[1]);
+        more(ui, "themes", cards, folds, &mut state.all[1]);
         if Button::new(tl!("Use for All Titles"))
             .enabled(app.session.active_sequence().is_some() && current.is_some())
             .tooltip(tl!("Give every title of this sequence these colours and fonts"))
