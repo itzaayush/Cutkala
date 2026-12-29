@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use crate::support::{Drive, Launch, builder, demo_session, driver, reveal_in_panel};
+use crate::support::{Drive, Launch, builder, demo_session, driver};
 use filmcraft_project::graphic::layer_indices;
 use filmcraft_project::{ClipId, EffectInstance, ParamValue, TrackItem};
 use serde_json::json;
@@ -17,7 +17,7 @@ impl Driver {
         let mut session = demo_session();
         session.prefs_path = Some(dir.join("preferences.json"));
         session.state.selection.clear();
-        let mut d = Driver::open(session, builder());
+        let mut d = Driver::open(session, builder().with_step_dt(1.0 / 60.0));
         d.ok("ui.set", json!({"workspace": "Reels"}));
         d.ok("ui.panel.show", json!({"panel": "TextStudio"}));
         d.frames(3);
@@ -87,6 +87,8 @@ fn a_slider_drag_is_one_undo_step_and_a_double_click_resets_it() {
     let spaced = d.value("tracking").as_f64().unwrap();
     assert!(spaced > 100.0, "{spaced}");
     assert_eq!(d.steps(), undo + 1);
+    // long enough after the drag to be a double click of its own
+    d.frames(40);
     d.ok("ui.click", json!({"id": "textStudio.tracking", "fx": 0.3, "fy": 0.5, "count": 2}));
     d.frames(3);
     assert_eq!(d.value("tracking").as_f64(), Some(0.0));
@@ -121,12 +123,22 @@ fn a_movement_and_a_theme_of_ones_own_are_a_click_each() {
     d.wait_for("textStudio.themeCopy");
     d.click("textStudio.themeCopy");
     d.wait_for("textStudio.own.accent");
-    reveal_in_panel(&mut d, "textStudio.own.round");
+    let panel = d.expect_rect("panel.TextStudio");
+    for _ in 0..40 {
+        let row = d.expect_rect("textStudio.own.round");
+        if row[1] + row[3] < panel[1] + panel[3] - 20.0 {
+            break;
+        }
+        d.ok("ui.scroll", json!({"x": panel[0] + 60.0, "y": panel[1] + panel[3] * 0.7, "dy": -60.0}));
+        d.frames(20);
+    }
+    let row = d.expect_rect("textStudio.own.round");
+    assert!(row[1] > panel[1] && row[1] + row[3] < panel[1] + panel[3], "{row:?} in {panel:?}");
     let undo = d.steps();
     let at = |fx: f64| json!({"id": "textStudio.own.round", "fx": fx, "fy": 0.5});
     d.ok("ui.drag", json!({"from": at(0.2), "to": at(0.6), "steps": 6}));
     d.frames(3);
-    assert_eq!(d.steps(), undo + 1);
+    assert_eq!(d.steps(), undo + 1, "{:?}", d.find_element("textStudio.own.round"));
     let themes = d.exec("text.themes", json!({}));
     let mine = &themes["themes"][0];
     assert!(mine["id"] == themes["current"] && mine["mine"] == json!(true));

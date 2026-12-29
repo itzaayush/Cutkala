@@ -260,7 +260,7 @@ impl Knob {
     fn slide(&self, ui: &mut egui::Ui, label: &str, value: f64) -> Vec<EditEvent<f64>> {
         let factor = if self.step > 0.0 { 1.0 / self.step } else { 10f64.powi(self.decimals as i32) };
         let round = move |v: f64| (v * factor).round() / factor;
-        let key = egui::Id::new(("text-studio-slider", self.id));
+        let key = egui::Id::unique(("text-studio-slider", self.id));
         let value = round(value);
         let given = ui.data(|d| d.get_temp::<f64>(key)).filter(|v| round(*v) == value).unwrap_or(value);
         let out = Field::new(label.to_string()).show(ui, |ui, _| {
