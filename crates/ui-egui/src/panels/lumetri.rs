@@ -670,7 +670,7 @@ fn balance_wheel(ui: &mut egui::Ui, app: &mut FilmcraftApp, effect: (&EffectInst
         }
     }
     let row = crate::inspector::Slide { decimals: 1, ..crate::inspector::Slide::new("", format!("lumetri.param.{lid}"), lightness, 0.0, (-100.0, 100.0)) };
-    let (events, _) = row.named(tl!("Lightness")).show(ui);
+    let (events, _) = row.named(tl!("Light")).show(ui);
     for event in &events {
         let value = event.value().copied().unwrap_or(lightness);
         let key = format!("param:{}:{idx}:{lid}", clip.0);

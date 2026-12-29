@@ -241,6 +241,8 @@ impl<'a> Slide<'a> {
         let Slide { label, key, value, rest, range, typed, decimals, shown, unit, face, tooltip, name } = self;
         let mut face = face;
         let label = name.unwrap_or(label);
+        // in a narrow column the slider gets a line of its own, under its name and number
+        let layout = if name.is_some() && ui.available_width() < 170.0 { SliderFieldLayout::Stacked } else { SliderFieldLayout::Inline };
         let mut line = Field::new(label.to_owned());
         if name.is_some() {
             line = line.side(SideLabel::new().kind(LabelKind::Hidden)).sizing(Sizing::FillWidth);
@@ -253,7 +255,7 @@ impl<'a> Slide<'a> {
                 },
                 |ui| {
                     let mut field = SliderField::new(label.to_owned(), Bind::given(value).reset(rest), range.0..=range.1)
-                        .layout(SliderFieldLayout::Inline)
+                        .layout(layout)
                         .numeric_range(typed.0..=typed.1)
                         .typed_decimals(decimals)
                         .field_decimals(FieldDecimals::Fixed(shown))
@@ -324,9 +326,8 @@ impl Slide<'_> {
 /// How wide a [`segmented`] of `words` is on one line.
 pub(crate) fn strip_width<'a>(ui: &Ui, words: impl Iterator<Item = &'a str>) -> f32 {
     let brush = Brush::new(ui);
-    let pad = brush.tokens().space.pad.control;
     let font = brush.font(TypeRole::Body, Weight::Regular);
-    words.map(|word| ui.painter().layout_no_wrap(word.to_owned(), font.clone(), egui::Color32::WHITE).size().x + 2.0 * pad + 6.0).sum()
+    words.map(|word| ui.painter().layout_no_wrap(word.to_owned(), font.clone(), egui::Color32::WHITE).size().x + 30.0).sum()
 }
 
 /// `strip` in a well of its own, its chosen part marked by a tile that slides from the last one.

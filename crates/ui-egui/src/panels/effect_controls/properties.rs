@@ -276,7 +276,9 @@ fn picture_tools(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipId, it: &T
         {
             let entries: Vec<_> = names.iter().enumerate().map(|(i, (id, name))| Entry::new(i, (*name).to_owned()).key(*id)).collect();
             Field::new(label.to_owned()).show(ui, |ui, _| {
-                if inspector::strip_width(ui, names.iter().map(|(_, name)| *name)) > ui.available_width() {
+                // both the same kind of control: as strips where both fit
+                let widest = [&steadies[..], &shows[..]].map(|names| inspector::strip_width(ui, names.iter().map(|(_, name)| *name)));
+                if widest[0].max(widest[1]) > ui.available_width() {
                     let list = Select::new(label.to_owned(), Bind::given(now), &entries).sizing(Sizing::FillWidth).automation_key(format!("properties.{key}"));
                     if let Some(at) = list.show(ui).value().filter(|at| **at != now) {
                         asked.push((key, json!({"clip": clip.0, (param): names[*at].0})));
