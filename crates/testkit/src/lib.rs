@@ -7,6 +7,7 @@
 //!   collision-free temporary names for concurrent generators.
 //! - [`golden`]: RGBA8 images, PNG I/O, image-difference metrics and golden-file checks
 //!   (`FILMCRAFT_BLESS=1` regenerates references).
+//! - [`insv`]: imitations of Insta360's.
 //! - [`osv`]: imitations of DJI's 360° recordings.
 //!
 //! ffmpeg/ffprobe are external test oracles and fixture generators only; they are never linked
@@ -17,6 +18,7 @@ pub mod deadline;
 pub mod fixtures;
 pub mod golden;
 pub mod oracle;
+pub mod insv;
 pub mod osv;
 pub mod wav;
 

@@ -1222,6 +1222,19 @@ pub(crate) fn import_label(paths: &[String]) -> String {
     }
 }
 
+/// `paths` without the files that only hold the second lens of a 360° recording whose first is among
+/// them: either of the two opens both.
+fn without_second_lenses(paths: Vec<String>) -> Vec<String> {
+    let first = |path: &String| {
+        let p = std::path::Path::new(path);
+        p.extension().filter(|e| e.eq_ignore_ascii_case("insv"))?;
+        let (other, first) = filmcraft_sphere::insv::partner(&p.file_name()?.to_string_lossy())?;
+        (!first).then(|| p.with_file_name(other).to_string_lossy().into_owned())
+    };
+    let all: std::collections::HashSet<String> = paths.iter().cloned().collect();
+    paths.into_iter().filter(|p| first(p).is_none_or(|f| !all.contains(&f))).collect()
+}
+
 /// `file.import`'s work on `paths`, with the ingest and transcription they start.
 fn import_paths(
     s: &mut Session,
@@ -1240,6 +1253,7 @@ fn import_paths(
     // Settings ▸ Media ▸ Import image sequences on, a single numbered still is detected.
     let as_sequence = p.get("imageSequence").and_then(Value::as_bool).unwrap_or(false);
     let detect = !as_sequence && s.prefs.media.import_image_sequences && paths.len() == 1;
+    let paths = without_second_lenses(paths);
     for path in paths {
         // A project file merges natively, even when the Media Browser asks for image sequences.
         if crate::project_import::is_project_file(&path) {

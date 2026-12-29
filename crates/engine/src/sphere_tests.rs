@@ -78,6 +78,51 @@ fn a_recording_comes_with_its_light_copy_and_fills_the_frame() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Both files of an Insta360 recording are one item, seen the same in its small copy.
+#[test]
+fn an_insta360_recording_of_two_files_is_one_item() {
+    use filmcraft_testkit::insv::{self, Kept};
+    let _ = filmcraft_testkit::require_ffmpeg!();
+    let root = tmp_dir("sphere-insta");
+    let files = insv::write(&root, &Recording { side: 256, frames: 40, fps: 100, ..Default::default() }, Kept::Files, "X3").unwrap();
+    // the copy holds every fourth picture
+    let copy = insv::write(&root, &Recording { side: 128, frames: 10, fps: 25, ..Default::default() }, Kept::Together, "X3").unwrap();
+    let mut s = Session::default();
+    let paths: Vec<_> = files.iter().rev().map(|f| f.to_string_lossy()).collect();
+    let r = s.execute("file.import", json!({"paths": paths})).unwrap();
+    assert_eq!(r["items"].as_array().map(Vec::len), Some(1), "{r}");
+    let item = ItemId(r["items"][0].as_u64().unwrap());
+    let m = s.project.item(item).unwrap().as_media().unwrap();
+    assert_eq!(m.interpret.sphere, Some(Layout::DualFisheye));
+    assert_eq!(m.proxy, Some(filmcraft_project::MediaRef::File { path: copy[0].to_string_lossy().into_owned() }));
+    s.execute("file.newSequence", json!({"name": "Reel", "width": 1080, "height": 1920, "fps": 30})).unwrap();
+    let clip = place(&mut s, item, 0.0);
+    assert_eq!(info(&mut s, clip, 0)["steady"]["available"], true);
+    for proxies in [false, true] {
+        s.media.set_use_proxies(proxies);
+        for (pan, d) in [(0.0, [0.0, -1.0, 0.0]), (90.0, [-1.0, 0.0, 0.0]), (180.0, [0.0, 1.0, 0.0])] {
+            set(&mut s, clip, "pan", json!(pan));
+            assert!(near(middle(&s, 0.1), colour(d)), "{pan}, proxies {proxies}: {:?}", middle(&s, 0.1));
+        }
+    }
+    // without its other half
+    std::fs::remove_file(&files[1]).unwrap();
+    let r = Session::default().execute("file.import", json!({"paths": [files[0].to_string_lossy()]}));
+    let why = r.map_or_else(|e| e.to_string(), |r| r.to_string());
+    assert!(why.contains("_10_001.insv in the same folder"), "{why}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What was measured is kept with whether it was, and with how the gyro sits.
+#[test]
+fn a_kept_seam_comes_back_whole() {
+    use filmcraft_sphere::Stitch;
+    for (measured, axes) in [(true, None), (false, Some(0)), (true, Some(23))] {
+        let s = Stitch { measured, axes, ..Stitch::default() };
+        assert_eq!(super::read_seam(&super::seam_bytes(&s)), Some(s));
+    }
+}
+
 #[test]
 fn footage_is_taken_as_flat_or_360_by_hand() {
     let _ = filmcraft_testkit::require_ffmpeg!();

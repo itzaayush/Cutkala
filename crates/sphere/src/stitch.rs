@@ -36,6 +36,8 @@ pub struct Stitch {
     /// Brightness lost towards each lens's edge: at `t = θ / max_theta` the picture is divided by
     /// `1 + a t² + b t⁴ + c t⁶`, for linear red, green and blue alike.
     pub falloff: [[f32; 3]; 2],
+    /// Which of [`crate::axes::turns`] the picture says the gyro's axes need, where it was asked.
+    pub axes: Option<u8>,
     pub columns: Vec<Column>,
 }
 
@@ -51,7 +53,7 @@ const PLAIN: Column = Column { shift: 0.0, seam: 0.0, gain: [[1.0; 3]; 2] };
 
 impl Default for Stitch {
     fn default() -> Self {
-        Self { measured: false, align: [Quat::IDENTITY; 2], falloff: [[0.0; 3]; 2], columns: vec![PLAIN; COLUMNS] }
+        Self { measured: false, align: [Quat::IDENTITY; 2], falloff: [[0.0; 3]; 2], axes: None, columns: vec![PLAIN; COLUMNS] }
     }
 }
 
@@ -164,7 +166,8 @@ fn ring_map(lens: &Lens, align: Quat, half: usize) -> Vec<[f32; 3]> {
             let across = p.x.hypot(p.y);
             let theta = across.atan2(p.z);
             let r = lens.radius(theta) / across.max(1e-9);
-            map.push([lens.center[0] + lens.focal[0] * r * p.x, lens.center[1] + lens.focal[1] * r * p.y, theta / lens.max_theta].map(|v| v as f32));
+            let [x, y] = lens.place(r * p.x, r * p.y);
+            map.push([x, y, theta / lens.max_theta].map(|v| v as f32));
         }
     }
     map

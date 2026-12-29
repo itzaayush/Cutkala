@@ -269,7 +269,13 @@ first selected clip with a view. `time` is timeline ticks and defaults to the pl
   `to` (default: the clip's end) in one undo step. `size` is the subject's width as a share of the frame's. Where the subject
   was lost it stops and leaves a marker, "Subject lost".
 - `sphere.measureSeam {item, wait?}` → `{job, item, measured}`: measures the join of the lenses again. It runs by itself once
-  for each recording, and the result is kept in the media cache.
+  for each recording, and the result is kept in the media cache. For Insta360 models other than the X5 it also finds
+  from the picture how the gyro sits in the camera (`crates/sphere/src/axes.rs`).
+
+Insta360's `.insv` files (`crates/codecs/src/insv.rs`) open like DJI's `.OSV`: a track for each lens, both in one picture,
+or a file for each (`…_00_…` and `…_10_…` in one folder; importing either or both gives one item, and an error names the file
+that is missing). The `.lrv` beside it, `LRV_…_01_…` or `LRV_…_11_…`, becomes its proxy. Views start looking out of the lens the
+camera calls its first.
 
 Progress and Cancel of both jobs go through `jobs.list` and `jobs.cancel`. Stitched 360° video that doesn't say what it is
 is switched with `clip.interpretFootage {sphere: equirect|dualFisheye|none}`.

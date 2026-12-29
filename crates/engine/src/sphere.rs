@@ -25,6 +25,9 @@ use crate::{EngineError, Result, Session};
 /// Moments of a recording its seam is measured on, and the size of a lens's picture for it.
 const MOMENTS: usize = 6;
 const MEASURED_SIDE: usize = 960;
+/// Turns of a camera its gyro's axes are found with, and the size of a lens's picture for it.
+const TURNS: usize = 8;
+const TURN_SIDE: usize = 480;
 /// Width of the equirect pictures a subject is followed on, and about how many a second.
 const FOLLOWED_WIDTH: usize = 1024;
 const FOLLOWED_RATE: f64 = 30.0;
@@ -193,7 +196,7 @@ pub fn describe(s: &Session, clip: ClipId, at: Tick) -> Result<Value> {
             json!({"time": time, "clipTime": k.time.0, "interp": interp_name(k.interp), "view": view_json(&sphere::view_at(e, k.time))})
         })
         .collect();
-    let gyro = s.source(it.item).and_then(|src| src.sphere()).is_some_and(|s| s.attitude.is_some());
+    let gyro = s.source(it.item).and_then(|src| src.sphere()).is_some_and(|s| s.attitude.as_ref().is_some_and(filmcraft_sphere::Attitude::usable));
     let numbers = |v: &View| [v.pan, v.tilt, v.roll, v.fov, v.curve];
     let same = |look: Look| numbers(&look.applied(view)).iter().zip(numbers(&view)).all(|(a, b)| (a - b).abs() < 1e-6);
     Ok(json!({
@@ -507,7 +510,9 @@ const SEAM_HEAD: &[u8] = b"CUTSEAM1";
 fn seam_bytes(s: &Stitch) -> Vec<u8> {
     let turns = s.align.iter().flat_map(|q| [q.w, q.x, q.y, q.z]).map(|v| v as f32);
     let columns = s.columns.iter().flat_map(|c| [c.shift, c.seam].into_iter().chain(c.gain.into_iter().flatten()));
-    let numbers = [f32::from(u8::from(s.measured))].into_iter().chain(turns).chain(s.falloff.into_iter().flatten()).chain(columns);
+    // what the gyro's axes need stands above the first bit
+    let state = u8::from(s.measured) | s.axes.map_or(0, |a| (a + 1) << 1);
+    let numbers = [f32::from(state)].into_iter().chain(turns).chain(s.falloff.into_iter().flatten()).chain(columns);
     SEAM_HEAD.iter().copied().chain(numbers.flat_map(f32::to_le_bytes)).collect()
 }
 
@@ -519,7 +524,8 @@ fn read_seam(bytes: &[u8]) -> Option<Stitch> {
     let turn = |i: usize| Quat::new(f64::from(v[i]), f64::from(v[i + 1]), f64::from(v[i + 2]), f64::from(v[i + 3]));
     let three = |i: usize| [v[i], v[i + 1], v[i + 2]];
     let columns = (0..COLUMNS).map(|c| 15 + c * 8).map(|i| Column { shift: v[i], seam: v[i + 1], gain: [three(i + 2), three(i + 5)] }).collect();
-    Some(Stitch { measured: v[0] > 0.5, align: [turn(1), turn(5)], falloff: [three(9), three(12)], columns })
+    let state = v[0] as u8;
+    Some(Stitch { measured: state & 1 != 0, align: [turn(1), turn(5)], falloff: [three(9), three(12)], axes: (state >> 1).checked_sub(1), columns })
 }
 
 fn use_seam(s: &mut Session, item: ItemId, stitch: Stitch) {
@@ -569,7 +575,9 @@ fn start_measuring(s: &mut Session, item: ItemId, file: String, wait: bool) -> R
                 moments.extend(filmcraft_render::sphere::lens_pair(&frame, MEASURED_SIDE));
                 prog.done.store(i as u64 + 1, Ordering::Relaxed);
             }
-            Ok(measure(&sphere.rig.unwrap_or_else(Rig::nominal), &moments))
+            let rig = sphere.rig.unwrap_or_else(Rig::nominal);
+            let axes = gyro_axes(&*src, &sphere, &rig, &prog)?;
+            Ok(Stitch { axes, ..measure(&rig, &moments) })
         };
         let r = filmcraft_media::cancel::with_background(true, measured).map(|m| {
             prog.done.store(MOMENTS as u64 + 1, Ordering::Relaxed);
@@ -580,6 +588,29 @@ fn start_measuring(s: &mut Session, item: ItemId, file: String, wait: bool) -> R
     s.sphere.seams.push(PendingSeam { job: id, item, file, epoch: s.document_epoch, cache, stitch });
     start_job(s, job, "cutkala-seam", wait, run)?;
     Ok(id)
+}
+
+/// How the gyro sits in a camera whose model doesn't tell for sure, from moments in which it turns.
+fn gyro_axes(src: &dyn filmcraft_media::MediaSource, sphere: &filmcraft_sphere::Sphere, rig: &Rig, prog: &filmcraft_export::Progress) -> std::result::Result<Option<u8>, String> {
+    use filmcraft_sphere::{Axes, axes};
+    let Some(a) = sphere.attitude.as_ref().filter(|a| a.axes != Axes::Known && !a.readings.is_empty()) else { return Ok(None) };
+    let mut turns = Vec::new();
+    for t in axes::moments(a, src.info().duration.seconds(), TURNS) {
+        if prog.cancel.load(Ordering::Relaxed) {
+            return Err("stopped".into());
+        }
+        let look = |t: f64| {
+            let (frame, _) = src.video_frame_unturned(FrameRequest::full(Tick::from_seconds_f64(t))).ok()?;
+            // the time of the picture that is shown then
+            Some((frame.pts.seconds(), filmcraft_render::sphere::lens_pair(&frame, TURN_SIDE)?))
+        };
+        if let (Some(from), Some(to)) = (look(t), look(t + axes::APART)) {
+            turns.push(axes::Turn { times: [from.0, to.0], pictures: [from.1, to.1] });
+        }
+    }
+    let found = axes::find(rig, a, &turns);
+    log::info!("{}: the gyro's axes: {found:?} from {} turns", src.info().name, turns.len());
+    Ok(found)
 }
 
 /// Give the project's 360° footage the seams kept beside the media cache, and measure those it lacks, one

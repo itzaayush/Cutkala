@@ -30,6 +30,17 @@ impl Steady {
     pub const ALL: [Steady; 4] = [Steady::Off, Steady::Smooth, Steady::Horizon, Steady::Locked];
 }
 
+/// How well it is known which way the gyro sits in the camera.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Axes {
+    #[default]
+    Known,
+    /// As published for the model; the picture may say otherwise ([`crate::axes`]).
+    Likely,
+    /// Only the picture can tell: nothing is held on to until it has.
+    Unknown,
+}
+
 /// The camera's attitude through a recording: body to world, the world's Z up.
 #[derive(Debug, Default)]
 pub struct Attitude {
@@ -37,6 +48,8 @@ pub struct Attitude {
     pub readings: Vec<(f64, Quat)>,
     /// See [`Attitude::mounted`].
     mount: Quat,
+    /// How well the readings' axes are known.
+    pub axes: Axes,
     /// The paths worked out last, the newest at the end.
     paths: RwLock<Vec<Arc<Path>>>,
 }
@@ -80,9 +93,20 @@ impl Attitude {
         Self { mount, ..self }
     }
 
+    /// Whether a view can be held steady with it.
+    pub fn usable(&self) -> bool {
+        !self.readings.is_empty() && self.axes != Axes::Unknown
+    }
+
+    /// The same movement of a camera whose body is turned by `turn` from the axes taken so far.
+    pub fn turned(&self, turn: Quat) -> Self {
+        let back = turn.inverse();
+        Self { readings: self.readings.iter().map(|(t, q)| (*t, *q * back)).collect(), mount: self.mount, ..Self::default() }
+    }
+
     /// The rotation from what the view holds on to, to the camera body at `seconds`.
     pub fn body_from_held(&self, seconds: f64, steady: Steady, strength: f64) -> Quat {
-        if steady == Steady::Off || self.readings.is_empty() || !seconds.is_finite() {
+        if steady == Steady::Off || !self.usable() || !seconds.is_finite() {
             return self.mount;
         }
         let held = match steady {

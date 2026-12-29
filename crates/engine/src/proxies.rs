@@ -7,7 +7,7 @@
 //!   `Session::poll_persistence`).
 //! - **Attach.** A proxy must have the original's duration (±1 frame) and frame rate; its frame
 //!   size and aspect may differ. `file.import` attaches the low-resolution copy a camera wrote
-//!   beside a movie under its own name (a DJI `.LRF`) when it passes the same check (Preferences
+//!   beside a movie under its own name (a DJI `.LRF`) or a like one (an Insta360 `.lrv`) when it passes the same check (Preferences
 //!   ▸ Media ▸ `media.attachCameraProxies`, on by default).
 //! - **Toggle.** `media.toggleProxies` flips Preferences ▸ Media ▸ Enable proxies; the media pool
 //!   then hands proxies to monitors and playback. Export always uses full resolution.
@@ -770,10 +770,14 @@ fn check_proxy(s: &Session, item: ItemId, path: &str, source_duration: Option<Ti
 
 /// Why the proxy at `path` (opened as `proxy`) cannot stand in for the media `name` (its info
 /// `full`, `expected` long); None when it can: duration within one frame, the same frame rate, and
-/// video when the media has video. The copy a 360° camera makes may leave out every other picture.
+/// video when the media has video. The copy a 360° camera makes may keep only every other picture, or
+/// fewer.
 fn proxy_mismatch(full: &filmcraft_media::MediaInfo, expected: Tick, proxy: &dyn filmcraft_media::MediaSource, path: &str, name: &str) -> Option<String> {
     let pi = proxy.info();
-    let halved = |a: filmcraft_time::FrameRate, b: filmcraft_time::FrameRate| (a.as_f64() * 2.0 - b.as_f64()).abs() < 1e-6;
+    let halved = |a: filmcraft_time::FrameRate, b: filmcraft_time::FrameRate| {
+        let times = b.as_f64() / a.as_f64().max(1e-6);
+        times.round() >= 2.0 && times.round() <= 8.0 && (times - times.round()).abs() < 1e-3
+    };
     let halved = proxy.sphere_layout().is_some() && halved(pi.frame_rate(), full.frame_rate());
     let fd = if halved { pi } else { full }.frame_rate().frame_duration();
     if (pi.duration - expected).0.abs() > fd.0 {
@@ -800,10 +804,12 @@ fn proxy_mismatch(full: &filmcraft_media::MediaInfo, expected: Tick, proxy: &dyn
 /// recording's own file name (DJI: `DJI_…_D.MP4` and `DJI_…_D.LRF`), in the letter cases tried: the
 /// camera's own first, then a copy tool's lower case.
 const CAMERA_PROXY_EXTENSIONS: &[&str] = &["LRF", "lrf"];
+/// Insta360's, which has a name of its own ([`filmcraft_sphere::insv::light_copies`]).
+const LRV: &str = "lrv";
 
 /// Whether `path` is named like a camera's low-resolution copy ([`CAMERA_PROXY_EXTENSIONS`]).
 fn is_camera_copy(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| CAMERA_PROXY_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(LRV) || CAMERA_PROXY_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// The low-resolution copy a camera wrote beside the movie `path` (same folder and file stem, a
@@ -822,8 +828,9 @@ pub fn camera_sidecar_proxy(s: &Session, path: &str, src: &SharedSource) -> Opti
         return None;
     }
     let name = p.file_name()?.to_string_lossy();
-    CAMERA_PROXY_EXTENSIONS.iter().find_map(|ext| {
-        let twin = p.with_extension(ext).to_string_lossy().into_owned();
+    let like = filmcraft_sphere::insv::light_copies(&name).into_iter().map(|n| p.with_file_name(n));
+    CAMERA_PROXY_EXTENSIONS.iter().map(|ext| p.with_extension(ext)).chain(like).find_map(|twin| {
+        let twin = twin.to_string_lossy().into_owned();
         let proxy = s.media.open_file(&twin, &*s.services).and_then(crate::dolby_vision::showable).ok()?;
         match proxy_mismatch(full, full.duration, &*proxy, &twin, &name) {
             Some(why) => {
