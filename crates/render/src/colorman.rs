@@ -71,6 +71,12 @@ pub fn gpu_input(project: &Project, item: ItemId, pipe: &ColorPipeline, cs: Colo
     t.gpu_params().map(|_| t)
 }
 
+/// The input transform [`decode`] converts a frame of `item` with. None: the default decode.
+pub fn input(project: &Project, item: ItemId, frame: &VideoFrame, pipe: &ColorPipeline) -> Option<Arc<InputTransform>> {
+    let cs = source_space(project, item, frame);
+    needs_management(pipe, cs, frame).then(|| input_transform(cs, frame.color.range, pipe, source_peak_nits(project, item)))
+}
+
 /// Decode a frame of `item` (box-decimated by `n`) into the working space of `pipe`.
 pub fn decode(project: &Project, item: ItemId, frame: &VideoFrame, n: usize, pipe: &ColorPipeline) -> Image {
     let cs = source_space(project, item, frame);

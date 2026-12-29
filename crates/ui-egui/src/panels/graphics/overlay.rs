@@ -61,6 +61,11 @@ pub(crate) fn deselect_on_monitor(app: &mut FilmcraftApp) {
     }
 }
 
+/// Whether a graphic layer is under `at` (document units).
+pub(crate) fn layer_at(app: &FilmcraftApp, at: Pos2) -> bool {
+    program_doc(app).is_some_and(|(doc, frame)| visible_layers(app, doc, frame).iter().any(|v| v.within(at, 4.0)))
+}
+
 /// Selects the front-most graphic layer under `at` (document units); false when there is none.
 pub(crate) fn select_layer_at(app: &mut FilmcraftApp, at: Pos2) -> bool {
     let Some((doc, frame)) = program_doc(app) else { return false };

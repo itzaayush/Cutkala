@@ -108,7 +108,7 @@ fn canvas_square(app: &FilmcraftApp) -> Affine {
 fn placement(app: &FilmcraftApp, it: &TrackItem, e: &EffectInstance, mt: Tick, frame: (u32, u32)) -> Option<Placement> {
     let seq = app.session.active_sequence()?;
     let project = &app.session.project;
-    let size = filmcraft_render::source_size(project, it.item).unwrap_or(frame);
+    let size = project.clip_size(it, frame);
     let square = canvas_square(app);
     let motion = filmcraft_render::motion_matrix(seq, it, size, filmcraft_render::source_par(project, it.item), mt);
     // "auto" points (NaN) are where the render puts them
@@ -170,6 +170,11 @@ fn selected_effect(app: &FilmcraftApp) -> Option<(Target, &TrackItem, &EffectIns
     let index = sel.index(&it.effects)?;
     let e = it.effects.get(index).filter(|e| e.enabled)?;
     Some(((sel.clip, index), it, e, e.def()?))
+}
+
+/// Whether the picture shows a box: Motion's, Transform's or Corner Pin's.
+pub(crate) fn has_box(app: &FilmcraftApp) -> bool {
+    selected_effect(app).is_some_and(|s| matches!(s.3.id, "motion" | "transform" | "corner_pin"))
 }
 
 /// The selected effect (its clip and index) and its box in document units, while it is Motion or
@@ -335,7 +340,9 @@ fn select_motion(app: &mut FilmcraftApp, clip: ClipId) -> bool {
         app.ui.status = err.to_string();
         return false;
     }
-    execute(app, "effects.select", json!({"clip": clip.0, "effect": "motion"}));
+    // a 360° clip is looked around in; its Motion box shows once it is picked in Effect Controls
+    let view = app.session.active_sequence().and_then(|q| q.find_item(clip)).is_some_and(|(_, it)| filmcraft_project::sphere::reframe_of(it).is_some());
+    execute(app, "effects.select", json!({"clip": clip.0, "effect": if view { filmcraft_project::sphere::REFRAME } else { "motion" }}));
     true
 }
 
@@ -358,7 +365,7 @@ fn selected_pins(app: &FilmcraftApp, frame: (u32, u32)) -> Option<(Target, Pins)
     let seq = app.session.active_sequence()?;
     let project = &app.session.project;
     let mt = it.effect_time_at(app.session.playhead());
-    let size = filmcraft_render::source_size(project, it.item).unwrap_or(frame);
+    let size = project.clip_size(it, frame);
     // Corner Pin warps the clip's own pixels before Motion places them (`filmcraft_render::vfx::corner_pin`)
     let to_doc = canvas_square(app).then_apply(&filmcraft_render::layer_matrix(project, seq, it, size, filmcraft_render::source_par(project, it.item), mt));
     let (w, h) = (f64::from(size.0), f64::from(size.1));
@@ -432,7 +439,7 @@ fn clip_under(app: &FilmcraftApp, p: Vec2, of: impl Fn(&ProjectItem) -> bool) ->
     let frame = (seq.settings.width, seq.settings.height);
     let project = &app.session.project;
     seq.video_tracks.iter().rev().filter(|tr| tr.enabled).filter_map(|tr| tr.item_at(t)).filter(|it| it.enabled && project.item(it.item).is_some_and(&of)).find_map(|it| {
-        let size = filmcraft_render::source_size(project, it.item).unwrap_or(frame);
+        let size = project.clip_size(it, frame);
         let m = filmcraft_render::layer_matrix(project, seq, it, size, filmcraft_render::source_par(project, it.item), it.effect_time_at(t));
         let at = m.inverse()?.apply(p);
         (at.x >= 0.0 && at.y >= 0.0 && at.x <= f64::from(size.0) && at.y <= f64::from(size.1)).then_some(it.id)

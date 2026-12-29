@@ -3,13 +3,19 @@
 use filmcraft_sphere::{Steady, View};
 use filmcraft_time::Tick;
 
-use super::{EffectInstance, Param, ParamValue};
+use super::{EffectInstance, Param, ParamValue, TrackItem};
 
 pub const REFRAME: &str = "reframe_360";
 
 /// The parameters that make up a view. A keyframe always sets all of them, at one time and with one
 /// interpolation ([`set_view`]).
 pub const VIEW_PARAMS: [&str; 5] = ["pan", "tilt", "roll", "fov", "curve"];
+
+/// The effect that gives `item` its 360° view, when it is on. Such a clip's picture is the view, as
+/// large as the sequence's frame, whatever the footage measures.
+pub fn reframe_of(item: &TrackItem) -> Option<&EffectInstance> {
+    item.effects.iter().find(|e| e.enabled && e.effect == REFRAME)
+}
 
 fn numbers(v: &View) -> [f64; 5] {
     [v.pan, v.tilt, v.roll, v.fov, v.curve * 100.0]

@@ -161,8 +161,8 @@ fn effect_index(effects: &[EffectInstance], v: Option<&Value>, sel: Option<MaskS
 fn source_size(s: &Session, clip: ClipId) -> (f64, f64) {
     let seq = s.active_sequence();
     let it = seq.and_then(|q| q.find_item(clip)).map(|(_, i)| i);
-    let dims = it.and_then(|i| s.project.source_size(i.item));
-    let (w, h) = dims.or_else(|| seq.map(|q| (q.settings.width, q.settings.height))).unwrap_or((1920, 1080));
+    let frame = seq.map_or((1920, 1080), |q| (q.settings.width, q.settings.height));
+    let (w, h) = it.map_or(frame, |i| s.project.clip_size(i, frame));
     (w as f64, h as f64)
 }
 

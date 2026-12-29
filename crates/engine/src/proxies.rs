@@ -762,17 +762,20 @@ pub(crate) fn unchanged_since_start(p: &Project, out: &JobOutput, started: &[(It
 fn check_proxy(s: &Session, item: ItemId, path: &str, source_duration: Option<Tick>) -> Result<()> {
     let (clip, _, name) = media_path(&s.project, item).ok_or_else(|| bad("media.attachProxies", format!("item {} is not file media", item.0)))?;
     let src = s.media.open_file(path, &*s.services).and_then(crate::dolby_vision::showable).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
-    match proxy_mismatch(&clip.info, source_duration.unwrap_or(clip.info.duration), src.info(), path, &name) {
+    match proxy_mismatch(&clip.info, source_duration.unwrap_or(clip.info.duration), &*src, path, &name) {
         Some(why) => Err(EngineError::Other(why)),
         None => Ok(()),
     }
 }
 
-/// Why the proxy at `path` (opened, its info `pi`) cannot stand in for the media `name` (its info
+/// Why the proxy at `path` (opened as `proxy`) cannot stand in for the media `name` (its info
 /// `full`, `expected` long); None when it can: duration within one frame, the same frame rate, and
-/// video when the media has video.
-fn proxy_mismatch(full: &filmcraft_media::MediaInfo, expected: Tick, pi: &filmcraft_media::MediaInfo, path: &str, name: &str) -> Option<String> {
-    let fd = full.frame_rate().frame_duration();
+/// video when the media has video. The copy a 360° camera makes may leave out every other picture.
+fn proxy_mismatch(full: &filmcraft_media::MediaInfo, expected: Tick, proxy: &dyn filmcraft_media::MediaSource, path: &str, name: &str) -> Option<String> {
+    let pi = proxy.info();
+    let halved = |a: filmcraft_time::FrameRate, b: filmcraft_time::FrameRate| (a.as_f64() * 2.0 - b.as_f64()).abs() < 1e-6;
+    let halved = proxy.sphere_layout().is_some() && halved(pi.frame_rate(), full.frame_rate());
+    let fd = if halved { pi } else { full }.frame_rate().frame_duration();
     if (pi.duration - expected).0.abs() > fd.0 {
         return Some(format!(
             "{}: the proxy is {:.3}s long but {name} is {:.3}s",
@@ -783,6 +786,7 @@ fn proxy_mismatch(full: &filmcraft_media::MediaInfo, expected: Tick, pi: &filmcr
     }
     if let (Some(a), Some(b)) = (&pi.video, &full.video)
         && a.frame_rate != b.frame_rate
+        && !halved
     {
         return Some(format!("the proxy runs at {} fps but {name} at {} fps", a.frame_rate.label(), b.frame_rate.label()));
     }
@@ -821,7 +825,7 @@ pub fn camera_sidecar_proxy(s: &Session, path: &str, src: &SharedSource) -> Opti
     CAMERA_PROXY_EXTENSIONS.iter().find_map(|ext| {
         let twin = p.with_extension(ext).to_string_lossy().into_owned();
         let proxy = s.media.open_file(&twin, &*s.services).and_then(crate::dolby_vision::showable).ok()?;
-        match proxy_mismatch(full, full.duration, proxy.info(), &twin, &name) {
+        match proxy_mismatch(full, full.duration, &*proxy, &twin, &name) {
             Some(why) => {
                 log::info!("not attaching {twin} as the proxy of {path}: {why}");
                 None

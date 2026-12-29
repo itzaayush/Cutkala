@@ -319,6 +319,10 @@ pub struct FilmcraftApp {
     pub lut_gallery: panels::luts::LutGallery,
     /// The Text Studio panel: its gallery, tabs and pictures.
     pub text_studio: panels::text_studio::TextStudio,
+    /// The 360 panel's pictures.
+    pub sphere_panel: panels::sphere::SpherePanel,
+    /// Looking around in a 360° clip on the Program monitor.
+    pub(crate) look: panels::sphere_look::LookTool,
     pub playback: Playback,
     pub source_playback: source_playback::SourcePlayback,
     pub audio: Option<Box<dyn AudioOut>>,

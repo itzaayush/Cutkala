@@ -207,6 +207,9 @@ pub(super) fn fit_fill(s: &mut Session, p: &Value, fill: bool) -> Result<Value> 
         .iter()
         .filter_map(|c| {
             let (_, i) = q.find_item(*c)?;
+            if filmcraft_project::sphere::reframe_of(i).is_some() {
+                return Some((*c, (q.settings.width, q.settings.height), (fw, fh)));
+            }
             Some((*c, filmcraft_render::source_size(&s.project, i.item)?, s.project.conformed_source_size(i.item, frame_par)?))
         })
         .collect();

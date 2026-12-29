@@ -912,7 +912,7 @@ fn list(s: &mut Session, _: &Value) -> Result<Value> {
 
 /// Retrieve the source or sequence dimensions for a clip item.
 fn clip_size(s: &Session, it: &TrackItem) -> (u32, u32) {
-    filmcraft_render::source_size(&s.project, it.item).or_else(|| s.active_sequence().map(|q| (q.settings.width, q.settings.height))).unwrap_or(hd())
+    s.project.clip_size(it, s.active_sequence().map_or(hd(), |q| (q.settings.width, q.settings.height)))
 }
 
 /// Engine command handler to save an effect preset from selected clip.

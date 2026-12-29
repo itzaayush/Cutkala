@@ -123,6 +123,13 @@ impl Project {
         None
     }
 
+    /// Size of the picture `clip` has before Motion, in a sequence of `frame` pixels: its item's
+    /// ([`Self::source_size`]), but the frame's for a view of 360° footage
+    /// ([`crate::sphere::reframe_of`]) and for an item without a picture.
+    pub fn clip_size(&self, clip: &crate::TrackItem, frame: (u32, u32)) -> (u32, u32) {
+        if crate::sphere::reframe_of(clip).is_some() { frame } else { self.source_size(clip.item).unwrap_or(frame) }
+    }
+
     /// Pixel aspect ratio of what an item shows, in lowest terms: a media clip's
     /// ([`MediaClip::pixel_aspect`], Interpret Footage first), a nested sequence's, a subclip its
     /// parent's. `None` for items drawn in the pixels of whatever sequence they are in (graphics,

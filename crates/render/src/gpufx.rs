@@ -296,6 +296,9 @@ pub enum FxOp {
         /// Creative ▸ Sharpen, last: an [`FxOp::Unsharp`].
         sharpen: Option<Box<FxOp>>,
     },
+    /// The 360° view of the frame. Always the first op: it stands in for drawing the frame onto the
+    /// working image, and changes nothing after that ([`crate::plan::effect_image_with`]).
+    Reframe(Arc<crate::sphere::Pass>),
 }
 
 /// Effect ids [`FxOp::eval`] understands (the GPU-capable standard effects).
@@ -749,7 +752,7 @@ impl FxOp {
             FxOp::BrightnessContrast { br, co } => fin(&[*br, *co]),
             FxOp::ProcAmp { br, co, hue, sat } => fin(&[*br, *co, *hue, *sat]),
             FxOp::Tint { black, white, amount } => fin(black) && fin(white) && amount.is_finite(),
-            FxOp::BlackWhite | FxOp::HFlip | FxOp::VFlip => true,
+            FxOp::BlackWhite | FxOp::HFlip | FxOp::VFlip | FxOp::Reframe(_) => true,
             FxOp::ColorBalance { sh, md, hi, .. } => fin(sh) && fin(md) && fin(hi),
             FxOp::ThreeWay { sh, md, hi, range, sat } => fin(sh) && fin(md) && fin(hi) && fin(range) && sat.is_finite(),
             FxOp::LeaveColor { amount, key_hue, tol, soft } => fin(&[*amount, *key_hue, *tol, *soft]),
@@ -831,6 +834,7 @@ impl FxOp {
             return;
         }
         match self {
+            FxOp::Reframe(_) => {}
             FxOp::BrightnessContrast { br, co } => {
                 let (br, co) = (*br, *co);
                 img.map_rgb(|c, _, _| {

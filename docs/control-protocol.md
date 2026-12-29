@@ -246,8 +246,36 @@ covers every clip. The edit is the same either way. From Bin starts each clip at
 no media outside its range, so there a kept In is moved to the subclip's first or last frame, and
 the result's `sourceInClamped: [ids]` (present with `keepSourceIn`) names the clips it was moved for.
 
+**360° clips** (`crates/engine/src/sphere.rs`). Clips of 360° footage come with the effect `reframe_360`, whose
+picture is as large as the sequence's frame. `clip` is optional in all of these: without it they act on the
+first selected clip with a view. `time` is timeline ticks and defaults to the playhead; angles are degrees,
+`curve`, `strength`, `softness` are 0 to 100.
+
+- `sphere.info {clip?, time?}` → `{clip, item, layout: equirect|dualFisheye|none, view: {pan, tilt, roll, fov,
+  curve}, maxFov, look (null once adjusted), keyframes: [{time (timeline ticks, null outside the clip), clipTime,
+  interp, view}], atKeyframe, steady: {mode, strength, available (the file has gyro data)}, seam: {softness,
+  distance, measured, job}, lostAt (timeline ticks: where the subject last followed was lost), followJob}`.
+- `sphere.setView {clip?, pan?, tilt?, roll?, fov?, curve?, look?: flat|wide|ultraWide|tinyPlanet|crystalBall, time?,
+  keyframe?, interp?, merge?, begin?}` → `{clip, view}`: `look` first, then the numbers; what is left out stays. A view
+  with keyframes gets one at `time`; one without changes as a whole unless `keyframe` is set. `interp` is how a
+  keyframe made here goes on to the next (`sphere.addKeyframe`). Calls with the same
+  `merge` text are one undo step until something else is edited; `begin: true` starts a new one.
+- `sphere.addKeyframe {clip?, time?, interp?}` holds the view of that moment (and sets how it goes on to the next
+  one, also on a keyframe that is there); `sphere.removeKeyframe {clip?, time?, all?}` → `{removed}`.
+- `sphere.setSteady {clip?, mode?: off|smooth|horizon|locked, strength?, merge?}`. The seam's softness and distance are
+  the effect's `seam_softness` (0 to 100) and `seam_distance` (-100 to 100), set with `effects.setParam`.
+- `sphere.follow {clip?, at: [x, y], size?, from?, to?, wait?}` → `{job, clip, frames}`: follows what is at `at` (shares of
+  the frame, from its top left) at `from` (default: the playhead) in the background, then writes ordinary keyframes up to
+  `to` (default: the clip's end) in one undo step. `size` is the subject's width as a share of the frame's. Where the subject
+  was lost it stops and leaves a marker, "Subject lost".
+- `sphere.measureSeam {item, wait?}` → `{job, item, measured}`: measures the join of the lenses again. It runs by itself once
+  for each recording, and the result is kept in the media cache.
+
+Progress and Cancel of both jobs go through `jobs.list` and `jobs.cancel`. Stitched 360° video that doesn't say what it is
+is switched with `clip.interpretFootage {sphere: equirect|dualFisheye|none}`.
+
 **Colour** (`crates/engine/src/color.rs`): `sequence.colorSettings {workingSpace: rec709|rec2100-pq|
-rec2100-hlg, wideGamut, autoToneMap, hlgSdr?: ootf|bt2446}`, `clip.interpretFootage {items?, colorSpace?: auto|<id>, pixelAspect?: [num, den]|file}`,
+rec2100-hlg, wideGamut, autoToneMap, hlgSdr?: ootf|bt2446}`, `clip.interpretFootage {items?, colorSpace?: auto|<id>, pixelAspect?: [num, den]|file, sphere?: equirect|dualFisheye|none}`,
 `color.spaces`, `media.colorInfo {item}`; cameras: `media.cameraInfo {item}` (maker, model, colour
   mode, LUT), `media.setCameraLut {items? | camera, colourMode, path}` (remembered for the camera's log
   footage; an empty `path` leaves it flat); LUTs: `lut.import {path, name?}`, `lut.list`,

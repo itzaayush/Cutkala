@@ -65,6 +65,16 @@ pub struct LayerFx {
     pub ops: Vec<FxOp>,
 }
 
+impl LayerFx {
+    /// The 360° view the frame is drawn through onto the working image, in place of being decoded onto it.
+    pub fn view(&self) -> Option<&Arc<crate::sphere::Pass>> {
+        match self.ops.first() {
+            Some(FxOp::Reframe(pass)) => Some(pass),
+            _ => None,
+        }
+    }
+}
+
 impl PlanLayer {
     /// A layer drawing `frame` directly.
     pub fn new(frame: Arc<VideoFrame>, matrix: Affine, opacity: f32, blend: Blend) -> Self {
@@ -268,7 +278,8 @@ fn gpu_chain<'a>(project: &Project, item: &'a TrackItem, opts: RenderOptions) ->
     }
     let mut chain = Vec::new();
     for e in item.effects.iter().filter(|e| e.def().is_some_and(|d| !d.intrinsic) && !filmcraft_project::graphic::is_layer(e)) {
-        if !e.enabled {
+        // (the 360° view is drawn before all others, see `push_item`)
+        if !e.enabled || e.effect == filmcraft_project::sphere::REFRAME {
             continue;
         }
         let masked = e.masks.iter().any(|m| m.mode != filmcraft_project::MaskMode::None);
@@ -611,15 +622,17 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
     }
     if let Some(chain) = gpu_chain(project, item, opts) {
         let Some(src) = sources.source(item.item) else { return false };
+        let view = filmcraft_project::sphere::reframe_of(item).is_some();
         let Some(size) = crate::source_size(project, item.item) else { return false };
-        let motion = motion_matrix(seq, item, size, crate::source_par(project, item.item), mt);
+        let size = if view { (seq.settings.width, seq.settings.height) } else { size };
+        let motion = motion_matrix(seq, item, size, if view { None } else { crate::source_par(project, item.item) }, mt);
         let lin = ((motion.a * motion.a + motion.b * motion.b).sqrt()).max((motion.c * motion.c + motion.d * motion.d).sqrt());
         let want = (lin * opts.scale as f64).clamp(1.0 / 64.0, 1.0) as f32;
         let time = crate::video_source_time(item, t, src.info().frame_rate());
         // The GPU turns the frame as decoded, the container's display rotation folded into the
         // layer's matrix or its effect stage: turning a 4K frame on the CPU is too slow to play (#3467).
-        let resident = caps.resident_nv12 && !filmcraft_media::cancel::draft();
-        let request = FrameRequest { time, scale: want };
+        let resident = caps.resident_nv12 && (view || !filmcraft_media::cancel::draft());
+        let request = FrameRequest { time, scale: if view { 1.0 } else { want } };
         let Ok((frame, turns)) = filmcraft_frame::with_resident_nv12(resident, || src.video_frame_unturned(request)) else { return false };
         let frame = recoverable(frame, &src, request, turns);
         let upright = |f: &VideoFrame| if turns % 2 == 1 { (f.height, f.width) } else { (f.width, f.height) };
@@ -631,12 +644,18 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
         let input = if crate::colorman::needs_management(pipe, cs, &frame) { crate::colorman::gpu_input(project, item.item, pipe, cs, &frame) } else { None };
         let plain = (input.is_some() || !crate::colorman::needs_management(pipe, cs, &frame))
             && crate::media_interpolation(item, t, &src, seq.settings.frame_rate).is_none();
-        if plain && !chain.is_empty() {
+        let pass = if plain && turns == 0 { crate::sphere::Pass::of(project, item, &src, &frame, mt) } else { None };
+        if view && pass.is_none() {
+            // on the CPU, below
+        } else if plain && (view || !chain.is_empty()) {
             // GPU effect stage: the working image the CPU would decode (`base_layer`), the
             // effects evaluated for it, placed as `item_layer` places it
             let (fw, fh) = upright(&frame);
             let n = crate::decimation(fw as f32, size.0 as f32 * want);
             let (lw, lh) = ((fw as usize / n).max(1), (fh as usize / n).max(1));
+            // the view is drawn at the size it shows at, straight from the frame
+            let shown = |v: u32| ((v as f32 * want).round() as usize).max(1);
+            let (n, lw, lh) = if view { (1, shown(size.0), shown(size.1)) } else { (n, lw, lh) };
             let px_scale = lw as f32 / size.0.max(1) as f32;
             let tc = "";
             let cx = crate::effects::FxCtx {
@@ -652,7 +671,8 @@ fn push_item(sc: Scene, item: &TrackItem, extra_opacity: f32, blend: Option<Blen
                 frame_rate: seq.settings.frame_rate.as_f64(),
                 working: seq.settings.color.working,
             };
-            let ops: Option<Vec<FxOp>> = chain.iter().map(|e| FxOp::eval(e, &cx, lw, lh).filter(FxOp::gpu_ok)).collect();
+            let ops = pass.map(|p| Some(FxOp::Reframe(Arc::new(p)))).into_iter();
+            let ops: Option<Vec<FxOp>> = ops.chain(chain.iter().map(|e| FxOp::eval(e, &cx, lw, lh).filter(FxOp::gpu_ok))).collect();
             if let Some(ops) = ops {
                 let m = Affine::scale(opts.scale as f64, opts.scale as f64)
                     .then_apply(&motion)
@@ -738,7 +758,10 @@ pub fn effect_image(frame: &VideoFrame, fx: &LayerFx) -> crate::Image {
 
 /// [`effect_image`] of a colour-managed layer ([`PlanLayer::input`]).
 pub fn effect_image_with(frame: &VideoFrame, fx: &LayerFx, input: Option<&filmcraft_color::InputTransform>) -> crate::Image {
-    let mut img = turned(linear_image(frame, fx.decimation.max(1) as usize, input), fx.turns);
+    let mut img = match fx.view() {
+        Some(pass) => crate::sphere::draw(frame, pass, fx.size.0 as usize, fx.size.1 as usize, input),
+        None => turned(linear_image(frame, fx.decimation.max(1) as usize, input), fx.turns),
+    };
     for op in &fx.ops {
         op.apply(&mut img);
     }

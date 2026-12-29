@@ -52,4 +52,13 @@ impl MediaSource for Exact {
     fn reel(&self) -> Option<String> {
         self.0.reel()
     }
+    fn sphere(&self) -> Option<Arc<filmcraft_sphere::Sphere>> {
+        self.0.sphere()
+    }
+    fn sphere_layout(&self) -> Option<filmcraft_sphere::Layout> {
+        self.0.sphere_layout()
+    }
+    fn set_stitch(&self, stitch: Arc<filmcraft_sphere::Stitch>) {
+        self.0.set_stitch(stitch);
+    }
 }

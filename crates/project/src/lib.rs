@@ -525,6 +525,9 @@ impl Project {
             effects.extend(sg.layers.iter().cloned());
         }
         if kind == TrackKind::Video {
+            if self.resolve_media(item).is_some_and(|(_, m, _)| m.interpret.sphere.is_some()) {
+                effects.extend(effect::find_effect(sphere::REFRAME).map(EffectDef::instance));
+            }
             effects.extend(self.camera_lut(item).and_then(effect::camera_grade));
         }
         // a multi-camera source sequence edits in as a multi-camera clip showing its first angle

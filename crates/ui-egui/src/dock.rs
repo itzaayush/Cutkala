@@ -42,13 +42,14 @@ pub enum PanelKind {
     Timecode,
     ProjectNotes,
     TextStudio,
+    Sphere,
     /// An extra bin panel opened from the Project panel, numbered by the panel's own counter; it
     /// is not in `ALL`.
     Bin(u32),
 }
 
 impl PanelKind {
-    pub const ALL: [PanelKind; 31] = [
+    pub const ALL: [PanelKind; 32] = [
         PanelKind::Project,
         PanelKind::MediaBrowser,
         PanelKind::Libraries,
@@ -80,6 +81,7 @@ impl PanelKind {
         PanelKind::Timecode,
         PanelKind::ProjectNotes,
         PanelKind::TextStudio,
+        PanelKind::Sphere,
     ];
     pub fn title(self) -> &'static str {
         display_name(self.context_name())
@@ -118,6 +120,7 @@ impl PanelKind {
             PanelKind::Timecode => "Timecode",
             PanelKind::ProjectNotes => "Project Notes",
             PanelKind::TextStudio => "Text Studio",
+            PanelKind::Sphere => "360",
             PanelKind::Bin(_) => "Bin",
         }
     }
@@ -925,7 +928,11 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
             hsplit(
                 Ratio(0.5),
                 tabs(&[Source, EffectControls, AudioClipMixer, Metadata, LumetriScopes, Text], 0),
-                hsplit(Ratio(0.6), tabs(&[Program], 0), tabs(&[LumetriColor, Luts, EssentialGraphics, EssentialSound, TextToSpeech, Properties, AudioTrackMixer, TextStudio], 0)),
+                hsplit(
+                    Ratio(0.6),
+                    tabs(&[Program], 0),
+                    tabs(&[LumetriColor, Luts, EssentialGraphics, EssentialSound, TextToSpeech, Properties, AudioTrackMixer, TextStudio, Sphere], 0),
+                ),
             ),
             hsplit(Ratio(0.26), tabs(&[Project, MediaBrowser, Libraries, Info, Effects, Markers, History], 0), bottom_editing()),
         ),

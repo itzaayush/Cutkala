@@ -1047,7 +1047,11 @@ pub(crate) fn default_seq_settings_for(media: &MediaClip) -> SequenceSettings {
         st.width = v.width;
         st.height = v.height;
         st.par = media.pixel_aspect();
-        st.preset = format!("{}x{} {}", v.width, v.height, st.frame_rate.label());
+        // 360° footage has no shape of its own: a view of it fills any frame
+        if media.interpret.sphere.is_some() {
+            (st.width, st.height, st.par) = (1080, 1920, (1, 1));
+        }
+        st.preset = format!("{}x{} {}", st.width, st.height, st.frame_rate.label());
     }
     if let Some(a) = info.audio() {
         st.sample_rate = a.sample_rate.max(8000);
@@ -1070,6 +1074,9 @@ pub fn clip_mismatch(s: &Session, item: ItemId) -> Option<SequenceSettings> {
     let v = m.info.video.as_ref().filter(|_| m.info.kind != filmcraft_media::MediaKind::Still)?;
     let mut st = q.settings.clone();
     (st.width, st.height, st.frame_rate, st.par) = (v.width, v.height, m.frame_rate(), m.pixel_aspect());
+    if m.interpret.sphere.is_some() {
+        (st.width, st.height, st.par) = (q.settings.width, q.settings.height, q.settings.par);
+    }
     if (st.width, st.height, st.frame_rate, st.par) == (q.settings.width, q.settings.height, q.settings.frame_rate, q.settings.par) {
         return None;
     }
@@ -1155,6 +1162,7 @@ fn import_source(
     // A file whose picture FilmCraft can't show is not brought in to show only the slate.
     let src = crate::dolby_vision::showable(src)?;
     let mut info = src.info().clone();
+    let sphere = src.sphere_layout();
     // the reel the file names (a QuickTime timecode track's source name) is the clip's Tape Name
     let reel = src.reel();
     // Settings ▸ Labels ▸ Label Defaults
@@ -1182,7 +1190,7 @@ fn import_source(
             ItemKind::Media(Box::new(MediaClip {
                 media: MediaRef::File { path: path_s },
                 info,
-                interpret: Default::default(),
+                interpret: filmcraft_project::Interpretation { sphere, ..Default::default() },
                 mark_in: None,
                 mark_out: None,
                 markers: vec![],
@@ -1714,8 +1722,9 @@ pub(crate) fn place_item(s: &mut Session, placement: ItemPlacement<'_>) -> Resul
         if let Some(vdest) = vdest.filter(|_| has_v) {
             let mut v = p.make_track_item(item, TrackKind::Video, at, range, rate).ok_or_else(|| bad(label, "bad item"))?;
             v.link = link;
+            let size = if filmcraft_project::sphere::reframe_of(&v).is_some() { frame } else { src_size };
             for e in &mut v.effects {
-                resolve_auto_points(e, frame, src_size);
+                resolve_auto_points(e, frame, size);
             }
             // the picture's size at its display aspect, in sequence pixels
             let shown = filmcraft_project::conformed_size(src_size, src_par.unwrap_or(seq_par), seq_par);
@@ -3913,7 +3922,7 @@ fn build() -> Vec<CommandSpec> {
             // measured in it, not in the sequence frame
             let source_sizes: std::collections::BTreeMap<ClipId, (u32, u32)> = s
                 .active_sequence()
-                .map(|q| clips.iter().filter_map(|c| q.find_item(*c).and_then(|(_, i)| s.project.source_size(i.item)).map(|sz| (*c, sz))).collect())
+                .map(|q| clips.iter().filter_map(|c| q.find_item(*c).map(|(_, i)| (*c, s.project.clip_size(i, (fw, fh))))).collect())
                 .unwrap_or_default();
             // Answer `{"applied":[{"clip","index","effect"}]}`: where each instance landed, so an
             // agent can address it (`effects.setParam`, `effects.remove`) without a `sequence_inspect`
@@ -4226,7 +4235,7 @@ fn build() -> Vec<CommandSpec> {
             let c = clip_p(p, "clip").ok_or_else(|| bad("effects.reset", "need `clip`"))?;
             let idx = u64_p(p, "index").unwrap_or(0) as usize;
             let frame = s.active_sequence().map(|q| (q.settings.width, q.settings.height)).unwrap_or((1920, 1080));
-            let source = s.active_sequence().and_then(|q| q.find_item(c)).and_then(|(_, i)| s.project.source_size(i.item)).unwrap_or(frame);
+            let source = s.active_sequence().and_then(|q| q.find_item(c)).map_or(frame, |(_, i)| s.project.clip_size(i, frame));
             let ph = s.playhead();
             s.edit_sequence("Reset Effect", |q, _, _| {
                 let (_, it) = q.find_item_mut(c).ok_or(filmcraft_edit::EditError::NoItem(c))?;
@@ -4249,7 +4258,7 @@ fn build() -> Vec<CommandSpec> {
                 _ => None,
             };
             let frame = s.active_sequence().map(|q| (q.settings.width, q.settings.height)).unwrap_or((1920, 1080));
-            let source = s.active_sequence().and_then(|q| q.find_item(c)).and_then(|(_, i)| s.project.source_size(i.item)).unwrap_or(frame);
+            let source = s.active_sequence().and_then(|q| q.find_item(c)).map_or(frame, |(_, i)| s.project.clip_size(i, frame));
             let ph = s.playhead();
             s.edit_sequence("Reset Parameter", |q, _, _| {
                 let (_, it) = q.find_item_mut(c).ok_or(filmcraft_edit::EditError::NoItem(c))?;
@@ -4564,6 +4573,7 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::project_manager::commands());
     v.extend(crate::masks::commands());
     v.extend(crate::stabilizer::commands());
+    v.extend(crate::sphere::commands());
     #[cfg(not(target_arch = "wasm32"))]
     v.extend([
         CommandSpec {
@@ -4678,7 +4688,7 @@ pub(crate) fn interpolation_p(p: &Value) -> filmcraft_project::Interpolation {
     str_p(p, "interpolation").map(parse_interpolation).unwrap_or_default()
 }
 
-fn parse_interpolation(name: &str) -> filmcraft_project::Interpolation {
+pub(crate) fn parse_interpolation(name: &str) -> filmcraft_project::Interpolation {
     match name.to_ascii_lowercase().as_str() {
         "bezier" => filmcraft_project::Interpolation::Bezier,
         "autobezier" => filmcraft_project::Interpolation::AutoBezier,

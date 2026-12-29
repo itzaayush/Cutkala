@@ -63,6 +63,16 @@ pub struct Rig {
     pub lenses: [Lens; 2],
 }
 
+impl Rig {
+    /// Two evenly spaced lenses back to back, as wide as DJI's: for pictures whose file doesn't
+    /// describe the camera's own.
+    pub fn nominal() -> Rig {
+        let upright = Quat::about(Vec3::X, std::f64::consts::FRAC_PI_2);
+        let lens = |from_body| Lens { center: [0.5; 2], focal: [0.2765; 2], k: [0.0; 5], from_body, max_theta: 97f64.to_radians() };
+        Rig { lenses: [lens(upright * Quat::about(Vec3::Z, std::f64::consts::PI)), lens(upright)] }
+    }
+}
+
 impl Lens {
     /// Where the lens sees a direction of the body: the point in its picture (shares of the side)
     /// and the angle from its axis. `None` beyond [`Lens::max_theta`].

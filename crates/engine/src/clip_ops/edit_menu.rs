@@ -271,7 +271,7 @@ fn put_attributes(
 fn clip_sizes(s: &Session, clips: &[ClipId]) -> Result<((u32, u32), BTreeMap<ClipId, (u32, u32)>)> {
     let seq = s.active_sequence().ok_or(EngineError::NoSequence)?;
     let frame = (seq.settings.width, seq.settings.height);
-    let size = |c: &ClipId| seq.find_item(*c).map(|(_, i)| (*c, filmcraft_render::source_size(&s.project, i.item).unwrap_or(frame)));
+    let size = |c: &ClipId| seq.find_item(*c).map(|(_, i)| (*c, s.project.clip_size(i, frame)));
     Ok((frame, clips.iter().filter_map(size).collect()))
 }
 
