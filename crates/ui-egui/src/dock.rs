@@ -124,6 +124,23 @@ impl PanelKind {
             PanelKind::Bin(_) => "Bin",
         }
     }
+    /// The panel's name on its tab: one or two words, so that several tabs fit side by side.
+    pub fn tab_name(self) -> &'static str {
+        match self {
+            PanelKind::MediaBrowser => "Browser",
+            PanelKind::LumetriColor => "Color",
+            PanelKind::LumetriScopes => "Scopes",
+            PanelKind::AudioTrackMixer => "Track Mixer",
+            PanelKind::AudioClipMixer => "Clip Mixer",
+            PanelKind::AudioMeters => "Levels",
+            PanelKind::EssentialGraphics => "Graphics",
+            PanelKind::EssentialSound => "Sound",
+            PanelKind::TextToSpeech => "Voice",
+            PanelKind::ReferenceMonitor => "Reference",
+            PanelKind::ProjectNotes => "Notes",
+            _ => self.title(),
+        }
+    }
     pub fn id(self) -> String {
         match self {
             PanelKind::Bin(n) => format!("bin.{n}"),
@@ -839,51 +856,51 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
             hsplit(SplitSize::FixedSecond(METERS_WIDTH), tabs(&[Timeline], 0), tabs(&[AudioMeters], 0)),
         )
     };
+    // Groups hold few enough tabs that every name can be read in a 1440-point window; the other panels open from the
+    // Window menu.
     match name {
         "Assembly" => vsplit(
             Ratio(0.52),
-            hsplit(
-                Ratio(0.46),
-                tabs(&[Project, MediaBrowser, Libraries, Info, Effects, Markers, History], 0),
-                hsplit(Ratio(0.5), tabs(&[Source, EffectControls, AudioClipMixer, Metadata], 0), tabs(&[Program], 0)),
-            ),
+            hsplit(Ratio(0.46), tabs(&[Project, MediaBrowser, Effects, Markers], 0), hsplit(Ratio(0.5), tabs(&[Source, EffectControls], 0), tabs(&[Program], 0))),
             bottom_editing(),
         ),
+        // Color: the scopes beside the picture, the grading tools at the window's full height
         "Color" => hsplit(
-            Ratio(0.79),
+            Ratio(0.75),
             vsplit(
                 Ratio(0.58),
-                hsplit(Ratio(0.42), tabs(&[LumetriScopes, Source, EffectControls], 0), tabs(&[Program], 0)),
-                hsplit(Ratio(0.3), tabs(&[Project, Info, Markers, History], 0), bottom_editing()),
+                hsplit(Ratio(0.42), tabs(&[LumetriScopes, Source], 0), tabs(&[Program], 0)),
+                hsplit(Ratio(0.26), tabs(&[Project, Effects], 0), bottom_editing()),
             ),
-            tabs(&[LumetriColor, Luts, Effects], 0),
+            tabs(&[LumetriColor, Luts, EffectControls], 0),
         ),
         "Effects" => hsplit(
-            Ratio(0.8),
+            Ratio(0.78),
             vsplit(
                 Ratio(0.5),
-                hsplit(Ratio(0.5), tabs(&[Source, EffectControls, AudioClipMixer], 1), tabs(&[Program], 0)),
-                hsplit(Ratio(0.3), tabs(&[Project, MediaBrowser, Info, Markers, History], 0), bottom_editing()),
+                hsplit(Ratio(0.5), tabs(&[EffectControls, Source], 0), tabs(&[Program], 0)),
+                hsplit(Ratio(0.27), tabs(&[Project, MediaBrowser], 0), bottom_editing()),
             ),
             vsplit(Ratio(0.5), tabs(&[Effects], 0), tabs(&[EssentialGraphics], 0)),
         ),
+        // Audio: the mixer beside the picture, voices and loudness on the right
         "Audio" => hsplit(
-            Ratio(0.8),
+            Ratio(0.78),
             vsplit(
                 Ratio(0.5),
-                hsplit(Ratio(0.5), tabs(&[AudioTrackMixer, Source, AudioClipMixer, EffectControls], 0), tabs(&[Program], 0)),
-                hsplit(Ratio(0.3), tabs(&[Project, MediaBrowser, Effects, Markers, History], 0), bottom_editing()),
+                hsplit(Ratio(0.56), tabs(&[AudioTrackMixer, AudioClipMixer, Source], 0), tabs(&[Program], 0)),
+                hsplit(Ratio(0.27), tabs(&[Project, Effects], 0), bottom_editing()),
             ),
             tabs(&[EssentialSound, TextToSpeech], 0),
         ),
         "Captions and Graphics" => hsplit(
-            Ratio(0.79),
+            Ratio(0.76),
             vsplit(
                 Ratio(0.5),
-                hsplit(Ratio(0.4), tabs(&[Text, Source, EffectControls], 0), tabs(&[Program], 0)),
-                hsplit(Ratio(0.3), tabs(&[Project, MediaBrowser, Libraries], 0), bottom_editing()),
+                hsplit(Ratio(0.42), tabs(&[Text, Source, EffectControls], 0), tabs(&[Program], 0)),
+                hsplit(Ratio(0.27), tabs(&[Project, MediaBrowser], 0), bottom_editing()),
             ),
-            tabs(&[EssentialGraphics, Properties, TextStudio], 0),
+            tabs(&[TextStudio, EssentialGraphics, Properties], 0),
         ),
         // Lined Script: the script fills the upper left, the monitors and the project beside it, and the
         // timeline across the bottom
@@ -892,17 +909,16 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
             hsplit(Ratio(0.67), tabs(&[Script], 0), vsplit(Ratio(0.58), tabs(&[Source, Program, Text], 0), tabs(&[Project, MediaBrowser], 0))),
             bottom_editing(),
         ),
-        // Reels: clips and their settings side by side over the timeline, the 9:16 picture beside
-        // them at the window's full height
+        // Reels: the 9:16 picture at the window's full height on the right, the clips and one inspector beside it, and
+        // the timeline under these
         "Reels" => hsplit(
-            Ratio(0.7),
+            Ratio(0.72),
             vsplit(
-                Ratio(0.52),
+                Ratio(0.53),
                 hsplit(
-                    Ratio(0.42),
-                    tabs(&[Project, MediaBrowser, Effects, Markers, EssentialSound], 0),
-                    // few enough that their names can be read on a laptop
-                    tabs(&[Luts, TextStudio, LumetriColor, EffectControls, Properties, Text, Source], 0),
+                    Ratio(0.34),
+                    tabs(&[Project, MediaBrowser], 0),
+                    tabs(&[TextStudio, LumetriColor, Luts, Effects, EffectControls, Properties], 0),
                 ),
                 bottom_editing(),
             ),
@@ -911,14 +927,10 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
         // Vertical (9:16 editing, #1822): the Program monitor runs the full height on the right, beside
         // the source and project panels and the timeline
         "Vertical" => hsplit(
-            Ratio(0.78),
+            Ratio(0.74),
             vsplit(
                 Ratio(0.5),
-                hsplit(
-                    Ratio(0.5),
-                    tabs(&[Source, EffectControls, AudioClipMixer, Metadata], 0),
-                    tabs(&[Project, MediaBrowser, Effects, Info, Markers, History], 0),
-                ),
+                hsplit(Ratio(0.5), tabs(&[Source, EffectControls, Properties], 0), tabs(&[Project, MediaBrowser, Effects, Markers], 0)),
                 bottom_editing(),
             ),
             tabs(&[Program], 0),
@@ -936,16 +948,16 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
             ),
             hsplit(Ratio(0.26), tabs(&[Project, MediaBrowser, Libraries, Info, Effects, Markers, History], 0), bottom_editing()),
         ),
-        // Editing (default), Learning, Review — Premiere 26 factory layout:
-        // top: Source group | Program | Properties; bottom: Project group | Tools | Timeline | Meters.
+        // Editing (default), Learning, Review: the source beside the picture, the clip's settings on the right, the
+        // clips and the timeline under them
         _ => vsplit(
-            Ratio(0.54),
+            Ratio(0.55),
             hsplit(
-                Ratio(0.72),
-                hsplit(Ratio(0.5), tabs(&[Source, EffectControls, AudioClipMixer, Metadata], 0), tabs(&[Program], 0)),
-                tabs(&[Properties, EssentialGraphics, Text], 0),
+                Ratio(0.74),
+                hsplit(Ratio(0.46), tabs(&[Source, EffectControls, AudioClipMixer], 0), tabs(&[Program], 0)),
+                tabs(&[Properties, TextStudio, LumetriColor], 0),
             ),
-            hsplit(Ratio(0.29), tabs(&[Project, MediaBrowser, Libraries, Info, Effects, Markers, History], 0), bottom_editing()),
+            hsplit(Ratio(0.27), tabs(&[Project, MediaBrowser, Effects], 0), bottom_editing()),
         ),
     }
 }

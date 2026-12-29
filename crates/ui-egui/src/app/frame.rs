@@ -149,7 +149,12 @@ impl FilmcraftApp {
                 let _ = DropVeil::new(tl!("Import").to_string()).positional().show_with_files(ui, |ui, files| {
                     dropped = files.map(|files| files.files.clone()).unwrap_or_default();
                     match app.ui.mode {
-                        state::Mode::Edit => app.dock_area(ui, rect),
+                        state::Mode::Edit => {
+                            // the cards stand as far from the window's edges as from each other
+                            let gap = craft::ui::runtime::env::Env::of(ui).tokens.tokens().size.pane.gap;
+                            let bottom = if app.ui.show_status_bar { 0.0 } else { gap };
+                            app.dock_area(ui, egui::Rect::from_min_max(rect.min + egui::vec2(gap, 0.0), rect.max - egui::vec2(gap, bottom)));
+                        }
                         state::Mode::Home => panels::home::show(app, ui),
                         state::Mode::Import => panels::import_mode::show(app, ui),
                         state::Mode::Export => panels::export_mode::show(app, ui),
@@ -250,8 +255,8 @@ impl FilmcraftApp {
 
     /// Contextual hint for the status bar (Premiere shows tool/gesture hints here).
     fn hint_text(&self) -> String {
-        // Home has no tool: its cards and list say what they do.
-        if self.ui.mode == state::Mode::Home {
+        // Only the editor has tools: the other pages say what they do themselves.
+        if self.ui.mode != state::Mode::Edit {
             return String::new();
         }
         let mac = cfg!(target_os = "macos");

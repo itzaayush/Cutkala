@@ -160,6 +160,8 @@ impl Default for ExportUi {
 }
 
 pub const CUSTOM: &str = "Custom";
+/// The preset for long videos.
+pub(crate) const YOUTUBE: &str = "YouTube 2160p 4K Ultra HD";
 
 fn settings_json(s: &ExportSettings) -> Value {
     serde_json::to_value(s).unwrap_or_default()

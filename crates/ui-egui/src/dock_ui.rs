@@ -65,7 +65,12 @@ impl PanelSpecs<PanelKind> for FilmSpecs {
         let title = match (panel, &self.timeline_title) {
             (PanelKind::Timeline, Some(title)) => title.clone(),
             (PanelKind::Bin(n), _) if let Some(title) = bin_title(*n) => title,
-            _ => crate::i18n::I18N.t(crate::i18n::lang(), panel.title()).to_string(),
+            _ => {
+                let (name, whole) = (panel.tab_name(), crate::i18n::t(panel.title()));
+                let short = crate::i18n::t(name);
+                // a language that has no word yet for the short name keeps its whole one
+                if short == name && whole != panel.title() { whole.to_string() } else { short.to_string() }
+            }
         };
         // The video viewers float as document windows, say on a second display; the other panels
         // are tool windows.
@@ -76,7 +81,9 @@ impl PanelSpecs<PanelKind> for FilmSpecs {
         // A panel the shortcut presets give shortcuts of its own is an instance of its scope: they match while focus
         // is in it, over the application's.
         let scope = filmcraft_engine::shortcuts::PANELS.iter().find(|name| **name == panel.context_name()).map(|name| CommandScope::new(name));
-        let spec = PanelSpec::new(title).window_kind(kind).allow_native(true).host_body().command_scope(scope);
+        // The meters say what they are, and their column is too narrow for a name.
+        let nameless = *panel == PanelKind::AudioMeters;
+        let spec = PanelSpec::new(title).window_kind(kind).allow_native(true).host_body().command_scope(scope).hide_lone_tab(nameless);
         match panel {
             PanelKind::Bin(_) => spec.float_size(crate::dock::bin_float_size()),
             _ => spec,
@@ -351,15 +358,14 @@ impl FilmcraftApp {
         let maximized = self.ui.keys.maximized.filter(|panel| self.ui.dock.is_docked(*panel));
         let workspace = Arc::clone(&self.dock_live);
         let specs = std::mem::replace(&mut self.dock_specs, Tracked::new(FilmSpecs::default()));
-        // FilmCraft's window is all groups: drops on all four window edges, Ctrl/Cmd-drag undocks,
+        // The window is all groups: drops on all four window edges, Ctrl/Cmd-drag undocks,
         // a release over no target cancels, and a floating window's title bar only moves it. The
         // groups' tabs are FilmCraft's: labels on the panel surface, the shown one underlined, and
         // the panel menu button is production's ≡. The focused panel's group is outlined, as
         // production framed it.
         let config = DockConfig::default()
             .tab_look(PanelTabLook::Pill)
-            .panel_menu_icon(craft::behavior::IconId::new("menu"))
-            // The three-line mark at the icon size, as production's 12 × 9 hamburger beside the tabs.
+            .panel_menu_icon(craft::behavior::IconId::new("more"))
             .panel_menu_glyphs(craft::ui::style::GlyphRole::Tool)
             .current_outline(false)
             // Production's panel menus opened with Close Panel, Undock Panel and Maximize Frame, then the panel's rows.
