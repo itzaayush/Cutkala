@@ -98,6 +98,8 @@ pub(crate) fn strip(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, ctx
     });
     let mut marker_output = None;
     let mut ruler_output = None;
+    let ours = crate::look::is_ours(ui);
+    let since = crate::retouch::Since::now(ui);
     TimelineView::new(tl!("Time"), Bind::bound(&mut time_view), ctx.format, ctx.end)
         .strip()
         .bar()
@@ -106,7 +108,7 @@ pub(crate) fn strip(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, ctx
         .follow(follow, playing, ctx.time)
         .bar_keys(format!("{prefix}.zoomBar"), format!("{prefix}.zoomBar.track"))
         .show(ui, |ui, _| {
-            Stack::new().fill_width().gap(Gap::Section).show(ui, |ui, _| {
+            Stack::new().fill_width().gap(if ours { Gap::Item } else { Gap::Section }).show(ui, |ui, _| {
                 let strip = MarkerStrip::new(tl!("Markers"), &shown).automation_key(prefix);
                 let ruler = TimelineRuler::new(tl!("Time ruler"), Bind::bound(&mut playhead))
                     .look(RulerLook::Monitor)
@@ -127,6 +129,9 @@ pub(crate) fn strip(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, ctx
         });
     save_view(app, which, ctx, width, time_view, fitted);
     monitor::runtime_mut(app, which).fitted_ruler = fitted.then_some((ctx.origin, ctx.end, time_view));
+    if let Some(output) = ruler_output.as_ref().filter(|_| ours) {
+        slim_strip(ui, since, output.response.rect, prefix, fitted);
+    }
     if let Some(output) = ruler_output {
         // The ruler emits press proposals in its update; each pass sees only its own events.
         if !output.playhead.events.is_empty() {
@@ -180,6 +185,71 @@ pub(crate) fn strip(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, ctx
     } else {
         monitor::runtime_mut(app, which).marker_menu = None;
     }
+}
+
+/// Draws the strip as one slim line, played up to the playhead, that grows under the pointer: the ticks go, the marked
+/// range stands lighter on the line, and the zoom bar under it is a hair until it is needed.
+fn slim_strip(ui: &egui::Ui, since: crate::retouch::Since, ruler: egui::Rect, prefix: &str, fitted: bool) {
+    use crate::look::color;
+    use egui::epaint::RectShape;
+    use egui::{Color32, CornerRadius, Rect, Shape, Stroke, pos2, vec2};
+
+    let ctx = ui.ctx();
+    let env = craft::ui::runtime::env::Env::of(ui);
+    let c = &env.tokens.tokens().color;
+    let (line, marked, played) = (color(c.line.control_edge), color(c.text.faint), color(c.line.focus));
+    let near = |area: Rect| {
+        ui.rect_contains_pointer(area) || (ui.input(|i| i.pointer.primary_down()) && ui.input(|i| i.pointer.press_origin()).is_some_and(|p| area.contains(p)))
+    };
+    let grown = ctx.animate_bool_with_time(ui.scope_id().with((prefix, "strip near")), near(ruler.expand2(vec2(6.0, 4.0))), 0.12);
+    let y = ruler.bottom() - 9.0;
+    let half = 1.5 + 1.5 * grown;
+    let below = Rect::from_min_max(pos2(ruler.left() - 20.0, ruler.bottom() + 1.0), pos2(ruler.right() + 20.0, ruler.bottom() + 40.0));
+    let bar = ctx.animate_bool_with_time(ui.scope_id().with((prefix, "zoom bar near")), near(below), 0.12);
+    since.each(ctx, |_, shape| {
+        if let Some((points, _)) = crate::retouch::line_of(shape) {
+            if points[0].x == points[1].x && ruler.expand(1.0).contains(points[0]) {
+                *shape = Shape::Noop;
+            }
+            return;
+        }
+        if let Some(tip) = crate::retouch::head_tip(shape, played).filter(|tip| ruler.expand(12.0).contains(*tip)) {
+            let at = pos2(tip.x, y);
+            let done = Rect::from_x_y_ranges(ruler.left()..=at.x.max(ruler.left()), y - half..=y + half);
+            *shape = Shape::Vec(vec![
+                Shape::rect_filled(done, half, played),
+                Shape::circle_filled(at, 5.5 + 1.5 * grown, played),
+                Shape::circle_filled(at, (2.0 + 0.5 * grown) * grown, Color32::WHITE),
+            ]);
+            return;
+        }
+        match shape {
+            Shape::Rect(RectShape { rect, fill, stroke, corner_radius, .. }) if ruler.expand(1.0).contains_rect(*rect) => {
+                if rect.width() >= ruler.width() - 1.0 && rect.height() > ruler.height() * 0.6 {
+                    *shape = Shape::rect_filled(Rect::from_x_y_ranges(ruler.x_range(), y - half..=y + half), half, line);
+                } else if rect.width() <= 1.6 {
+                    *shape = Shape::Noop;
+                } else if rect.bottom() >= ruler.bottom() - 1.0 {
+                    // the span between In and Out
+                    *rect = Rect::from_x_y_ranges(rect.x_range(), y - half..=y + half);
+                    *corner_radius = CornerRadius::same(1);
+                    (*fill, *stroke) = (marked, Stroke::NONE);
+                }
+            }
+            Shape::Mesh(mesh) if ruler.expand(1.0).contains_rect(mesh.calc_bounds()) => {
+                if mesh.vertices.iter().all(|v| v.color == marked) {
+                    *shape = Shape::Noop;
+                }
+            }
+            Shape::Rect(RectShape { rect, .. }) if below.contains_rect(*rect) => {
+                let track = Rect::from_x_y_ranges(below.x_range(), rect.y_range());
+                crate::retouch::slim_bar(shape, track, 2.0 + 4.0 * bar);
+                // with the whole length in view there is nothing to scroll
+                crate::retouch::fade(shape, if fitted { bar } else { 1.0 });
+            }
+            _ => {}
+        }
+    });
 }
 
 /// Stops `which`'s transport and moves its playhead to `time`.

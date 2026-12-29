@@ -23,8 +23,23 @@ fn dialog_open(d: &mut Driver, name: &str) -> bool {
 
 /// A point on track `label`'s header, clear of its buttons: just left of the first one.
 fn header_point(d: &mut Driver, label: &str) -> (f64, f64) {
-    let patch = d.expect_rect(&format!("timeline.track.{label}.sourcePatch"));
-    (patch[0] - 4.0, patch[1] + patch[3] / 2.0)
+    let lock = d.expect_rect(&format!("timeline.track.{label}.locked"));
+    (lock[0] - 4.0, lock[1] + lock[3] / 2.0)
+}
+
+/// Where the Source viewer's clip would go matters only while it holds one: the headers have no patch slot without it.
+#[test]
+fn the_source_patch_shows_with_a_clip_in_source() {
+    let mut d = Driver::demo();
+    if d.harness.state().session.state.source_item.is_some() {
+        d.exec("source.closeAll", json!({}));
+        d.frames(2);
+    }
+    assert!(!d.has("timeline.track.V1.sourcePatch"));
+    let item = d.harness.state().session.project.items.values().find(|i| i.has_video() && i.has_audio()).map(|i| i.id.0).expect("a clip in the demo");
+    d.exec("source.open", json!({"item": item}));
+    d.frames(2);
+    assert!(d.has("timeline.track.V1.sourcePatch") && d.has("timeline.track.A1.sourcePatch"));
 }
 
 #[test]
@@ -77,7 +92,7 @@ fn the_empty_part_of_the_header_column_offers_the_dialogs() {
     d.ok("ui.set", json!({"timeline": {"videoTrackHeight": 30.0}}));
     d.frames(4);
     let n = d.harness.state().session.active_sequence().unwrap().video_tracks.len();
-    let top = d.expect_rect(&format!("timeline.track.V{n}.sourcePatch"));
+    let top = d.expect_rect(&format!("timeline.track.V{n}.locked"));
     let (x, y) = (top[0] + 30.0, top[1] - 25.0);
     d.ok("ui.click", json!({"x": x, "y": y, "button": "right"}));
     assert!(d.has("timeline.tracks.menu.addTracks"), "Add Tracks… is offered");

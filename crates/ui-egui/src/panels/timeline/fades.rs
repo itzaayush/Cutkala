@@ -77,7 +77,11 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let env = Env::of(ui);
     let sx = StyleCx::of_env(&ctx, &env);
     let tokens = &sx.tokens;
-    let (ink, rim) = (sx.color(tokens.color.text.on_strong).egui(), sx.color(tokens.color.surface.sunken).egui());
+    let ours = crate::look::is_ours(ui);
+    let (ink, rim) = match ours {
+        true => (egui::Color32::WHITE, egui::Color32::from_black_alpha(120)),
+        false => (sx.color(tokens.color.text.on_strong).egui(), sx.color(tokens.color.surface.sunken).egui()),
+    };
     let mut edit = None;
     for (out, name, tip) in [
         (false, "fadeIn", if track.kind == TrackKind::Audio { tl!("Drag to fade the sound in") } else { tl!("Drag to fade the picture in") }),
@@ -85,7 +89,9 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     ] {
         let length = fade_of(track, clip, out).map_or(0, |t| rate.frame_at(t.duration));
         let inset = (length as f32 * frame).min(body.width() - REST.x).max(REST.x);
-        let at = pos2(if out { body.max.x - inset } else { body.min.x + inset }, body.min.y + REST.y);
+        // a handle that fades nothing yet waits under the clip's name
+        let clear = if ours && length == 0 && body.height() > 50.0 { 11.0 } else { 0.0 };
+        let at = pos2(if out { body.max.x - inset } else { body.min.x + inset }, body.min.y + REST.y + clear);
         let hit = Rect::from_center_size(at, egui::Vec2::splat(RADIUS * 3.0)).intersect(lane);
         if !hit.is_positive() {
             continue;
@@ -111,7 +117,8 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
             painter.line_segment([edge, full], Stroke::new(tokens.stroke.thin, ink));
         }
         let lit = response.hovered() || dragged;
-        painter.circle(at, if lit { RADIUS + 1.0 } else { RADIUS }, ink, Stroke::new(tokens.stroke.thin, rim));
+        let radius = if ours { RADIUS - 1.0 } else { RADIUS };
+        painter.circle(at, if lit { radius + 1.0 } else { radius }, ink, Stroke::new(tokens.stroke.thin, rim));
         if dragged {
             let text = tlf!("{seconds} s", seconds = format!("{:.2}", rate.tick_of(length).seconds()));
             let align = if out { egui::Align2::RIGHT_TOP } else { egui::Align2::LEFT_TOP };

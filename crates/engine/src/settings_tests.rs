@@ -198,7 +198,7 @@ fn every_schema_key_exists_with_a_valid_default() {
     assert_eq!(p.get("timeline.stillImageDuration"), Some(json!(5.0)));
     assert_eq!(p.get("playback.stepManyFrames"), Some(json!(5)));
     assert_eq!(p.get("media.indeterminateTimebase"), Some(json!("29.97df")));
-    assert_eq!(p.get("labels.colors.violet.color"), Some(json!("#380ea7")));
+    assert_eq!(p.get("labels.colors.violet.color"), Some(json!("#4d5c9b")));
     assert_eq!(p.get("labels.defaults.movie"), Some(json!("Iris")));
     assert_eq!(p.get("audioHardware.bufferSize"), Some(json!(512)));
     assert_eq!(p.version, settings::PREFS_VERSION);
@@ -280,7 +280,7 @@ fn v1_preferences_migrate_and_bad_values_are_repaired() {
         "timeline": {"autoScroll": "sideways", "stillImageDuration": -4, "stillImageUnit": "fortnights", "videoTransitionDuration": 1e9},
         "appearance": {"highlightColor": "blue"},
         "memory": {"frameCacheMb": 1},
-        "labels": {"colors": {"violet": {"name": "Purple-ish", "color": "#zzzzzz"}, "nope": {"name": "x", "color": "#000000"}}},
+        "labels": {"colors": {"violet": {"name": "Purple-ish", "color": "#zzzzzz"}, "iris": {"name": "Iris", "color": "#1d4a64"}, "nope": {"name": "x", "color": "#000000"}}},
         "unknownCategory": {"x": 1}
     });
     std::fs::write(&path, serde_json::to_vec(&bad).unwrap()).unwrap();
@@ -293,6 +293,7 @@ fn v1_preferences_migrate_and_bad_values_are_repaired() {
     assert_eq!(p.memory.frame_cache_mb, 64);
     assert_eq!(p.labels.name(Label::Violet), "Purple-ish");
     assert_eq!(p.labels.rgb(Label::Violet), Label::Violet.rgb());
+    assert_eq!(p.labels.rgb(Label::Iris), Label::Iris.rgb(), "a first built-in colour, never changed, follows the present one");
     assert!(!p.labels.colors.contains_key("nope"));
     // a broken file falls back to defaults
     std::fs::write(&path, b"{not json").unwrap();

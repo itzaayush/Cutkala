@@ -599,7 +599,7 @@ pub(crate) fn instagram_safe_zone(app: &FilmcraftApp, painter: &egui::Painter, p
     let frame = frame_size(app, Which::Program).unwrap_or((1080, 1920));
     let titles = crate::panels::graphics::visible_layers(app, picture, frame);
     let covered = titles.iter().filter(|layer| layer.is_text()).any(|layer| layer.quad().iter().any(|corner| !free.expand(1.0).contains(*corner)));
-    let shade = egui::Color32::from_black_alpha(90);
+    let shade = egui::Color32::from_black_alpha(80);
     for part in [
         egui::Rect::from_min_max(picture.min, egui::pos2(picture.max.x, free.min.y)),
         egui::Rect::from_min_max(egui::pos2(picture.min.x, free.max.y), picture.max),
@@ -608,13 +608,13 @@ pub(crate) fn instagram_safe_zone(app: &FilmcraftApp, painter: &egui::Painter, p
     ] {
         painter.rect_filled(part, 0.0, shade);
     }
-    let (line, width) = if covered { (egui::Color32::from_rgb(255, 176, 32), 2.0) } else { (egui::Color32::from_white_alpha(170), 1.0) };
+    let (line, width) = if covered { (egui::Color32::from_rgb(255, 138, 76), 1.5) } else { (egui::Color32::from_white_alpha(150), 1.0) };
     painter.rect_stroke(free, 0.0, egui::Stroke::new(width, line), egui::StrokeKind::Inside);
     if covered {
         let hint = painter.layout_no_wrap(tl!("Instagram may cover this text").to_string(), egui::FontId::proportional(12.0), egui::Color32::BLACK);
-        let at = egui::Rect::from_min_size(free.min, hint.size() + egui::vec2(12.0, 6.0));
-        painter.rect_filled(at, 0.0, line);
-        painter.galley(at.min + egui::vec2(6.0, 3.0), hint, egui::Color32::BLACK);
+        let at = egui::Rect::from_min_size(free.min + egui::vec2(6.0, 6.0), hint.size() + egui::vec2(16.0, 8.0));
+        painter.rect_filled(at, 7.0, line);
+        painter.galley(at.min + egui::vec2(8.0, 4.0), hint, egui::Color32::BLACK);
     }
 }
 

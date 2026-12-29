@@ -112,7 +112,8 @@ fn the_in_out_shade_ends_after_the_out_frame() {
     assert!(frame > 4.0, "zoomed in, a frame is wider than the rounding: {frame}");
     let shades: Vec<egui::Rect> = painted_rects(&d.harness)
         .into_iter()
-        .filter(|(r, _)| r.fill.a() > 0 && (f64::from(r.rect.left()) - left).abs() < frame / 4.0)
+        // a picture on a clip is no shade
+        .filter(|(r, _)| r.brush.is_none() && r.fill.a() > 0 && (f64::from(r.rect.left()) - left).abs() < frame / 4.0)
         .map(|(r, _)| r.rect)
         .filter(|r| f64::from(r.width()) > bar[2] / 2.0)
         .collect();

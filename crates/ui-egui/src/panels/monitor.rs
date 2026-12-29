@@ -589,7 +589,6 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
         super::voiceover::overlay(app, ui, rect);
     }
     let cinema = app.ui.fullscreen_program && which == Which::Program;
-    let show_transport = monitor_view::view(app, which).show_transport;
     // the Source monitor's time ruler starts at `origin` (a subclip restricted to its range)
     let mut origin = Tick::ZERO;
     let (target, frame_size, rate, time, duration, drop_frame, mark_in, mark_out, name) = match which {
@@ -617,7 +616,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
         }
         Which::Source => {
             let Some(item) = app.session.state.source_item else {
-                empty_monitor(ui, rect, tl!("(no clips)"));
+                empty_monitor(ui, rect, tl!("Double-click a clip in the Project panel to look at it here."));
                 return;
             };
             let Some(pi) = app.session.project.item(item) else { return };
@@ -668,30 +667,67 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
     let data = PictureContent { which, target, frame_size, rate, time, duration, drop_frame, time_display, name: &name, strip, cinema };
     if cinema {
         picture_content(app, ui, rect, &data);
+        cinema_controls(app, ui, rect, &strip);
     } else {
         let app = std::cell::RefCell::new(app);
+        let mut room = None;
         Stack::new()
             .fill()
             .footer(|ui, _| {
                 let mut app = app.borrow_mut();
-                crate::panels::monitor_controls::controls(&mut app, ui, which, &strip);
-                // The strip stands in from the panel's sides as the controls bar's content does, as production's.
+                // The strip stands in from the panel's sides as the controls' content does.
                 Stack::new()
                     .fill_width()
                     .pad(craft::ui::contract::Pad::Regular)
                     .pad_edges(craft::ui::contract::PadEdges::Inline)
                     .show(ui, |ui, _| crate::panels::monitor_time::strip(&mut app, ui, which, &strip));
-                if show_transport {
-                    crate::panels::monitor_transport::row(&mut app, ui, which);
-                }
+                // Only the controls' room is part of the layout: they are placed in it below, so a running time or a
+                // mark that comes and goes asks for no second layout pass.
+                let size = vec2(ui.available_width(), crate::panels::monitor_controls::height(&app, which, ui.available_width()));
+                room = Some(craft::ui::layout::place_in_flow(ui, size));
             })
             .show_at(ui, rect, |ui, body| {
-                // The picture stands clear of the timecode row under it.
-                let mut area = body.rect;
-                area.max.y -= craft::ui::runtime::env::Env::of(ui).tokens.tokens().space.gap.row.min(area.height());
+                // The picture stands clear of the panel's edges and of the strip under it.
+                let area = body.rect.shrink2(vec2(12.0, 8.0).min(body.rect.size() / 4.0));
                 picture_content(&mut app.borrow_mut(), ui, area, &data);
             });
+        if let Some(room) = room {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("monitor controls"));
+            crate::panels::monitor_controls::controls(app.into_inner(), &mut child, which, &strip, room);
+        }
     }
+}
+
+/// How long the controls stay over the full-screen picture once the mouse rests.
+const CONTROLS_REST: f32 = 1.8;
+
+/// Playback and the time over the full-screen picture, while the mouse moves.
+fn cinema_controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, strip: &crate::panels::monitor_time::StripCtx) {
+    let ctx = ui.ctx().clone();
+    let (still, over) = ctx.input(|i| (i.pointer.time_since_last_movement(), i.pointer.has_pointer()));
+    let bar = Rect::from_center_size(pos2(rect.center().x, rect.bottom() - 58.0), vec2(460.0f32.min(rect.width() - 24.0), 60.0));
+    let wanted = over && (still < CONTROLS_REST || ui.rect_contains_pointer(bar));
+    let shown = ctx.animate_bool_with_time(ui.scope_id().with("cinema controls"), wanted, 0.2);
+    if wanted {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f32((CONTROLS_REST - still).max(0.05)));
+    }
+    if shown <= 0.0 {
+        return;
+    }
+    ui.scope(|ui| {
+        ui.multiply_opacity(shown);
+        let painter = ui.painter();
+        painter.rect_filled(bar, 16.0, egui::Color32::from_black_alpha(170));
+        let font = egui::FontId::monospace(13.0);
+        let write = |at, align, time| painter.text(at, align, format_time_of(time, strip), font.clone(), egui::Color32::from_white_alpha(220));
+        write(bar.left_center() + vec2(18.0, 0.0), egui::Align2::LEFT_CENTER, strip.time);
+        write(bar.right_center() - vec2(18.0, 0.0), egui::Align2::RIGHT_CENTER, strip.end);
+        crate::panels::monitor_transport::playback(app, ui, Which::Program, bar.center());
+    });
+}
+
+fn format_time_of(time: Tick, strip: &crate::panels::monitor_time::StripCtx) -> String {
+    craft::timeline::format_time(time, &strip.format)
 }
 
 #[derive(Clone, Copy)]
