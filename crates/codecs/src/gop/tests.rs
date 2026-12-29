@@ -1787,3 +1787,81 @@ fn bench_4k_multi_clip_scrub_across_ram_tiers() {
         drop(c);
     }
 }
+
+/// A [`Dec`] that leaves out pictures nobody waits for, as the NVIDIA decoder does.
+struct SparseDec {
+    dec: Dec,
+    from: i64,
+}
+
+impl VideoDecoder for SparseDec {
+    fn decode(&mut self, sample: &[u8], pts: i64) -> crate::Result<Vec<DecodedFrame>> {
+        Ok(self.dec.decode(sample, pts)?.into_iter().filter(|p| p.pts >= self.from).collect())
+    }
+    fn flush(&mut self) -> Vec<DecodedFrame> {
+        self.dec.flush().into_iter().filter(|p| p.pts >= self.from).collect()
+    }
+    fn reset(&mut self) {
+        self.dec.reset();
+    }
+    fn skip_output_before(&mut self, pts: i64) -> bool {
+        self.from = pts;
+        true
+    }
+    fn name(&self) -> &str {
+        "sparse"
+    }
+}
+
+struct Sparse(Samples);
+
+impl VideoSamples for Sparse {
+    fn count(&self) -> usize {
+        self.0.count()
+    }
+    fn pts(&self, i: usize) -> i64 {
+        self.0.pts(i)
+    }
+    fn sync_before(&self, i: usize) -> usize {
+        self.0.sync_before(i)
+    }
+    fn sample_at(&self, t: i64) -> Option<usize> {
+        self.0.sample_at(t)
+    }
+    fn read(&self, i: usize) -> crate::Result<Vec<u8>> {
+        self.0.read(i)
+    }
+    fn make_decoder(&self) -> crate::Result<Box<dyn VideoDecoder>> {
+        let dec =
+            Dec { delay: 3, intra: false, held: VecDeque::new(), draft: false, limited: false, resets: self.0.resets.clone(), decodes: self.0.decodes.clone() };
+        Ok(Box::new(SparseDec { dec, from: i64::MIN }))
+    }
+}
+
+#[test]
+fn a_seek_leaves_out_far_pictures_and_still_finds_them_later() {
+    let s = Sparse(samples(120, 60, 3, false));
+    let c = GopCache::new(None);
+    let resets = || s.0.resets.load(Ordering::Relaxed);
+    assert_eq!(index_of(&c.frame_late(&s, 50_000, Some(40_000)).expect("frame")), 50);
+    let before = resets();
+    // a kept picture comes from the cache; one that was left out takes a new run from its key frame
+    for (want, restarts) in [(40, 0), (20, 1), (21, 1), (52, 1)] {
+        assert_eq!(index_of(&c.frame(&s, want * 1000).expect("frame")), want as usize);
+        assert_eq!(resets() - before, restarts, "after frame {want}");
+    }
+}
+
+#[test]
+fn key_pictures_are_spread_out_and_leave_the_cache_alone() {
+    let s = samples(100, 10, 2, false);
+    let c = GopCache::new(None);
+    let mut got = Vec::new();
+    c.key_pictures(&s, 15_000, &mut |pts, f, _| {
+        got.push((pts, index_of(f)));
+        got.len() < 4
+    })
+    .expect("walk");
+    assert_eq!(got, [(0, 0), (20_000, 20), (40_000, 40), (60_000, 60)]);
+    assert_eq!(index_of(&c.frame(&s, 35_000).expect("frame")), 35);
+}

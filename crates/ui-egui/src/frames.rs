@@ -717,12 +717,11 @@ fn preroll_frames(frame: i64, step: i64) -> impl Iterator<Item = i64> {
     (0..PREROLL_FRAMES).map(move |i| frame + i * step)
 }
 
-/// Seconds of media behind the requested frame that a seek keeps decoding as it catches up, and
-/// the point further back than which frames are skipped while seeking. Keeping the same nearby
-/// pictures on forward and reverse scrubs matters because a drag can reverse before the previous
-/// seek is displayed. The previous request alone does not establish which frames the user will
-/// need on release.
-pub const SCRUB_KEEP_S: f64 = 2.0;
+/// Seconds of media just before the requested frame whose pictures a seek keeps, for a drag that
+/// turns back. Those further back are decoded only as far as later ones need them: a strip picture
+/// covers the wait ([`FrameServer::request_strip`]), and keeping every picture from the key frame on
+/// took longer than decoding them.
+pub const SCRUB_KEEP_S: f64 = 0.2;
 
 /// The longest the UI pass waits for a strip picture it asked for ([`FrameServer::request_strip`]).
 const STRIP_WAIT: Duration = Duration::from_millis(5);
@@ -2287,7 +2286,7 @@ mod tests {
     }
 
     #[test]
-    fn scrub_coalesces_to_the_exact_target_and_keeps_two_seconds_across_reversals() {
+    fn scrub_coalesces_to_the_exact_target_and_keeps_the_same_pictures_across_reversals() {
         use super::FrameServer;
         use filmcraft_time::{FrameRate, Tick};
 
@@ -2754,6 +2753,83 @@ mod tests {
         assert!(job.cancel.load(Ordering::Relaxed), "the job ran without its cancel flag");
         assert!(!server.is_ready(&job.key), "a cancelled job's frame is not cached");
     }
+    /// Only the newest strip picture waits, ahead of the exact frames; it is the clip's picture
+    /// nearest to the playhead, and a clip without a strip gives none.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_jump_gets_the_nearest_strip_picture_first() {
+        use super::FrameServer;
+        use filmcraft_frame::{Chroma, PixelData, VideoFrame};
+        use filmcraft_media::generators::GeneratorSource;
+        use filmcraft_media::{Generator, MediaKind, MediaSource, strip::Strip};
+        use filmcraft_project::{ItemKind, Label, MediaClip, MediaRef, Project};
+        use filmcraft_time::{FrameRate, Tick};
+        use std::sync::Arc;
+
+        let rate = FrameRate::FPS_24;
+        let source = GeneratorSource::new(Generator::ColorMatte { color: [0.0, 0.0, 0.0, 1.0] }, 64, 36, rate, rate.tick_of(96));
+        let info = filmcraft_media::MediaInfo { kind: MediaKind::Movie, ..source.info().clone() };
+        let source: filmcraft_media::SharedSource = Arc::new(source);
+        let mut p = Project::new("Strips");
+        let s = filmcraft_engine::Session::default();
+        let mut movie = |path: &str| {
+            let clip = MediaClip {
+                media: MediaRef::File { path: path.into() },
+                info: info.clone(),
+                interpret: Default::default(),
+                mark_in: None,
+                mark_out: None,
+                markers: vec![],
+                offline: false,
+                proxy: None,
+                proxy_made_from: None,
+                identity: None,
+                last_read: None,
+            };
+            let item = p.add_item(path, Label::Iris, ItemKind::Media(Box::new(clip)), None);
+            s.media.insert_file(item, path, source.clone());
+            item
+        };
+        let (with, without) = (movie("a.mp4"), movie("b.mp4"));
+        let p = Arc::new(p);
+        let grey = |level: u8| VideoFrame {
+            width: 64,
+            height: 36,
+            data: PixelData::Yuv8 { planes: [vec![level; 64 * 36], vec![128; 32 * 18], vec![128; 32 * 18]].map(Arc::new), chroma: Chroma::C420, alpha: None },
+            color: filmcraft_color::ColorInfo::REC709,
+            par: (1, 1),
+            pts: Tick::ZERO,
+        };
+        let mut strip = Strip::default();
+        for (frame, level) in [(0, 40), (24, 120), (48, 200)] {
+            assert!(strip.push(rate.tick_of(frame), &grey(level), 0));
+        }
+        let key = |item, frame| FrameKey { target: Target::Item(item), frame, size: 1000, revision: 1, draft: false };
+
+        let idle = FrameServer::new(s.media.clone(), s.services.clone(), s.previews.clone(), 0);
+        idle.request(key(with, 90), rate.tick_of(90), 1.0, &p, 0);
+        for frame in [90, 20, 50] {
+            idle.request_strip(key(with, frame), rate.tick_of(frame), 1.0, &p);
+        }
+        let waiting: Vec<FrameKey> = idle.shared.queue.lock().unwrap().iter().map(|j| j.key).collect();
+        assert_eq!(waiting, [FrameKey { target: Target::ItemStrip(with), ..key(with, 50) }, key(with, 90)]);
+
+        let server = FrameServer::new(s.media.clone(), s.services.clone(), s.previews.clone(), 1);
+        server.shared.strips.put(with, &source, strip);
+        let shown = |item, frame| {
+            let k = server.request_strip(key(item, frame), rate.tick_of(frame), 1.0, &p).expect("a strip key");
+            let t0 = std::time::Instant::now();
+            while *server.shared.strip_done.lock().unwrap() != Some(k) && t0.elapsed().as_secs() < 30 {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            server.get(&k).map(|img| img.px[0])
+        };
+        let (dark, light) = (shown(with, 13).expect("a picture"), shown(with, 90).expect("a picture"));
+        assert!((100..140).contains(&dark), "frame 13 lies nearest to the picture at 24, not {dark}");
+        assert!(light > 200, "frame 90 gets the last picture, not {light}");
+        assert_eq!(shown(without, 13), None);
+    }
+
     /// A sequence plan is made for the caps in its key: the same frame asked for a device without
     /// an effect stage and for one with it gives two cached plans, the CPU image and the plan with
     /// the adjustment step, so a plan made for one device is never shown on the other.

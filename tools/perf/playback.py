@@ -117,6 +117,9 @@ def _get(o, keys):
     return o
 
 
+NEAR = 7  # frames: a quarter of a second
+
+
 def scrub(app, name, jumps=40, moves=240):
     """Jump about, then drag: how long until a picture for the new spot, and until its exact frame?"""
     layers, speed, res = SCENARIOS[name]
@@ -133,7 +136,8 @@ def scrub(app, name, jumps=40, moves=240):
         app.cmd("playhead.set", {"frame": frame})
         while time.time() - t < 6:
             m = app.stats()["monitor"]
-            if seen is None and frame in (m["frame"], m.get("stripFrame")):
+            # an exact picture this near counts: the app keeps it, a strip picture can lie farther away
+            if seen is None and (frame == m.get("stripFrame") or m["frame"] is not None and abs(m["frame"] - frame) <= NEAR):
                 seen = time.time() - t
             if m["frame"] == frame:
                 break
@@ -151,7 +155,7 @@ def scrub(app, name, jumps=40, moves=240):
         m = app.stats()["monitor"]
         now = time.time()
         for j in range(i, -1, -1):
-            if asked[j][1] in (m["frame"], m.get("stripFrame")):
+            if asked[j][1] == m.get("stripFrame") or m["frame"] is not None and abs(asked[j][1] - m["frame"]) <= NEAR:
                 for k in range(j, -1, -1):
                     if k in answered:
                         break

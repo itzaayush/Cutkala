@@ -286,6 +286,9 @@ struct State {
     /// Highest pts output in this run. Earlier pictures can still be in flight
     /// when a later disposable sample is skipped.
     out_max: i64,
+    /// Pictures of this run shown before this may have been left out of the output
+    /// ([`VideoDecoder::skip_output_before`]).
+    out_from: i64,
     skipped: VecDeque<usize>,
     /// Decoded frames by presentation pts (bounded).
     frames: BTreeMap<i64, Arc<VideoFrame>>,
@@ -329,7 +332,7 @@ impl State {
         // If a gap aged out of the history, restart for an earlier index rather
         // than waiting for a picture that might never have been submitted.
         let known = self.skipped.len() < SKIP_HISTORY || self.skipped.front().is_some_and(|&oldest| i >= oldest);
-        self.start <= i && pts > self.out_max && known && self.skipped.binary_search(&i).is_err()
+        self.start <= i && pts > self.out_max && pts >= self.out_from && known && self.skipped.binary_search(&i).is_err()
     }
 
     /// Give up the decoder (and the spare intra decoders): the next request that has to decode
@@ -808,6 +811,7 @@ impl GopCache {
                 next: usize::MAX,
                 start: 0,
                 out_max: i64::MIN,
+                out_from: i64::MIN,
                 skipped: VecDeque::new(),
                 frames: BTreeMap::new(),
                 drafts: Default::default(),
@@ -1234,6 +1238,7 @@ impl GopCache {
             st.next = key;
             st.start = key;
             st.out_max = i64::MIN;
+            st.out_from = i64::MIN;
             st.skipped.clear();
         }
         let limit = (i.max(st.next) + 64).min(n);
@@ -1242,6 +1247,9 @@ impl GopCache {
             return Err(CodecError::Decode("no video decoder".into()));
         };
         decoder.set_draft(draft);
+        if decoder.skip_output_before(late) {
+            st.out_from = st.out_from.max(late);
+        }
         // what this decode produced, kept apart from the cache: eviction may drop the only eligible fallback
         let mut mine: Option<Taken> = None;
         let keep = |mine: &mut Option<Taken>, t: Option<Taken>| {

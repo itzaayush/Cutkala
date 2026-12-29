@@ -131,6 +131,8 @@ struct State {
     pending: Vec<CUVIDPARSERDISPINFO>,
     vulkan: super::vulkan::Transfer,
     ready: Vec<(i64, VideoFrame)>,
+    /// Pictures shown before this are not copied out.
+    wanted_from: i64,
     error: Option<String>,
 }
 impl State {
@@ -210,7 +212,9 @@ impl State {
     fn drain(&mut self) -> Result<(), String> {
         // Copy queued displays before another decode can recycle their picture indices.
         for info in std::mem::take(&mut self.pending) {
-            self.map_picture(&info)?;
+            if info.timestamp >= self.wanted_from {
+                self.map_picture(&info)?;
+            }
         }
         Ok(())
     }
@@ -414,6 +418,7 @@ impl Session {
             pending: Vec::new(),
             vulkan: super::vulkan::Transfer::default(),
             ready: Vec::new(),
+            wanted_from: i64::MIN,
             error: None,
         })))
         .ok_or("NVDEC state allocation is null")?;
@@ -557,6 +562,9 @@ impl Session {
         }
         result
     }
+    pub fn skip_output_before(&mut self, pts: i64) {
+        self.state().wanted_from = pts;
+    }
     pub fn reset(&mut self) {
         if let Err(e) = self.restart() {
             log::warn!("NVDEC reset failed: {e}");
@@ -680,6 +688,7 @@ mod tests {
             pending: Vec::new(),
             vulkan: crate::nvdec::vulkan::Transfer::default(),
             ready: Vec::new(),
+            wanted_from: i64::MIN,
             error: None,
         }
     }
