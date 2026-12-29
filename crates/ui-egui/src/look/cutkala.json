@@ -88,6 +88,7 @@
     "text.faint": "#6a6a70",
     "line.border": "#dcdad6",
     "line.outline": "#d3d0ca",
+    "line.control_edge": "#d2cfc8",
     "line.divider": "#e6e4e0",
     "state.hover": "#ebe9e6",
     "state.pressed": "#dedbd6",
@@ -106,12 +107,12 @@
     "data.clip_caption_selected": "#744f2c"
   },
   "accents": [
-    ["Saffron", "#ff8a4c"],
-    ["Coral", "#ff6f6b"],
-    ["Rose", "#f178a6"],
-    ["Violet", "#a98bfa"],
-    ["Azure", "#5aa9ff"],
-    ["Mint", "#4fd1a5"]
+    ["Saffron", "#ff8a4c", "#d95a1a"],
+    ["Coral", "#ff6f6b", "#d23c3c"],
+    ["Rose", "#f178a6", "#c43a74"],
+    ["Violet", "#a98bfa", "#6c4ed6"],
+    ["Azure", "#5aa9ff", "#1868cc"],
+    ["Mint", "#4fd1a5", "#0b7d5c"]
   ],
   "calm": {
     "dark": {

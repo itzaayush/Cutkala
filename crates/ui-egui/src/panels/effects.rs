@@ -407,7 +407,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, _rect: Rect) {
         if ui.available_width() > WIDE_PANEL {
             LayoutRow::new().fill().show(ui, |ui, _| {
                 Stack::new().width(LeastWidth::DockColumn).show(ui, |ui, _| list(app, ui, &filter));
-                Stack::new().fill().show(ui, |ui, _| preset_grid(app, ui));
+                craft::ui::sections::Panel::new(tl!("Color Grading Presets")).pad(craft::ui::contract::Pad::None).show(ui, |ui, _| preset_grid(app, ui));
             });
         } else {
             list(app, ui, &filter);

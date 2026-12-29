@@ -115,14 +115,18 @@ fn family(seed: [u8; 3], dark: bool) -> Vec<(&'static str, String)> {
             ("overlay.line", hex(mix(seed, white, 0.45))),
         ]
     } else {
-        // dark enough for white words on it
+        // the light look has a deeper tone of each accent; of any other colour, one dark enough for white words on it
+        let own = FILE["accents"].as_array().into_iter().flatten().find(|a| a[1].as_str().is_some_and(|c| c.eq_ignore_ascii_case(&hex(seed))));
+        let deep = own.and_then(|a| Rgba::from_hex(a[2].as_str()?)).map(|Rgba([r, g, b, _])| [r, g, b]);
+        let seed_light = seed;
+        let seed = deep.unwrap_or(seed);
         let steps = (0..18).map(|step| mix(seed, black, step as f32 * 0.04));
         let solid = steps.clone().find(|c| light(*c) < 0.2).unwrap_or(seed);
         let text = steps.clone().find(|c| light(*c) < 0.14).unwrap_or(solid);
         vec![
             ("accent.solid", hex(solid)),
             ("accent.strong", hex(mix(solid, black, 0.1))),
-            ("accent.soft", hex(mix(seed, white, 0.82))),
+            ("accent.soft", hex(mix(seed_light, white, 0.8))),
             ("accent.text", hex(text)),
             ("line.focus", hex(solid)),
             ("overlay.guide", hex(solid)),

@@ -35,7 +35,7 @@ struct Marks {
     box_side: f32,
     box_radius: CornerRadius,
     /// The colours of the keys in the Keyboard Shortcuts, the surface they go over into, and their words.
-    keys: Option<([Color32; 4], Color32, Color32)>,
+    keys: Option<([Color32; 5], Color32, Color32)>,
     ink: [Color32; 3],
     moves: bool,
     fades: bool,
@@ -71,7 +71,7 @@ pub(crate) fn begin(ui: &egui::Ui) {
             box_radius: CornerRadius::from(env.tokens.tokens().shape.radius.control),
             keys: ctx.data(|d| d.get_temp::<bool>(keys_id())).unwrap_or(false).then(|| {
                 let s = &c.status;
-                ([c.accent.solid, s.warn.solid, s.bad.solid, s.info.solid].map(color), color(c.surface.raised), color(c.text.normal))
+                ([c.accent.solid, c.accent.strong, s.warn.solid, s.bad.solid, s.info.solid].map(color), color(c.surface.raised), color(c.text.normal))
             }),
             ink: [color(c.text.normal), color(c.text.muted), color(c.text.faint)],
             moves: env.motion.mode.playback(MotionKind::Travel) == Playback::Run,
@@ -283,7 +283,7 @@ impl Kept {
                                 return Some(Shape::Vec(vec![halo, knob]));
                             }
                             let mut new = None;
-                            if square && (size.x - marks.box_side).abs() < 0.6 && *corner_radius == marks.box_radius && *fill != Color32::TRANSPARENT {
+                            if square && (size.x - marks.box_side).abs() < 0.6 && *corner_radius == marks.box_radius && (fill.a() > 0 || stroke.width > 0.0) {
                                 let mut rounded = shape.clone();
                                 if let Shape::Rect(r) = &mut rounded {
                                     r.corner_radius = CornerRadius::from(size.x * 0.28);
