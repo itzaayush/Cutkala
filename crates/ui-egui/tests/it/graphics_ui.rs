@@ -36,6 +36,7 @@ impl Driver {
 fn the_layers_heading_is_the_size_of_the_other_property_headings() {
     let mut d = Driver::demo();
     d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    d.ok("ui.panel.show", json!({"panel": "Properties"}));
     d.exec("playhead.set", json!({"seconds": 2}));
     d.ok("ui.set", json!({"tool": "Type"}));
     d.frames(3);
@@ -58,6 +59,7 @@ fn the_layers_heading_is_the_size_of_the_other_property_headings() {
 fn type_tool_edit_style_and_move() {
     let mut d = Driver::demo();
     d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    d.ok("ui.panel.show", json!({"panel": "Properties"}));
     d.exec("playhead.set", json!({"seconds": 2}));
     d.ok("ui.set", json!({"tool": "Type"}));
     d.frames(3);
@@ -91,9 +93,13 @@ fn type_tool_edit_style_and_move() {
     // style through the Properties panel controls
     d.ok("ui.key", json!({"key": "Escape"}));
     d.ok("ui.set", json!({"tool": "Selection"}));
+    d.reveal("graphics.prop.faux_bold");
     d.ok("ui.click", json!({"id": "graphics.prop.faux_bold"}));
+    d.reveal("graphics.prop.align.1");
     d.ok("ui.click", json!({"id": "graphics.prop.align.1"}));
+    d.reveal("graphics.prop.stroke");
     d.ok("ui.click", json!({"id": "graphics.prop.stroke"}));
+    d.reveal("graphics.prop.shadow");
     d.ok("ui.click", json!({"id": "graphics.prop.shadow"}));
     let clip = list["clip"].as_u64().unwrap();
     d.exec("graphics.set", json!({"clip": clip, "props": {"font_style": "Bold", "fill_color": "#ffd23f", "size": 120}}));
@@ -159,6 +165,7 @@ fn a_click_on_the_monitor_with_the_vertical_type_tool_creates_vertical_text() {
 fn a_property_drag_is_one_undo_step() {
     let mut d = Driver::demo();
     d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    d.ok("ui.panel.show", json!({"panel": "Properties"}));
     let r = d.exec("graphics.newText", json!({"text": "Title"}));
     let clip = r["clip"].as_u64().unwrap();
     d.exec("graphics.selectLayer", json!({"clip": clip, "layers": [0]}));
@@ -170,6 +177,7 @@ fn a_property_drag_is_one_undo_step() {
     let before = opacity(&mut d);
     let undo0 = d.exec("history.list", json!({}))["undo"].as_array().unwrap().len();
     // drag the Opacity number to the left: several move frames, one undo step
+    d.reveal("graphics.prop.opacity");
     let n = d.rect("graphics.prop.opacity");
     let (cx, cy) = (n[0] + n[2] / 2.0, n[1] + n[3] / 2.0);
     d.ok("ui.drag", json!({"from": {"x": cx, "y": cy}, "to": {"x": cx - 60.0, "y": cy}, "steps": 6}));
@@ -184,14 +192,14 @@ fn a_property_drag_is_one_undo_step() {
     {
         let mut d = Driver::demo();
         d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+        d.ok("ui.panel.show", json!({"panel": "Properties"}));
         let r = d.exec("graphics.newText", json!({"text": "Title"}));
         let clip = r["clip"].as_u64().unwrap();
         d.exec("graphics.selectLayer", json!({"clip": clip, "layers": [0]}));
         d.frames(4);
         let color = |d: &mut Driver| text_param(d, clip, "shadow_color").and_then(|v| v.as_color());
         // scroll the properties panel so the shadow row is visible, then open the picker
-        d.ok("ui.scroll", json!({"x": 1400.0, "y": 500.0, "dx": 0.0, "dy": -400.0}));
-        d.frames(3);
+        d.reveal("graphics.prop.shadow_color");
         let sw = d.rect("graphics.prop.shadow_color");
         d.ok("ui.click", json!({"x": sw[0] + sw[2] / 2.0, "y": sw[1] + sw[3] / 2.0}));
         d.frames(3);
@@ -217,6 +225,7 @@ fn a_property_drag_is_one_undo_step() {
     {
         let mut d = Driver::demo();
         d.ok("ui.set", json!({"workspace": "Captions and Graphics", "tool": "Type"}));
+        d.ok("ui.panel.show", json!({"panel": "Properties"}));
         d.exec("playhead.set", json!({"seconds": 2}));
         d.frames(3);
         let p = d.rect("program.picture");
@@ -245,6 +254,7 @@ fn a_property_drag_is_one_undo_step() {
 fn stroke_colour_pickers_edit_only_the_type_tool_selection() {
     let mut d = Driver::demo();
     d.ok("ui.set", json!({"workspace": "Captions and Graphics", "tool": "Type"}));
+    d.ok("ui.panel.show", json!({"panel": "Properties"}));
     d.exec("playhead.set", json!({"seconds": 2}));
     let p = d.rect("program.picture");
     d.ok("ui.click", json!({"x": p[0] + p[2] * 0.2, "y": p[1] + p[3] * 0.4}));
@@ -261,13 +271,12 @@ fn stroke_colour_pickers_edit_only_the_type_tool_selection() {
     for _ in 0..2 {
         d.ok("ui.key", json!({"key": "Shift+ArrowRight"}));
     }
-    d.ok("ui.scroll", json!({"x": 1400.0, "y": 500.0, "dy": -400.0}));
-    d.frames(3);
     for (id, key) in [("stroke_color", "strokeColor"), ("stroke2_color", "stroke2Color")] {
         let layer_before = text_param(&mut d, clip, id);
         let styles = |d: &mut Driver| d.exec("graphics.list", json!({"clip": clip}))["layers"][0]["styles"].clone();
         let before = styles(&mut d);
         let undo0 = d.exec("history.list", json!({}))["undo"].as_array().unwrap().len();
+        d.reveal(&format!("graphics.prop.{id}"));
         d.ok("ui.click", json!({"id": format!("graphics.prop.{id}")}));
         d.frames(3);
         // The picker shows the rows of one colour model, HSB at first: the user picks RGB in its model menu.
@@ -291,6 +300,7 @@ fn stroke_colour_pickers_edit_only_the_type_tool_selection() {
         assert_eq!((after[0]["start"].as_u64(), after[0]["end"].as_u64()), (Some(0), Some(2)));
         assert_eq!(text_param(&mut d, clip, id), layer_before, "unselected text inherits the original colour");
         assert_eq!(d.exec("history.list", json!({}))["undo"].as_array().unwrap().len(), undo0 + 1);
+        d.reveal(&format!("graphics.prop.{id}"));
         d.ok("ui.click", json!({"id": format!("graphics.prop.{id}")}));
         d.frames(3);
         d.exec("edit.undo", json!({}));
@@ -319,7 +329,8 @@ fn stroke_colour_pickers_edit_only_the_type_tool_selection() {
     for id in ["stroke", "stroke2"] {
         let inherited = text_param(&mut d, clip, id);
         for enabled in [false, true] {
-            d.ok("ui.click", json!({"id": format!("graphics.prop.{id}")}));
+            d.reveal(&format!("graphics.prop.{id}"));
+        d.ok("ui.click", json!({"id": format!("graphics.prop.{id}")}));
             let styles = d.exec("graphics.list", json!({"clip": clip}))["layers"][0]["styles"].clone();
             assert_eq!(styles[0][id].as_bool(), Some(enabled));
             assert_eq!(text_param(&mut d, clip, id), inherited);
@@ -349,6 +360,7 @@ fn stroke_colour_pickers_edit_only_the_type_tool_selection() {
 fn style_buttons_toggle_the_selected_characters() {
     let mut d = Driver::demo();
     d.ok("ui.set", json!({"workspace": "Captions and Graphics", "tool": "Type"}));
+    d.ok("ui.panel.show", json!({"panel": "Properties"}));
     d.exec("playhead.set", json!({"seconds": 2}));
     d.frames(3);
     let p = d.rect("program.picture");
@@ -380,6 +392,7 @@ fn style_buttons_toggle_the_selected_characters() {
     {
         let mut d = Driver::demo();
         d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+        d.ok("ui.panel.show", json!({"panel": "Properties"}));
         let r = d.exec("graphics.newText", json!({"text": "Title"}));
         let clip = r["clip"].as_u64().unwrap();
         d.exec("graphics.selectLayer", json!({"clip": clip, "layers": [0]}));
@@ -408,6 +421,7 @@ fn style_buttons_toggle_the_selected_characters() {
 fn style_button_on_a_mixed_selection_styles_all_of_it() {
     let mut d = Driver::demo();
     d.ok("ui.set", json!({"workspace":"Captions and Graphics","tool":"Type"}));
+    d.ok("ui.panel.show", json!({"panel": "Properties"}));
     d.exec("playhead.set", json!({"seconds":2}));
     d.frames(3);
     let p = d.rect("program.picture");
@@ -926,6 +940,7 @@ fn effect_controls_font_and_style_are_drop_downs_that_apply() {
 fn a_text_property_change_applies_to_every_selected_text_clip() {
     let mut d = Driver::demo();
     d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    d.ok("ui.panel.show", json!({"panel": "Properties"}));
     let clips: Vec<u64> = (0..3).map(|i| d.exec("graphics.newText", json!({"text": format!("Title {i}")}))["clip"].as_u64().unwrap()).collect();
     for (clip, size) in clips.iter().zip([60, 80, 90]) {
         d.exec("graphics.set", json!({"clip": clip, "layer": 0, "props": {"size": size}}));
@@ -940,6 +955,7 @@ fn a_text_property_change_applies_to_every_selected_text_clip() {
     let size = |d: &mut Driver, clip: u64| text_param(d, clip, "size").and_then(|v| v.as_f64()).unwrap();
     let before = d.harness.state().session.project.clone();
     let n = d.harness.state().session.history.undo.len();
+    d.reveal("graphics.prop.size");
     let r = d.rect("graphics.prop.size");
     d.ok(
         "ui.drag",

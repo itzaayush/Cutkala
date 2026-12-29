@@ -432,6 +432,7 @@ fn a_dragged_lumetri_curve_point_undoes_and_redoes() {
         e.param("curve_luma").and_then(|p| p.value.as_curve().map(|c| c.to_vec())).unwrap_or_default()
     };
     let before = curve(&mut d);
+    crate::support::reveal_in_panel(&mut d, "lumetri.curve.curve_luma");
     let r = d.element("lumetri.curve.curve_luma").expect("the luma curve has an automation element");
     // from the middle of the curve up a quarter of its height: a new point, dragged
     let (x, y) = (r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);

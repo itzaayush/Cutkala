@@ -66,13 +66,14 @@ fn create_and_edit_masks_on_the_monitor() {
         d.ok("ui.click", json!({"id": format!("effectControls.effect.{fx}.twirl")}));
         d.frames(2);
     }
+    reveal_in_effect_controls(&mut d, "effectControls.gaussian_blur.mask.ellipse", Driver::rect);
     d.ok("ui.click", json!({"id": "effectControls.gaussian_blur.mask.ellipse"}));
     d.frames(3);
     let m = d.masks();
     assert_eq!(m.len(), 1, "{m:?}");
     assert_eq!(m[0]["selected"], true);
     assert_eq!(m[0]["name"], "Mask (1)");
-    d.rect("effectControls.gaussian_blur.mask0");
+    reveal_in_effect_controls(&mut d, "effectControls.gaussian_blur.mask0", Driver::rect);
     // The mask's rows sit below the panel's shown part until the list is scrolled to them.
     reveal_in_effect_controls(&mut d, "effectControls.gaussian_blur.mask0.feather.stopwatch", Driver::rect);
     d.rect("effectControls.gaussian_blur.mask0.feather.stopwatch");
@@ -133,8 +134,10 @@ fn a_masks_properties_line_up_with_their_effects_properties() {
         d.ok("ui.click", json!({"id": format!("effectControls.effect.{fx}.twirl")}));
         d.frames(2);
     }
+    reveal_in_effect_controls(&mut d, "effectControls.gaussian_blur.mask.ellipse", Driver::rect);
     d.ok("ui.click", json!({"id": "effectControls.gaussian_blur.mask.ellipse"}));
     d.frames(3);
+    reveal_in_effect_controls(&mut d, "effectControls.gaussian_blur.blurriness.stopwatch", Driver::rect);
     let own = d.rect("effectControls.gaussian_blur.blurriness.stopwatch");
     reveal_in_effect_controls(&mut d, "effectControls.gaussian_blur.mask0.feather.stopwatch", Driver::rect);
     let mask = d.rect("effectControls.gaussian_blur.mask0.feather.stopwatch");
@@ -230,6 +233,7 @@ fn marker_dialog_escape_does_not_discard_an_unfinished_pen_mask() {
     let marker_time = filmcraft_time::Tick::from_seconds_f64(2.0).0;
     let marker = d.exec("markers.add", json!({"time": marker_time, "name": "Mask draft"}))["marker"].as_u64().unwrap();
     d.frames(3);
+    reveal_in_effect_controls(&mut d, "effectControls.opacity.mask.pen", Driver::rect);
     d.ok("ui.click", json!({"id": "effectControls.opacity.mask.pen"}));
     d.frames(2);
     let pic = d.rect("program.picture");
@@ -267,6 +271,7 @@ fn marker_dialog_escape_does_not_discard_an_unfinished_pen_mask() {
     assert_eq!(masks.len(), 1, "the first anchor survived the dialog: {masks:?}");
     assert_eq!(masks[0]["path"]["vertices"].as_array().unwrap().len(), 3);
 
+    reveal_in_effect_controls(&mut d, "effectControls.opacity.mask.pen", Driver::rect);
     d.ok("ui.click", json!({"id": "effectControls.opacity.mask.pen"}));
     d.frames(2);
     d.ok("ui.click", json!({"x": pic[0] + pic[2] * 0.3, "y": pic[1] + pic[3] * 0.3}));
@@ -299,6 +304,7 @@ fn delete_and_undo_take_back_the_last_pen_point() {
         seq["video"][0]["items"].as_array().unwrap().iter().any(|c| c["clip"].as_u64() == Some(id))
     };
     let undo0 = undo_len(&mut d);
+    reveal_in_effect_controls(&mut d, "effectControls.opacity.mask.pen", Driver::rect);
     d.ok("ui.click", json!({"id": "effectControls.opacity.mask.pen"}));
     d.frames(2);
     let pic = d.rect("program.picture");

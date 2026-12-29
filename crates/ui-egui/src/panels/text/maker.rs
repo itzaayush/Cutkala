@@ -161,22 +161,15 @@ fn make_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, choices: &Choices, any: b
         Text::new(about).role(TypeRole::Caption).shade(Shade::Muted).automation_key("text.maker.about").show(ui);
     }
     let mut make = false;
-    let mut remove = false;
     Row::new().fill_width().show(ui, |ui, _| {
         let label = if any { tl!("Make Again") } else { tl!("Make Captions") };
         let button = Button::new(label).icon(IconSpec::svg(IconId::new("sparkles"))).automation_key("text.maker.make");
         make = if any { button } else { button.variant(Variant::PRIMARY) }.show(ui).clicked();
-        if any {
-            remove = Button::new(tl!("Remove All")).automation_key("text.maker.remove").show(ui).clicked();
-        }
     });
     Text::new(tl!("Made on this computer. Your sound is never sent anywhere.")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
     if make {
         let params = json!({"language": choices.language, "quality": choices.quality, "style": choices.style, "words": choices.words, "wait": false});
         actions.push(("captions.make".into(), params));
-    }
-    if remove {
-        actions.push(("captions.clear".into(), json!({})));
     }
     actions
 }
@@ -231,11 +224,16 @@ fn list(app: &FilmcraftApp, ui: &mut egui::Ui) -> Vec<(String, Value)> {
 /// The way to subtitles as a track of their own: the one there is, or for files people bring.
 fn subtitles(app: &mut FilmcraftApp, ui: &mut egui::Ui, any: bool, actions: &mut Vec<(String, Value)>) {
     let tracks = app.session.active_sequence().is_some_and(|q| !q.caption_tracks.is_empty());
-    if tracks {
-        if Button::new(tl!("Show Subtitle Track")).automation_key("text.captions.showTrack").show(ui).clicked() {
-            app.ui.caption_subtitles = Some(true);
-        }
-    } else if !any {
+    if tracks || any {
+        Row::new().fill_width().show(ui, |ui, _| {
+            if any && Button::new(tl!("Remove All")).automation_key("text.maker.remove").show(ui).clicked() {
+                actions.push(("captions.clear".into(), json!({})));
+            }
+            if tracks && Button::new(tl!("Show Subtitle Track")).automation_key("text.captions.showTrack").show(ui).clicked() {
+                app.ui.caption_subtitles = Some(true);
+            }
+        });
+    } else {
         Text::new(tl!("Or use subtitles as a separate track:")).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
         Row::new().fill_width().show(ui, |ui, _| {
             if Button::new(tl!("Import Subtitle File…")).automation_key("text.captions.import").show(ui).clicked() {

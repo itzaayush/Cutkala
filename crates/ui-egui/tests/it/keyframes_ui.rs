@@ -373,7 +373,12 @@ fn key_id(d: &mut Driver, key: &filmcraft_ui_egui::state::KeyframeRef) -> String
     let (index, count) = (param.keyframes.iter().position(|k| k.time == key.time).unwrap(), param.keyframes.len());
     let mask = key.mask.map_or_else(String::new, |m| format!("mask{m}."));
     let prefix = format!("effectControls.{}.{mask}{}.keyframe.", effect.effect, key.param);
-    let lane = parts_in_order(d, &prefix, "");
+    let mut lane = parts_in_order(d, &prefix, "");
+    if lane.is_empty() {
+        // rows out of view are not laid out
+        d.reveal(prefix.trim_end_matches(".keyframe."));
+        lane = parts_in_order(d, &prefix, "");
+    }
     assert_eq!(lane.len(), count, "every keyframe of {prefix} shows a key: {lane:?}");
     lane[index].0.clone()
 }
@@ -567,6 +572,8 @@ fn keyframe_menu_interpolation_applies_to_every_selected_keyframe() {
 fn effect_and_mask_keyframes_move_together_without_crossing_parameters() {
     let (mut d, clip) = Driver::demo();
     d.click("effectControls.effect.motion");
+    // both lanes in view
+    d.click("effectControls.effect.motion.twirl");
     d.exec("masks.add", json!({"clip":clip.id,"effect":"opacity","shape":"ellipse"}));
     let mut keys = Vec::new();
     for (mask, seconds) in [(None, 1.0), (Some(0), 1.5)] {

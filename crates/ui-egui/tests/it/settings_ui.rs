@@ -409,7 +409,7 @@ fn preferences_sidebar_keeps_the_clicked_page() {
     let mut d = Driver::demo();
     d.harness.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
     d.menu("app.settings.general");
-    for (label, page) in [("Audio", "audio"), ("General", "general")] {
+    for (label, page) in [("Sound", "audio"), ("General", "general")] {
         d.harness.get_by_role_and_label(egui::accesskit::Role::ListItem, label).click();
         d.frames(4);
         assert_eq!(d.draft()["page"], page);
