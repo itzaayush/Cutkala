@@ -433,7 +433,7 @@ impl Store {
         let last = lock(&self.matter).take().filter(|m| m.0 == maker.id).map(|m| m.1);
         let mut matter = match last {
             Some(m) => m,
-            None => (maker.open)(model.as_deref()).ok_or("nothing here finds people")??,
+            None => (maker.open)(model.as_deref())?,
         };
         matter.restart();
         let length = claim.what.part_length();

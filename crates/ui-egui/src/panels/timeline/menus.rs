@@ -256,6 +256,7 @@ pub(crate) const CLIP_MENU: &[&[(&str, &str)]] = &[
         ("Clear", "edit.clear"),
         ("Ripple Delete", "edit.rippleDelete"),
     ],
+    &[("Steady", "picture.steady"), ("Remove Background", "picture.background")],
     &[("Edit Original", "edit.editOriginal"), ("Replace With Clip From Source Monitor", "clip.replaceFromSource")],
     &[
         ("Enable", "clip.enable"),
@@ -273,7 +274,6 @@ pub(crate) const CLIP_MENU: &[&[(&str, &str)]] = &[
     &[("Add Marker", "markers.add")],
     &[("Cross Dissolve on Cuts", "sequence.dissolveCuts"), ("Dip to Black on Cuts", "sequence.dipCuts")],
     &[("Speed", QUICK_SPEED), ("Speed/Duration…", "clip.speedDuration"), ("Scene Edit Detection…", "clip.sceneEditDetection")],
-    &[("Steady", "picture.steady"), ("Remove Background", "picture.background")],
     &[("Lower Music Under Speech", "essentialSound.duckMusic")],
     &[
         ("Frame Hold Options…", "clip.frameHoldOptions"),

@@ -77,7 +77,7 @@ fn a_shaken_clip_is_steadied_with_one_command_and_known_the_next_time() {
 #[test]
 fn a_background_is_taken_away_and_an_export_waits_for_the_masks() {
     let _ = filmcraft_testkit::require_ffmpeg!();
-    matte::register(Maker { id: "bright", subject: matte::Subject::Person, model: false, open: |_| Some(Ok(Box::new(Bright))) });
+    matte::register(Maker { id: "bright", subject: matte::Subject::Person, model: false, open: |_| Ok(Box::new(Bright)) });
     let root = tmp_dir("picture-background");
     let bar = "color=c=0x107010:s=640x360:r=30,drawbox=x=0:y=0:w=200:h=360:c=white:t=fill,drawbox=x=0:y=300:w=640:h=60:c=0x104010:t=fill";
     let path = clip(&root, "bar.mp4", bar, 3);

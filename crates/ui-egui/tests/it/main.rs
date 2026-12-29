@@ -81,6 +81,7 @@ mod slip_monitor_ui;
 mod source_drag_ui;
 mod source_playback_ui;
 mod speech_model_ui;
+mod picture_ui;
 mod sphere_ui;
 mod status_bar_ui;
 mod support;

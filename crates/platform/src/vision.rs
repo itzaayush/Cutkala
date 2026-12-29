@@ -220,7 +220,8 @@ impl Matter for Objects {
             };
             let Some(mask) = NonNull::new(mask) else { return Err("Vision gave no mask".into()) };
             // SAFETY: returned retained, see above.
-            read_mask(&unsafe { CFRetained::from_raw(mask) })
+            let mask = unsafe { CFRetained::from_raw(mask) };
+            read_mask(&mask)
         })
     }
 }

@@ -453,6 +453,17 @@ pub fn background_state(s: &Session, item: &TrackItem) -> Option<Progress> {
     background_of(item).map(|_| progress(s, item, |w| w != What::Motion))
 }
 
+/// Why pictures of `seq` can't be written out as its clips ask.
+pub(crate) fn export_problem(s: &Session, seq: filmcraft_project::ItemId) -> Option<&'static str> {
+    let mut found = Vec::new();
+    clips(&s.project, s.project.sequence(seq)?, 0, &mut found);
+    found.into_iter().filter(|it| background_of(it).is_some()).find_map(|it| match maker(it) {
+        Ok(_) => None,
+        Err(Missing::Model) => Some("Remove Background needs a small download first: select the clip and see Effect Controls, or turn Remove Background off"),
+        Err(Missing::Maker) => Some("Remove Background can't find the main object on this computer: choose Person, or turn it off"),
+    })
+}
+
 /// Look a clip's footage through again after it was stopped or a model was downloaded.
 pub fn look_again(s: &mut Session) {
     s.picture.left.clear();

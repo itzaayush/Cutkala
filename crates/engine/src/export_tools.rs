@@ -840,6 +840,9 @@ pub fn export_media(s: &mut Session, p: &Value) -> Result<Value> {
     if str_p(p, "path").is_none() {
         return Err(bad(cmd, "need `path`"));
     }
+    if let Some(why) = crate::picture::export_problem(s, seq).filter(|_| !settings.format.is_audio_only()) {
+        return Err(EngineError::Other(why.into()));
+    }
     let project = s.project.clone();
     let (range, warnings) = range_with_warnings(s, &project, seq, p.get("range"), p, cmd)?;
     settings.range = range;
@@ -1228,6 +1231,9 @@ fn queue_add(s: &mut Session, p: &Value) -> Result<Value> {
     for q in &seqs {
         if s.project.sequence(*q).is_none() {
             return Err(bad(cmd, format!("{} is not a sequence", q.0)));
+        }
+        if let Some(why) = crate::picture::export_problem(s, *q).filter(|_| !settings.format.is_audio_only()) {
+            return Err(EngineError::Other(why.into()));
         }
     }
     let ranges: Vec<Option<&Value>> = match p.get("ranges").and_then(Value::as_array) {

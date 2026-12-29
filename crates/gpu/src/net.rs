@@ -468,9 +468,9 @@ impl Matter for PersonFinder {
     }
 }
 
-fn open(path: Option<&Path>) -> Option<Result<Box<dyn Matter>, String>> {
+fn open(path: Option<&Path>) -> Result<Box<dyn Matter>, String> {
     let finder = path.ok_or_else(|| "no model".to_string()).and_then(PersonFinder::open);
-    Some(finder.map(|f| Box::new(f) as Box<dyn Matter>))
+    finder.map(|f| Box::new(f) as Box<dyn Matter>)
 }
 
 /// The network as a way of finding people, for a downloaded model.

@@ -333,8 +333,7 @@ pub struct Maker {
     pub id: &'static str,
     /// Whether it reads a downloaded model.
     pub model: bool,
-    /// None: this computer can't.
-    pub open: fn(Option<&Path>) -> Option<Result<Box<dyn Matter>, String>>,
+    pub open: fn(Option<&Path>) -> Result<Box<dyn Matter>, String>,
 }
 
 fn makers() -> &'static RwLock<Vec<Maker>> {
