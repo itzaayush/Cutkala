@@ -172,18 +172,25 @@ fn edit(app: &mut FilmcraftApp, events: Vec<EditEvent<f64>>, now: f64, command: 
     }
 }
 
+/// The parts that start folded, being right by themselves most of the time.
+const FOLDED: [&str; 2] = ["seam", "footage"];
+
 /// A folding part of the panel; it stays as the user left it.
 fn part(app: &mut FilmcraftApp, ui: &mut egui::Ui, key: &str, title: &str, mut body: impl FnMut(&mut FilmcraftApp, &mut egui::Ui)) {
     let stored = format!("sphere:{key}");
-    let mut open = !app.ui.collapsed_fx.contains(&stored);
+    let folded = FOLDED.contains(&key);
+    let was = if folded { app.ui.expanded_fx.contains(&stored) } else { !app.ui.collapsed_fx.contains(&stored) };
+    let mut open = was;
     property_section(title.to_string())
         .automation_key(format!("sphere.section.{key}"))
         .open(Bind::bound(&mut open))
         .show(ui, |ui, _| section_rows(ui, |ui| body(app, ui)));
-    if open {
-        app.ui.collapsed_fx.retain(|item| item != &stored);
-    } else if !app.ui.collapsed_fx.contains(&stored) {
-        app.ui.collapsed_fx.push(stored);
+    if open != was {
+        let list = if folded { &mut app.ui.expanded_fx } else { &mut app.ui.collapsed_fx };
+        list.retain(|item| item != &stored);
+        if open == folded {
+            list.push(stored);
+        }
     }
 }
 

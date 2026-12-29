@@ -138,7 +138,10 @@ fn the_panel_comes_with_a_360_clip_and_leaves_flat_ones_alone() {
     d.exec("timeline.select", json!({"clips": [flat]}));
     d.frames(4);
     assert!(!d.has("sphere.pan"), "the panel left");
-    d.press();
+    let before = d.steps();
+    d.drag([0.5, 0.5], [0.6, 0.5]);
+    assert_eq!(d.steps(), before, "there is nothing to look around in");
+    d.exec("effects.select", json!({"clip": flat, "effect": "motion"}));
     d.frames(4);
     assert!(d.has("program.transform"));
 }
