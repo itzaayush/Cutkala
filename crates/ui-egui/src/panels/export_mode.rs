@@ -1,6 +1,6 @@
 //! The Export page: a card for each place a video goes to ([`cards`]), the file's name and folder, the picture as it will
 //! be beside them, and one Export button that is always in sight ([`commit`]). Everything else about the file is folded
-//! away under More settings, and the queue under it.
+//! away under More settings; the queue shows over it while there are files in it.
 //!
 //! Every setting lives in [`ExportUi`] (serde, `ui.inspect` / `ui.set {"export": {…}}`) and every
 //! action runs an engine command (`file.exportMedia`, `export.queue.*`, `export.presets.*`,
@@ -367,6 +367,8 @@ fn choices_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, q: &filmcraft_engin
     }
     instagram::results(app, ui);
     craft::ui::runtime::env::with_env(ui, |overrides| overrides.enabled = Some(!locked), |ui| settings::file_rows(app, ui, q, locked));
+    // the files that wait stand before the settings: they are what the user just did
+    queue_column(app, ui);
     let mut open = app.ui.export.open_sections.iter().any(|s| s == MORE);
     let was = open;
     Section::new(tl!("More settings")).quiet_header().open(Bind::bound(&mut open)).automation_key("export.section.more").show(ui, |ui, _| {
@@ -379,7 +381,6 @@ fn choices_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, q: &filmcraft_engin
             app.ui.export.open_sections.push(MORE.into());
         }
     }
-    queue_column(app, ui);
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ use craft::ui::choice::Segmented;
 use craft::ui::contract::{Bind, Entry as MenuEntry, Gap, Pad, Props as _, RowAlign, Scroll, Show as _, ShowContainer as _, Sizing};
 use craft::ui::display::{Elide, Shade, Text};
 use craft::ui::layout_components::{Row, Stack};
+use craft::ui::menu::Menu;
 use craft::ui::runtime::env::Env;
 use craft::ui::style::{SurfaceKind, Variant};
 use craft::ui::tile_grid::ThumbnailSlider;
@@ -205,6 +206,11 @@ fn places(app: &FilmcraftApp, ui: &mut Ui) -> Option<Goes> {
     }
     let groups = groups(app, ui);
     let here = mb::current_dir(&app.session);
+    // the first time, the page begins where clips are, not in the whole home folder
+    let untouched = app.session.browser.dir.is_empty() && app.session.prefs.media_browser.last_dir.is_empty();
+    if untouched && let Some(Place { goes: to, .. }) = groups.first().and_then(|group| group.places.first()).filter(|place| place.key == "import.place.0") {
+        goes = goes.or_else(|| Some(to.clone()));
+    }
     let height: f32 = groups.iter().map(|group| HEAD + group.places.len() as f32 * LINE).sum();
     let room = Room::new(vec2(120.0, height)).sizing(Sizing::FillWidth).show(ui).rect;
     let mut cards = Vec::new();
@@ -249,6 +255,61 @@ fn places(app: &FilmcraftApp, ui: &mut Ui) -> Option<Goes> {
     out.picked.and_then(|at| groups.iter().flat_map(|group| &group.places).nth(at)).map(|place| place.goes.clone()).or(goes)
 }
 
+/// A folder's card among the clips, and the room between two.
+const FOLDER: Vec2 = vec2(212.0, 38.0);
+const FOLDER_GAP: f32 = 8.0;
+
+/// The folders of the folder shown: a click goes into one, its menu brings the whole of it in.
+fn folder_cards(app: &mut FilmcraftApp, ui: &mut Ui, folders: &[mb::Entry], columns: usize) {
+    let height = folders.len().div_ceil(columns) as f32 * (FOLDER.y + FOLDER_GAP);
+    let room = Room::new(vec2(120.0, height)).sizing(Sizing::FillWidth).show(ui).rect;
+    let wide = (room.width() - FOLDER_GAP * (columns - 1) as f32) / columns as f32;
+    let cards: Vec<Card> = folders
+        .iter()
+        .enumerate()
+        .map(|(n, folder)| {
+            let at = pos2((n % columns) as f32 * (wide + FOLDER_GAP), (n / columns) as f32 * (FOLDER.y + FOLDER_GAP));
+            Card::new(Rect::from_min_size(at, vec2(wide, FOLDER.y)), folder.name.clone(), format!("import.folder.{n}"))
+        })
+        .collect();
+    let out = Board::new(tl!("Folders"), room.size(), &cards).menus().show_at(ui, room);
+    let brush = Brush::new(ui);
+    let c = brush.tokens().color;
+    let font = brush.font(TypeRole::Body, Weight::Regular);
+    for (card, lit) in cards.iter().zip(&out.lit) {
+        let rect = card.rect.translate(room.min.to_vec2());
+        if !ui.is_rect_visible(rect) {
+            continue;
+        }
+        brush.fill(rect, 8.0, mix(c.surface.control, c.state.pressed, lit.hover));
+        brush.icon(Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), Vec2::splat(16.0)), "folder", mix(c.text.muted, c.accent.text, lit.hover));
+        brush.text(rect.left_center() + vec2(38.0, 0.0), Align2::LEFT_CENTER, &card.name, font.clone(), c.text.normal, rect.width() - 48.0);
+        if lit.focused {
+            brush.ring(rect, 8.0);
+        }
+    }
+    let ctx = ui.ctx().clone();
+    let mut open = out.picked;
+    if let Some(n) = out.menu.filter(|n| *n < folders.len()) {
+        let choices = [
+            MenuEntry::new("open", tl!("Open")).full_key("import.folderMenu.open"),
+            MenuEntry::new("import", tl!("Import Folder")).full_key("import.folderMenu.import"),
+        ];
+        match Menu::context(tl!("Folders"), &out.response).pick(ui, &choices).picked {
+            Some("open") => open = Some(n),
+            Some("import") => {
+                browser::exec(app, &ctx, "mediaBrowser.import", json!({"paths": [folders[n].path], "imageSequence": false}));
+                app.ui.mode = crate::state::Mode::Edit;
+            }
+            _ => {}
+        }
+    }
+    if let Some(n) = open {
+        browser::exec(app, &ctx, "mediaBrowser.navigate", json!({"path": folders[n].path}));
+        browser::refresh(&ctx);
+    }
+}
+
 /// The quick filters: the engine's kinds of file.
 const KINDS: [(&str, &str); 4] = [("all", "All"), ("video", "Video"), ("image", "Photos"), ("audio", "Sound")];
 
@@ -283,7 +344,7 @@ fn clips(app: &mut FilmcraftApp, ui: &mut Ui) {
             let app = &mut **app_cell.borrow_mut();
             Row::new().fill_width().align(RowAlign::Start).gap(Gap::Item).show(ui, |ui, _| {
                 let count = listed.as_ref().map_or(0, |entries| entries.iter().filter(|e| !e.is_dir).count());
-                let words = if selected > 0 { tlf!("{sel} of {total} chosen", sel = selected, total = count) } else if count == 1 { tl!("1 file").to_owned() } else { tlf!("{total} files", total = count) };
+                let words = if selected > 0 { tlf!("{sel} of {total} chosen", sel = selected, total = count) } else if count == 0 { tl!("No clips").to_owned() } else if count == 1 { tl!("1 file").to_owned() } else { tlf!("{total} files", total = count) };
                 Text::new(words).shade(Shade::Muted).sizing(Sizing::FillWidth).automation_key("import.count").show(ui);
                 let zoom = f64::from(app.ui.media_browser.page_zoom);
                 let slider = ThumbnailSlider::new(tl!("Thumbnail size"), Bind::given(zoom), browser::zoom_steps()).automation_key("import.thumbnailSize").show(ui);
@@ -307,8 +368,26 @@ fn clips(app: &mut FilmcraftApp, ui: &mut Ui) {
                     super::empty_state(tl!("No clips in this folder. Choose another place at the left, or drop files on the window.")).show(ui);
                 }
                 Ok(entries) => {
-                    let zoom = f64::from(app.ui.media_browser.page_zoom);
-                    entries::thumbnails(app, ui, entries, zoom, true);
+                    // the listing has the folders first
+                    let (folders, files) = entries.split_at(entries.iter().take_while(|entry| entry.is_dir).count());
+                    let room = ui.available_rect_before_wrap();
+                    let columns = (((room.width() + FOLDER_GAP) / (FOLDER.x + FOLDER_GAP)) as usize).max(1);
+                    let need = folders.len().div_ceil(columns) as f32 * (FOLDER.y + FOLDER_GAP);
+                    let most = if files.is_empty() { room.height() } else { (room.height() * 0.36).max(2.0 * (FOLDER.y + FOLDER_GAP)) };
+                    let split = room.top() + need.min(most);
+                    if !folders.is_empty() {
+                        let place = Rect::from_min_max(room.min, pos2(room.right(), split));
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(place).id_salt("import-folders"));
+                        child.shrink_clip_rect(place.expand(3.0));
+                        Stack::new().label(tl!("Folders")).fill().scroll(Scroll::vertical()).show(&mut child, |ui, _| folder_cards(app, ui, folders, columns));
+                    }
+                    if !files.is_empty() {
+                        let place = Rect::from_min_max(pos2(room.left(), split + if folders.is_empty() { 0.0 } else { 6.0 }), room.max);
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(place).id_salt("import-files"));
+                        child.shrink_clip_rect(place);
+                        let zoom = f64::from(app.ui.media_browser.page_zoom);
+                        entries::thumbnails(app, &mut child, files, zoom, true);
+                    }
                 }
                 Err(e) => {
                     Text::new(tlf!("Cannot open {dir}: {e}", dir, e)).show(ui);

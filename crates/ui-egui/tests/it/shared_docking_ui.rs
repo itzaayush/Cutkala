@@ -104,7 +104,22 @@ fn builtin_and_legacy_workspace_shapes_roundtrip_and_save_floating() {
 
 #[test]
 fn legacy_effects_workspace_drops_only_the_known_inactive_duplicate() {
-    let expected = dock::workspace("Effects");
+    // the Effects workspace as early versions had it: Effect Controls shown between Source and the Audio Clip Mixer
+    let mut expected = dock::workspace("Effects");
+    fn early(node: &mut Node<PanelKind>) {
+        match node {
+            Node::Tabs { panels, active, .. } if panels.contains(&PanelKind::Source) => {
+                *panels = vec![PanelKind::Source, PanelKind::EffectControls, PanelKind::AudioClipMixer];
+                *active = 1;
+            }
+            Node::Split { first, second, .. } => {
+                early(first);
+                early(second);
+            }
+            _ => {}
+        }
+    }
+    early(expected.root.as_mut().unwrap());
     let mut legacy_tree = expected.root.clone().unwrap();
     fn duplicate(node: &mut Node<PanelKind>) {
         match node {
@@ -599,6 +614,7 @@ fn tab_menu(h: &mut Harness<'_, FilmcraftApp>, tab: &str, item: &str) {
 fn close_panel_group_keeps_the_timeline_and_closes_the_sequence() {
     let mut h = demo_harness();
     let ctx = h.ctx.clone();
+    h.state_mut().show_panel(PanelKind::Info);
     menus::invoke(h.state_mut(), &ctx, "window.dockPanel", json!({"panel": "Info", "anchor": "Timeline", "zone": "center"})).unwrap();
     for _ in 0..3 {
         step(&mut h);

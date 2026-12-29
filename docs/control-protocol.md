@@ -319,7 +319,7 @@ The start page, the header, the Import page and the Export page are driven by el
   `home.recentMenu.open|close|reveal|remove|clear`.
 - **Header.** `header.home`, `header.mode.import|edit|export`, `header.project` (the name; a click saves when edited),
   `header.workspaceName`.
-- **Import page.** `import.file.import`, `import.place|drive|favorite|recent.<n>`, `import.kind.all|video|image|audio`,
+- **Import page.** `import.file.import`, `import.place|drive|favorite|recent.<n>`, `import.folder.<n>`, `import.kind.all|video|image|audio`,
   `import.up`, `import.path`, `import.count`, `import.thumbnailSize`, `import.selected` (imports what is chosen).
 - **Export page.** `export.instagram.reel|reelMax|story`, `export.choice.youtube|custom`, `export.section.more` (or
   `more` in `ui.set {"export": {"openSections": [...]}}`: every other setting is under it), `export.button`,

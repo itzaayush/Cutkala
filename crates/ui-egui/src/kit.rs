@@ -275,6 +275,7 @@ impl Component for Board<'_> {
             node.name = craft::ui::contract::Name::Text(card.name.clone());
             node.enabled = card.enabled;
             node.description = card.description.clone();
+            node.flags.set(if self.card_role == Role::RADIO_BUTTON { Flags::CHECKED } else { Flags::SELECTED }, card.selected);
             node.full_key(card.key.clone());
         }
     }

@@ -121,7 +121,9 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut Ui) {
     let brush = Brush::new(ui);
     let c = brush.tokens().color;
     let slides = moves(ui);
-    let mut bottom = room.bottom() - EDGE - notices;
+    // clear of the Export button, which stays in sight
+    let foot = if app.ui.mode == crate::state::Mode::Export { 72.0 } else { 0.0 };
+    let mut bottom = room.bottom() - EDGE - foot - notices;
     let mut taken = None;
     let mut wake = f64::INFINITY;
     for toast in app.toasts.0.iter_mut().rev() {

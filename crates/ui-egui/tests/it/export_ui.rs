@@ -195,7 +195,10 @@ fn the_export_choices_set_the_format_and_custom_opens_the_rest() {
     for (choice, preset) in [("export.instagram.reel", "Instagram Reel"), ("export.instagram.story", "Instagram Story"), ("export.choice.youtube", "YouTube 2160p 4K Ultra HD")] {
         d.click(choice);
         assert_eq!(d.app().ui.export.preset, preset);
-        assert_eq!(d.find_element(choice).unwrap()["selected"], json!(true), "{choice} is the chosen one");
+        let name = d.find_element(choice).unwrap()["label"].as_str().unwrap().to_owned();
+        let chosen = |on: &egui_kittest::Node<'_>| on.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True);
+        let all: Vec<_> = d.harness.query_all_by_role(egui::Role::RadioButton).filter(chosen).filter_map(|on| on.accesskit_node().label()).collect();
+        assert_eq!(all, [name], "{choice} is the chosen one");
     }
     let kept = serde_json::to_value(&d.app().ui.export.settings).unwrap();
     d.click("export.choice.custom");
@@ -383,9 +386,11 @@ fn queue_panel_send_reorder_cancel_start_retry() {
     assert_eq!(ids.len(), 3);
     assert_eq!(d.queue()[0]["preset"], "Waveform Audio 48 kHz 16-bit");
     d.frames(2);
-    // reorder: the first one down, the last one up
-    d.click(&format!("export.queue.item.{}.down", ids[0]));
-    d.click(&format!("export.queue.item.{}.up", ids[2]));
+    // reorder: the first row dragged under the last
+    let [first, last] = [ids[0], ids[2]].map(|id| d.element_rect(&format!("export.queue.item.{id}")).expect("a row"));
+    let x = first[0] + 60.0;
+    d.ok("ui.drag", json!({"from": {"x": x, "y": first[1] + first[3] / 2.0}, "to": {"x": x, "y": last[1] + last[3] - 2.0}}));
+    d.frames(6);
     let order: Vec<u64> = d.queue().iter().map(|i| i["id"].as_u64().unwrap()).collect();
     assert_eq!(order, [ids[1], ids[2], ids[0]]);
     // cancel the second item before starting
@@ -831,11 +836,13 @@ fn the_status_bar_and_the_queue_show_the_time_left() {
     use egui_kittest::kittest::{By, Queryable as _};
     let shown = d.harness.query_all(By::new().predicate(|a| a.label().is_some_and(|text| text.contains(clock.as_str())))).count();
     assert!(shown > 0, "the status bar shows the time left {clock:?}");
-    // The queue's narrow column keeps the item's time left: it is the status, "Encoding 25% · 15 s left".
+    // The queue's row says how far the item is, and its time left.
     let seconds = (eta.ceil() as u64).to_string();
-    let says = |text: &str| text.contains("Encoding 25") && text.contains(" left") && text.contains(seconds.as_str());
-    let status = d.harness.query_all(By::new().predicate(|a| [a.label(), a.value(), a.description()].into_iter().flatten().any(|text| says(&text)))).count();
-    assert!(status > 0, "the queue item's status keeps its time left ({seconds} s)");
+    let left = format!("{seconds} s left");
+    for wanted in ["Encoding 25", left.as_str()] {
+        let said = By::new().predicate(|a| [a.label(), a.value(), a.description()].into_iter().flatten().any(|text| text.contains(wanted)));
+        assert!(d.harness.query_all(said).count() > 0, "the queue item says {wanted:?}");
+    }
 }
 
 /// #2749: with In/Out marks on the sequence, Export starts on Source In/Out (as Premiere does);

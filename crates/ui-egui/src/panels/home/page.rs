@@ -274,7 +274,11 @@ fn links(ui: &mut Ui, brush: &Brush, line: Rect, low: Vec2, font: &FontId) -> Op
 fn fresh_card(brush: &Brush, rect: Rect, new: &Fresh, lit: Lit, main: bool, lifts: bool) {
     let c = brush.tokens().color;
     let rect = face(brush, rect, 12.0, lit, lifts);
-    let area = Rect::from_center_size(pos2(rect.left() + 22.0 + FRAME.x / 2.0, rect.center().y), FRAME);
+    // a narrow card keeps the room for its words
+    let narrow = rect.width() < 240.0;
+    let (edge, between) = if narrow { (14.0, 11.0) } else { (22.0, 18.0) };
+    let scale = if narrow { 0.7 } else { 1.0 };
+    let area = Rect::from_center_size(pos2(rect.left() + edge + FRAME.x * scale / 2.0, rect.center().y), FRAME * scale);
     let (fill, sign) = if main {
         (mix(c.accent.solid, c.accent.hover, lit.hover), ink(c.text.on_accent))
     } else {
@@ -290,8 +294,8 @@ fn fresh_card(brush: &Brush, rect: Rect, new: &Fresh, lit: Lit, main: bool, lift
         }
         None => {
             // any shape: an upright frame and a wide one over it
-            let upright = Rect::from_min_size(area.left_top() + vec2(0.0, 12.0), vec2(45.0, 80.0));
-            let wide = Rect::from_min_size(area.left_top() + vec2(18.0, 36.0), vec2(74.0, 50.0));
+            let upright = Rect::from_min_size(area.left_top() + vec2(0.0, 12.0) * scale, vec2(45.0, 80.0) * scale);
+            let wide = Rect::from_min_size(area.left_top() + vec2(18.0, 36.0) * scale, vec2(74.0, 50.0) * scale);
             brush.edge(upright, 7.0, 1.5, mix(c.line.control_edge, c.text.faint, lit.hover));
             brush.fill(wide.expand(3.0), 9.0, mix(c.surface.panel, c.surface.raised, lit.hover * 0.6));
             brush.fill(wide, 7.0, fill);
@@ -301,8 +305,8 @@ fn fresh_card(brush: &Brush, rect: Rect, new: &Fresh, lit: Lit, main: bool, lift
     let (centre, arm, line) = (frame.center(), 7.0, Stroke::new(2.0, sign));
     brush.painter.line_segment([centre - vec2(arm, 0.0), centre + vec2(arm, 0.0)], line);
     brush.painter.line_segment([centre - vec2(0.0, arm), centre + vec2(0.0, arm)], line);
-    let left = frame.right() + 18.0;
-    let room = rect.right() - left - 12.0;
+    let left = frame.right() + between;
+    let room = rect.right() - left - 8.0;
     let name = brush.font(if main { TypeRole::Heading } else { TypeRole::Title }, Weight::Semibold);
     brush.text(pos2(left, rect.center().y - 1.0), Align2::LEFT_BOTTOM, new.name, name, c.text.normal, room);
     brush.text(pos2(left, rect.center().y + 5.0), Align2::LEFT_TOP, new.detail, brush.font(TypeRole::Caption, Weight::Regular), c.text.muted, room);

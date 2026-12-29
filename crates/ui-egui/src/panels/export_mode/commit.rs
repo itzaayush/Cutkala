@@ -144,7 +144,11 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut Ui, q: &Sequence) {
             p["preset"] = json!(app.ui.export.preset);
         }
         match app.session.execute("export.queue.add", p) {
-            Ok(_) => app.ui.status = tl!("Added to the export queue").into(),
+            Ok(_) => {
+                app.ui.status = tl!("Added to the export queue").into();
+                // the queue shows it
+                app.status_told.clone_from(&app.ui.status);
+            }
             Err(e) => app.ui.status = e.to_string(),
         }
     }

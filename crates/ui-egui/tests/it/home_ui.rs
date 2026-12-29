@@ -39,7 +39,9 @@ impl Driver {
     fn texts(&mut self) -> String {
         let tree = self.ok("ui.accessTree", json!({}));
         let nodes = tree["nodes"].as_array().cloned().unwrap_or_default();
-        nodes.iter().flat_map(|n| [n["name"].as_str(), n["value"].as_str(), n["description"].as_str()]).flatten().collect::<Vec<_>>().join("\n")
+        let said = nodes.iter().flat_map(|n| [n["name"].as_str(), n["value"].as_str()]).flatten().map(str::to_owned);
+        let described = self.harness.query_all(egui_kittest::kittest::by().predicate(|n| n.description().is_some()));
+        said.chain(described.filter_map(|n| n.accesskit_node().description())).collect::<Vec<_>>().join("\n")
     }
 
     /// Rests the pointer on the element `id`.
@@ -79,9 +81,8 @@ impl Driver {
 
     /// What the access tree says about the card (`ListItem`) named `name`.
     fn about(&mut self, name: &str) -> String {
-        let tree = self.ok("ui.accessTree", json!({}));
-        let card = tree["nodes"].as_array().into_iter().flatten().find(|n| n["role"] == "ListItem" && n["name"] == name);
-        card.and_then(|n| n["description"].as_str()).unwrap_or_default().to_owned()
+        let mut named = self.harness.query_all_by_label(name).filter(|node| node.accesskit_node().role() == egui::Role::ListItem);
+        named.next().and_then(|node| node.accesskit_node().description()).unwrap_or_default()
     }
 
     /// Drops the files `paths` on the middle of the window, as the OS does.
@@ -419,6 +420,26 @@ fn the_import_tab_adds_media_to_the_open_project() {
     assert_eq!(d.app().ui.mode, Mode::Edit);
 }
 
+/// The Import page shows a folder's folders as cards to go into, over its clips, and imports what is chosen.
+#[test]
+fn the_import_page_goes_into_folders_and_imports_the_chosen_clip() {
+    let mut d = Driver::demo();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("Beach")).unwrap();
+    image::RgbaImage::from_pixel(64, 64, image::Rgba([20, 90, 200, 255])).save(dir.path().join("Beach").join("wave.png")).unwrap();
+    d.click("header.mode.import");
+    d.exec("mediaBrowser.navigate", json!({"path": dir.path().to_string_lossy()}));
+    d.wait_until("the folder's card", |d| d.has("import.folder.0"));
+    assert_eq!(d.label("import.folder.0"), "Beach");
+    d.click("import.folder.0");
+    d.wait_until("its clip", |d| d.has("mediaBrowser.entry.wave.png"));
+    assert!(d.find_element("import.selected").is_some_and(|e| e["enabled"] == json!(false)), "nothing is chosen yet");
+    d.click("mediaBrowser.entry.wave.png");
+    let before = d.app().session.project.items.len();
+    d.click("import.selected");
+    assert_eq!((d.app().session.project.items.len(), d.app().ui.mode), (before + 1, Mode::Edit));
+}
+
 #[test]
 fn the_open_demo_s_card_goes_back_into_it_or_closes_it() {
     let mut d = Driver::demo();
@@ -446,7 +467,7 @@ fn the_open_demo_s_card_goes_back_into_it_or_closes_it() {
     assert!(d.app().project_open() && d.app().session.is_dirty());
     assert_eq!((d.app().session.document_epoch, d.app().ui.mode), (epoch, Mode::Home));
     // From the keyboard: on the focused card, its Close box shows and Shift+F10 opens its menu with Close.
-    d.focus_node("ListBox", "Begin");
+    d.focus_node("ListItem", "Choose clips for a new Reel");
     d.ok("ui.key", json!({"key": "ArrowRight"}));
     d.frames(2);
     assert!(d.has("home.close"), "a focused card shows Close, so Tab reaches it");
@@ -525,7 +546,7 @@ fn the_open_demo_s_card_is_hidden_from_the_keyboard_beside_its_close_box() {
     d.home();
     // Off the card, so only focus shows its boxes.
     d.hover("home.file.newProject");
-    d.focus_node("ListBox", "Begin");
+    d.focus_node("ListItem", "Choose clips for a new Reel");
     for _ in 0..6 {
         if d.has(HIDE_DEMO) {
             break;
@@ -600,7 +621,7 @@ fn the_open_project_s_recent_row_closes_it_and_stays_listed() {
     d.ok("ui.key", json!({"key": "Escape"}));
     d.frames(2);
     // From the keyboard, the pointer still off it: up from the other row, which the menu was opened on.
-    d.focus_node("ListBox", "Recent Projects");
+    d.focus_node("ListItem", "a.cutkala");
     d.ok("ui.key", json!({"key": "ArrowUp"}));
     d.frames(2);
     assert!(d.has("home.recent.close"), "the open project's row has Close at the keyboard's place");
@@ -645,7 +666,7 @@ fn a_recent_row_s_minus_sign_takes_the_project_off_the_list() {
     d.app().session.prefs.general.recent_projects.retain(|p| *p != next);
     // From the keyboard, the pointer off the list.
     d.hover("home.file.newProject");
-    d.focus_node("ListBox", "Recent Projects");
+    d.focus_node("ListItem", "b.cutkala");
     for _ in 0..3 {
         if d.has("home.recentRemove.1") {
             break;
