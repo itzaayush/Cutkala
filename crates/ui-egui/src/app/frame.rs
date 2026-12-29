@@ -67,6 +67,7 @@ impl FilmcraftApp {
             crate::injected_fault("injected UI fault");
         }
         let ctx = ui.ctx().clone();
+        crate::polish::begin(ui);
         self.settle_project_open();
         self.frames.want_strips(&self.session.project, || self.session.media_cache_dir());
         // Text to Speech panel selection and its repaint cadence are presentation state; they do

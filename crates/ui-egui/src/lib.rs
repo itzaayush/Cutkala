@@ -50,6 +50,7 @@ pub mod agents;
 pub mod appearance;
 // Kept for readers not yet migrated: automation::Registry; remove when they migrate
 pub mod automation;
+mod cards;
 pub mod control;
 pub mod control_holds;
 pub mod dock;
@@ -65,8 +66,10 @@ pub mod framework;
 pub mod graphics_notice;
 pub mod header;
 pub mod i18n;
+mod inspector;
 pub mod jobs;
 pub mod links;
+mod kit;
 mod look;
 pub mod menu_model;
 pub mod menus;
@@ -77,6 +80,7 @@ pub mod panels;
 pub mod perf;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod play_ahead;
+mod polish;
 mod quiet;
 mod retouch;
 pub mod scope_worker;

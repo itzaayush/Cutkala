@@ -162,7 +162,7 @@ pub(super) fn choose(ui: &mut egui::Ui, key: &str, label: &str, current: u32, na
     let entries: Vec<_> = names.iter().enumerate().map(|(i, name)| Entry::new(i as u32, name.to_string()).key(i.to_string())).collect();
     let mut value = current;
     Field::new(label.to_string()).show(ui, |ui, _| {
-        Segmented::new(label.to_string(), Bind::bound(&mut value), &entries).size(ControlSize::Sm).automation_key(format!("textStudio.{key}")).show(ui);
+        crate::inspector::segmented(ui, Segmented::new(label.to_string(), Bind::bound(&mut value), &entries).size(ControlSize::Sm).automation_key(format!("textStudio.{key}")));
     });
     if value != current {
         pick(value);
@@ -226,6 +226,7 @@ fn themes(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, tit
         .column_rule(columns)
         .card()
         .card_text(CardText::Library)
+        .card_mark(craft::ui::tile_grid::CardMark::Card)
         .natural_height(true)
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
@@ -233,14 +234,16 @@ fn themes(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, tit
     let all = &state.library.themes[..shown];
     let source = keyed(all, |t| t.id.clone());
     let (over, previews) = (under(), &state.previews);
+    let (faces, since) = (crate::cards::Cards::default(), crate::retouch::Since::now(ui));
     let mut visible = Vec::new();
     let out = grid.show_items(ui, &source, &mut |_, cx| {
         let theme = &all[cx.at];
         visible.push(cx.at);
         let name = crate::i18n::t(&theme.name).to_string();
         let tile = Tile::new(name.clone()).automation_key(format!("textStudio.theme.{}", theme.id)).tooltip(name);
-        previews.face(tile, &format!("theme:{}", theme.id), cx.at, SHAPE, &over)
+        previews.face(tile, &format!("theme:{}", theme.id), cx.at, SHAPE, &over, &faces)
     });
+    faces.finish(ui, since, "themes", None);
     let ctx = ui.ctx().clone();
     for theme in visible.into_iter().filter_map(|at| all.get(at)) {
         let (id, key) = (format!("theme:{}", theme.id), hash_of(serde_json::to_string(theme).unwrap_or_default()));

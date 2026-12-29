@@ -4,7 +4,6 @@ use std::collections::HashMap;
 
 use craft::behavior::{IconId, keyed};
 use craft::theme::Srgba;
-use craft::theme::variant::Tone;
 use craft::ui::buttons::{Button, ToggleButton};
 use craft::ui::contract::{ActivateOn, Bind, CollectionEvent, Entry, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing};
 use craft::ui::display::{Elide, Shade, Text};
@@ -13,7 +12,7 @@ use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::pickers::Select;
 use craft::ui::primitives::IconSpec;
 use craft::ui::text::TextField;
-use craft::ui::tile_grid::{BadgeKind, BadgeSlot, CardText, ColumnRule, GridZoom, Tile, TileBadge, TileGrid, TileGroup};
+use craft::ui::tile_grid::{CardText, ColumnRule, GridZoom, Tile, TileGrid, TileGroup};
 use filmcraft_engine::text_studio::{self as studio, MINE, Sample};
 use filmcraft_project::text_style::SECTIONS;
 use filmcraft_project::text_theme::rgba;
@@ -102,6 +101,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
     let source = keyed(&items, |(_, s): &(String, &studio::Style)| s.id().to_string());
     let places: HashMap<&str, usize> = items.iter().enumerate().map(|(at, (_, s))| (s.id(), at)).collect();
     let (over, previews) = (under(), &state.previews);
+    let (cards, since) = (crate::cards::Cards::default(), crate::retouch::Since::now(ui));
     let mut visible = Vec::new();
     let out = TileGrid::new(tl!("Text Styles"))
         .automation_key("textStudio.grid")
@@ -110,6 +110,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
         .column_rule(ColumnRule::FillRow)
         .card()
         .card_text(CardText::Library)
+        .card_mark(craft::ui::tile_grid::CardMark::Card)
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
         .groups(&groups)
@@ -119,13 +120,11 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
             let at = places.get(id.as_str()).copied().unwrap_or_default();
             let (name, style) = &items[at];
             visible.push(at);
-            let mut tile = Tile::new(name.clone()).automation_key(format!("textStudio.style.{}", style.id())).tooltip(name.clone());
-            if favourites.contains(style.id()) {
-                let star = BadgeKind::Glyph(IconId::new("star_filled"));
-                tile = tile.badge(TileBadge::new(BadgeSlot::EndTop, star, Tone::Neutral, Some(tl!("Favourite").into())));
-            }
-            previews.face(tile, style.id(), at, SHAPE, &over)
+            let tile = Tile::new(name.clone()).automation_key(format!("textStudio.style.{}", style.id())).tooltip(name.clone());
+            previews.face(tile, style.id(), at, SHAPE, &over, &cards)
         });
+    let starred = |at: usize| items.get(at).is_some_and(|(_, s)| favourites.contains(s.id()));
+    let starred = cards.finish(ui, since, "styles", Some(&starred)).and_then(|at| items.get(at)).map(|(_, s)| s.id().to_string());
 
     let mut picked = None;
     for event in out.response.events {
@@ -133,7 +132,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
             picked = Some((id, false));
         }
     }
-    let mut chosen = None;
+    let mut chosen = starred.map(|id| ("favourite", id));
     if let Some(request) = &out.response.menu
         && let Some((_, style)) = items.iter().find(|(_, s)| s.id() == request.key)
     {

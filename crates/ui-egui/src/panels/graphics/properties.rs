@@ -365,13 +365,13 @@ impl<'a> Ctx<'a> {
 /// The rows of a property section: under its title, past the disclosure, as production lined a section's labels up
 /// with its title. Every section of the Properties panel shows its rows through it.
 pub(crate) fn section_rows(ui: &mut egui::Ui, mut body: impl FnMut(&mut egui::Ui)) {
-    Stack::new().indent(2).fill_width().show(ui, |ui, _| body(ui));
+    Stack::new().fill_width().show(ui, |ui, _| body(ui));
 }
 
 /// A section of the Properties panel titled `title`. Production's property sections, Layers among them, are panel
 /// sections under a rule, their titles one heading size, taller than its section buttons.
 pub(crate) fn property_section<'a>(title: String) -> Section<'a> {
-    Section::new(title).strength(craft::ui::sections::HeaderStrength::Strong)
+    Section::new(title).strength(craft::ui::sections::HeaderStrength::Section)
 }
 
 fn show_section(ui: &mut egui::Ui, app: &mut FilmcraftApp, name: &str, mut body: impl FnMut(&mut egui::Ui)) {

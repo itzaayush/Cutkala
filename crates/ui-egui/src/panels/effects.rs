@@ -420,12 +420,13 @@ fn list(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) {
     }
 }
 
-fn preset_grid(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
+pub(super) fn preset_grid(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let presets: Vec<_> =
         filmcraft_render::lumetri_presets::presets().into_iter().filter(|p| app.ui.lumetri_grid_folder.as_deref() == Some(p.folder)).collect();
     let textures: Vec<_> = presets.iter().map(|p| preset_texture(app, ui.ctx(), p, 160)).collect();
     let keys: Vec<String> = presets.iter().map(|p| p.name.to_string()).collect();
     let source = keyed(&keys, |key: &String| key.clone());
+    let (cards, since) = (crate::cards::Cards::default(), crate::retouch::Since::now(ui));
     let out = TileGrid::new(tl!("Color Grading Presets"))
         .automation_key("effects.presetGrid")
         .aspect(16.0 / 9.0)
@@ -437,11 +438,12 @@ fn preset_grid(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         .show_items(ui, &source, &mut |_, cx| {
             let preset = &presets[cx.at];
             let texture = textures[cx.at];
-            Tile::new(crate::i18n::t(preset.name).to_string())
+            let tile = Tile::new(crate::i18n::t(preset.name).to_string())
                 .automation_key(format!("effects.presetGrid.{}", preset.name))
-                .tooltip(crate::i18n::t(preset.description).to_string())
-                .thumb(ThumbAspect::new(16, 9), move |cx, rect| cx.picture(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), 0.0))
+                .tooltip(crate::i18n::t(preset.description).to_string());
+            cards.face(tile, cx.at, 16.0 / 9.0, Some((texture, egui::vec2(160.0, 90.0))))
         });
+    cards.finish(ui, since, "presets", None);
     if let Some(request) = &out.response.menu {
         menu(app, ui, &out.response.response, &RowKind::Lumetri(request.key.clone()), false);
     }

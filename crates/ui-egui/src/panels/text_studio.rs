@@ -16,13 +16,12 @@ use std::time::SystemTime;
 use craft::behavior::{DisplayOrder, EditEvent, ItemSource, SelectionChange};
 use craft::theme::Srgba;
 use craft::ui::buttons::Button;
-use craft::ui::contract::{Bind, CollectionEvent, LabelScheme, Pad, Props as _, Scroll, Show as _, ShowCollection as _, ShowContainer as _, Sizing};
-use craft::ui::display::{Shade, Text};
-use craft::ui::form::{Field, FieldDecimals, FieldGroup, SliderField, SliderFieldLayout};
+use craft::ui::contract::{Bind, CollectionEvent, LabelScheme, Props as _, Scroll, Show as _, ShowCollection as _, ShowContainer as _, Sizing};
+use craft::ui::form::FieldGroup;
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::sections::Panel;
 use craft::ui::tabs::{Tab, TabKind, TabStrip};
-use craft::ui::text::{FieldLook, TextField};
+use craft::ui::text::TextField;
 use craft::ui::tile_grid::ColumnRule;
 use egui::Rect;
 use filmcraft_engine::text_studio as studio;
@@ -263,19 +262,14 @@ impl Knob {
         let key = egui::Id::unique(("text-studio-slider", self.id));
         let value = round(value);
         let given = ui.data(|d| d.get_temp::<f64>(key)).filter(|v| round(*v) == value).unwrap_or(value);
-        let out = Field::new(label.to_string()).show(ui, |ui, _| {
-            SliderField::new(label.to_string(), Bind::given(given).reset(self.reset), self.range.0..=self.range.1)
-                .layout(SliderFieldLayout::Inline)
-                .numeric_range(self.typed.0..=self.typed.1)
-                .typed_decimals(self.decimals)
-                .field_look(FieldLook::Inline)
-                .field_decimals(FieldDecimals::Fixed(self.decimals))
-                .field_sizing(Sizing::Content)
-                .unit(self.unit.to_string())
-                .automation_key(format!("textStudio.{}", self.id))
-                .show(ui)
-        });
-        let events = out.inner.map(|out| out.edit.events).unwrap_or_default();
+        let slide = crate::inspector::Slide {
+            typed: self.typed,
+            decimals: self.decimals,
+            shown: self.decimals,
+            unit: self.unit,
+            ..crate::inspector::Slide::new(label, format!("textStudio.{}", self.id), given, self.reset, self.range)
+        };
+        let (events, _) = slide.show(ui);
         if let Some(last) = events.iter().rev().find_map(|event| event.value().copied()) {
             ui.data_mut(|d| d.insert_temp(key, last));
         }
@@ -307,12 +301,7 @@ fn page(ui: &mut egui::Ui, key: &str, mut body: impl FnMut(&mut egui::Ui)) {
 
 /// What a tab shows with no title selected; whether its button was pressed.
 fn nothing(ui: &mut egui::Ui, message: &str) -> bool {
-    let mut add = false;
-    Stack::new().fill_width().pad(Pad::Roomy).show(ui, |ui, _| {
-        Text::new(message.to_string()).shade(Shade::Muted).show(ui);
-        add = Button::new(tl!("Add a Title")).automation_key("textStudio.addTitle").show(ui).clicked();
-    });
-    add
+    crate::inspector::empty(ui, "text", tl!("No title selected"), message, Some((tl!("Add a Title"), "textStudio.addTitle")))
 }
 
 /// The name field shown while something is being named.
