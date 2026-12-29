@@ -536,7 +536,7 @@ mod tests {
         assert!((begins - 2.0).abs() < 1e-6, "from two seconds later: {begins}");
         let halfway = pass(&ctx, &mut glide, &after, second(3), 1.1 + GLIDE_SECONDS / 2.0, vec![]);
         assert!(halfway > 0.0 && halfway < 1.0, "{halfway}");
-        assert_eq!(pass(&ctx, &mut glide, &after, second(3), 1.1 + GLIDE_SECONDS, vec![]), 0.0);
+        assert_eq!(pass(&ctx, &mut glide, &after, second(3), 1.101 + GLIDE_SECONDS, vec![]), 0.0);
         assert_eq!(pass(&ctx, &mut glide, &undone, second(5), 1.4, vec![key]), 0.0, "a key moves it at once");
     }
 

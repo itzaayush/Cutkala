@@ -65,7 +65,7 @@
     "overlay.caret": "#ffffff",
     "overlay.ghost": "#ffffff",
     "overlay.guide": "#ff8a4c",
-    "overlay.guide_drag": "#ffa578",
+    "overlay.guide_drag": "#ff8a4c",
     "data.clip_caption": "#7a5a3a",
     "data.clip_caption_selected": "#94703f",
     "data.selection": "#ffffff",
