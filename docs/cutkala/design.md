@@ -32,6 +32,17 @@ A clip's colour says what it is: blue is footage with sound, indigo footage with
 
 The parts footage is edited in (Timeline, tools, viewers, meters) take a few colours of their own from the `editing` section of the theme file. What the component library has no setting for is changed right after it is painted, in `crates/ui-egui/src/retouch.rs` and the modules that use it; this touches paint only, never what a press takes.
 
+The accent is a choice of six (Preferences, Appearance): saffron, coral, rose, violet, azure and mint. The `accents` section of the theme file holds a tone of each for the dark and for the light look; everything that says `accent` follows. The `calm` section quietens parts that hold many controls at once.
+
+## Inspectors, cards and lists
+
+- An inspector (`crates/ui-egui/src/inspector.rs`) starts with the clip's picture, name and kind, in the clip's colour. Its sections fold; a folded section with changes shows a small dot, and its Reset comes with the pointer.
+- A row has its label left, the slider in the middle, the number right, on one grid. A slider fills from its resting value; a double click goes back there. A changed number takes the accent. Diamonds and stopwatches come with the pointer, and stay where they are in use.
+- What is chosen from pictures (LUTs, styles, looks, presets, templates) is a card (`crates/ui-egui/src/cards.rs`): picture, name, a small lift under the pointer, a ring when chosen, a star for favourites.
+- Two to five short choices are a strip with a sliding tile; where the strip would not fit on one line, a list.
+- A panel with nothing to show says so with one icon, one line and, where it helps, one button (`inspector::empty`).
+- The last touch for every window (hover fades, growing slider thumbs, chevrons, soft row corners, menus and dialogs arriving, cut words fading out) is in `crates/ui-egui/src/polish.rs`. It touches paint only and asks for a frame only while something moves.
+
 ## Shape and space
 
 - Corners: panels 10, popups 11, dialogs 14, buttons 7, fields 6, clips 6.

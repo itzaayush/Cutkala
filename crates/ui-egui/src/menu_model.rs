@@ -393,7 +393,7 @@ mod tests {
             assert_eq!(item.kind, craft::menu::ItemKind::Check(current));
         };
         let mut bar = snapshot(&mut app);
-        for name in ["YouTube", "Reels"] {
+        for name in ["YouTube", "Shorts"] {
             let before = craft::menu::structure_key(&bar);
             menus::invoke(&mut app, &ctx, "window.workspace.saveAs", serde_json::json!({"name": name})).unwrap();
             bar = snapshot(&mut app);
@@ -406,7 +406,7 @@ mod tests {
         assert_eq!(app.ui.workspace, "YouTube");
         bar = snapshot(&mut app);
         check(&bar, "YouTube", true);
-        check(&bar, "Reels", false);
+        check(&bar, "Shorts", false);
     }
 
     /// The shipped menu is English after the interface switched language on the same thread, which keeps its own.

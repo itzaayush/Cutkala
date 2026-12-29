@@ -5,8 +5,8 @@
 //! laid out as a list of pages with a search field ([`PreferencesLayout::Paged`]); a page holds one or more
 //! categories ([`PAGES`]). What Appearance changes shows at once, and Cancel takes it back.
 //!
-//! Automation ids: `settings.appearance.mode.<dark|light|auto>`, `settings.appearance.accent.<name>`; `settings.reset`, `settings.cancel` and `settings.ok` are the
-//! window's footer buttons; controls of custom rows are keyed
+//! Automation ids: `settings.appearance.mode.<dark|light|auto>`, `settings.appearance.accent.<name>`;
+//! `settings.reset`, `settings.cancel` and `settings.ok` are the window's footer buttons, `settings.help` is on General; controls of custom rows are keyed
 //! `settings.<key>` (`settings.<key>.browse` for folder fields, `settings.labels.colors.<label>.name`
 //! and `.color`, `settings.mediaCache.clean`).
 
@@ -332,7 +332,9 @@ impl<'a> SettingsModel<'a> {
         let values = &self.draft.values;
         let cur = get(values, f.key);
         let enabled = !f.unavailable && f.enabled_by.is_none_or(|k| get(values, k).as_bool().unwrap_or(true));
-        let label = t(f.label);
+        // the accents above it are the choice; this is for a colour of one's own
+        let own_accent = f.key == "appearance.highlightColor";
+        let label = if own_accent { tl!("Accent of Your Own") } else { t(f.label) };
         let with_unit = |kind: RowKind<'s>, unit: &'static str| if unit.is_empty() { kind } else { kind.unit_text(t(unit)) };
         let kind = match f.kind {
             Kind::Bool => RowKind::Bool(cur.as_bool().unwrap_or(false)),
@@ -377,6 +379,9 @@ impl<'a> SettingsModel<'a> {
             }
             Kind::Text => RowKind::Text(cur.as_str().unwrap_or("")),
             Kind::Font | Kind::Path => RowKind::Custom,
+            Kind::Color if own_accent && appearance::accent(cur.as_str().unwrap_or_default()).is_none() => {
+                RowKind::Color(crate::look::accents().first().map_or(Srgba::rgb(0.5, 0.5, 0.5), |(_, color)| Srgba::from(*color)).into())
+            }
             Kind::Color => RowKind::Color(Srgba::from_hex(cur.as_str().unwrap_or("")).unwrap_or_else(|| Srgba::rgb(0.5, 0.5, 0.5)).into()),
         };
         let mut row = RowSpec::new(f.key, label, kind).enabled(enabled);
@@ -399,6 +404,9 @@ impl<'a> SettingsModel<'a> {
         };
         let mut page = PageSpec::new(main.id, title, Vec::new()).arrangement(arrangement).icon(IconId::new(icon));
         page.groups = groups;
+        if main.id == "general" {
+            page.groups.push(GroupSpec::new(None, vec![RowSpec::new("help", "", RowKind::CustomRows)]));
+        }
         page
     }
 
@@ -896,6 +904,14 @@ impl PreferencesModel for SettingsModel<'_> {
             "labelPresets" => self.label_presets(ui),
             "appearanceModes" => self.appearance(ui),
             "agents" => self.agents_page(ui),
+            "help" => {
+                let help = Button::new(tl!("Help").to_string()).automation_key("settings.help").tooltip(tl!("About these settings, in the browser")).show(ui);
+                if help.clicked() {
+                    let ctx = ui.ctx().clone();
+                    crate::links::open(self.app, &ctx, &format!("{}/blob/main/docs/project-files.md#settings", crate::links::GITHUB));
+                }
+                false
+            }
             "speechModelInfo" => self.speech_model_info(ui),
             "memoryInfo" | "mediaCacheInfo" | "outputMapping" | "autoSaveStatus" => {
                 self.info(ui, key);

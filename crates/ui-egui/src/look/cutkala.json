@@ -94,7 +94,7 @@
     "state.hover": "#ebe9e6",
     "state.pressed": "#dedbd6",
     "state.selected": "#e4e1dc",
-    "accent.solid": "#d95a1a",
+    "accent.solid": "#c84c10",
     "accent.strong": "#c04a0f",
     "accent.text": "#b0440d",
     "accent.soft": "#fbe6da",
@@ -108,7 +108,7 @@
     "data.clip_caption_selected": "#744f2c"
   },
   "accents": [
-    ["Saffron", "#ff8a4c", "#d95a1a"],
+    ["Saffron", "#ff8a4c", "#c84c10"],
     ["Coral", "#ff6f6b", "#d23c3c"],
     ["Rose", "#f178a6", "#c43a74"],
     ["Violet", "#a98bfa", "#6c4ed6"],
