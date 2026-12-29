@@ -274,6 +274,8 @@ pub struct MediaPool {
     picture_content: Mutex<PictureContent>,
     /// What was measured on 360° footage to hide its seam ([`Self::set_stitch`]).
     stitches: RwLock<HashMap<ItemId, Arc<filmcraft_sphere::Stitch>>>,
+    /// What clips' Steady and Remove Background go by.
+    pub(crate) finds: crate::picture::Store,
 }
 
 impl Default for MediaPool {
@@ -290,6 +292,7 @@ impl Default for MediaPool {
             stored: RwLock::default(),
             picture_content: Mutex::default(),
             stitches: RwLock::default(),
+            finds: Default::default(),
         }
     }
 }
@@ -1215,6 +1218,10 @@ impl PoolProvider {
         copy
     }
 
+    fn file(&self, item: &filmcraft_project::TrackItem) -> Option<crate::picture::File> {
+        crate::picture::File::of(&self.pool, &self.project, item.item, self.services.clone())
+    }
+
     /// The offline items among those asked for since [`PoolProvider::recording`], once each, in
     /// item order (subclips count as their media). Empty when not recording. What this provider
     /// read decides, not what the item became since: its own copy of a file says itself whether it
@@ -1261,6 +1268,12 @@ impl filmcraft_render::SourceProvider for PoolProvider {
             }
         }
         src
+    }
+    fn steady(&self, item: &filmcraft_project::TrackItem, exact: bool) -> Option<Arc<filmcraft_render::steady::Plan>> {
+        crate::picture::plan(&self.pool, &self.file(item)?, item, exact)
+    }
+    fn mask(&self, item: &filmcraft_project::TrackItem, time: filmcraft_time::Tick, exact: bool) -> Option<Arc<filmcraft_render::matte::Mask>> {
+        crate::picture::mask(&self.pool, &self.file(item)?, time, exact)
     }
 }
 

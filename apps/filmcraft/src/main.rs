@@ -896,6 +896,7 @@ fn register_gpu_frame_renderer() {
 /// hardware decoders out of every run.
 fn register_hardware_decoders() -> filmcraft_platform::Availability {
     let hardware = filmcraft_platform::register();
+    filmcraft_render::matte::register(filmcraft_gpu::PERSON_FINDER);
     log::info!("hardware decoding: {hardware:?}");
     hardware
 }

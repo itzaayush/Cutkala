@@ -78,6 +78,7 @@ pub mod shortcuts;
 pub mod slip;
 pub mod source_monitor;
 pub mod speech_models;
+pub mod picture;
 pub mod sphere;
 pub mod stabilizer;
 pub mod still_migration;
@@ -740,6 +741,7 @@ pub struct Session {
     pub stabilizer_jobs: Vec<stabilizer::PendingStabilizer>,
     /// The seams of 360° footage, and subjects being followed.
     pub(crate) sphere: sphere::State,
+    pub(crate) picture: picture::State,
     /// Reads of files the pool opens anew, and what each path awaits until one lands
     /// ([`Session::read_anew`]).
     pub(crate) pending_reads: media_watch::PendingReads,
@@ -930,6 +932,7 @@ impl Session {
             scene_jobs: Vec::new(),
             stabilizer_jobs: Vec::new(),
             sphere: Default::default(),
+            picture: Default::default(),
             pending_reads: Default::default(),
             transcribe_jobs: Vec::new(),
             media_revisions: Default::default(),
@@ -1041,6 +1044,7 @@ impl Session {
         scene_detect::poll(self);
         stabilizer::poll(self);
         sphere::poll(self);
+        picture::poll(self);
         self.poll_reads();
         transcript::poll(self);
         export_tools::pump_queue(self, false);
@@ -1172,6 +1176,9 @@ impl Session {
         }
         if self.exec_depth == 0 && self.sphere.busy() && id != "jobs.cancel" {
             sphere::poll(self);
+        }
+        if self.exec_depth == 0 && self.picture.busy() && id != "jobs.cancel" {
+            picture::poll(self);
         }
         // and the reads a project opened started, so its proxies are read once proved current
         if self.exec_depth == 0 && !self.pending_reads.is_empty() {
@@ -1737,9 +1744,9 @@ impl Session {
     /// The revision of what the project renders: it moves with [`Session::revision`] except for a
     /// change of only a sequence's time display format (Timecode, Feet + Frames, Frames), so frames
     /// cached for a sequence stay valid when the format is changed, undone or redone. It moves too when
-    /// the seam of 360° footage was measured.
+    /// the seam of 360° footage was measured, or what a clip's Steady or Remove Background goes by was found.
     pub fn render_revision(&self) -> u64 {
-        self.revision.saturating_sub(self.display_only_revisions).saturating_add(self.sphere.changes())
+        self.revision.saturating_sub(self.display_only_revisions).saturating_add(self.sphere.changes()).saturating_add(self.picture.changes())
     }
 
     pub fn toast(&mut self, msg: impl Into<String>) {
