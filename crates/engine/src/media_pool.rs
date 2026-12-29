@@ -1379,6 +1379,9 @@ impl MediaSource for UnsupportedAsSlate {
             r => r,
         }
     }
+    fn key_pictures(&self, spacing: filmcraft_time::Tick, each: &mut dyn FnMut(filmcraft_time::Tick, &VideoFrame, u8) -> bool) -> filmcraft_media::Result<()> {
+        self.decode(|| self.inner.key_pictures(spacing, each))
+    }
     /// The inner source's unturned frame; an unsupported one goes through [`Self::video_frame`]
     /// (the slate, upright).
     fn video_frame_unturned(&self, req: FrameRequest) -> filmcraft_media::Result<(Arc<VideoFrame>, u8)> {

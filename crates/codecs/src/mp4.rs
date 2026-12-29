@@ -632,6 +632,14 @@ impl MediaSource for Mp4Source {
         Ok(self.video.frame_late_unturned(&Mp4Video { src: self, track: ti }, at(t), late)?)
     }
 
+    fn key_pictures(&self, spacing: Tick, each: &mut dyn FnMut(Tick, &VideoFrame, u8) -> bool) -> Result<(), MediaError> {
+        let Some(track) = self.vtrack.and_then(|ti| self.file.tracks.get(ti)) else { return Ok(()) };
+        let ts = i64::from(track.timescale).max(1);
+        let samples = Mp4Video { src: self, track: self.vtrack.unwrap_or_default() };
+        let shown = |pts: i64| Tick::from_rational(pts.saturating_add(track.edit_offset), 1, ts);
+        Ok(self.video.key_pictures(&samples, spacing.to_rational_round(1, ts), &mut |pts, frame, turns| each(shown(pts), frame, turns))?)
+    }
+
     fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> Result<AudioBuffer, MediaError> {
         self.audio_stream(0, start, frames, sample_rate)
     }

@@ -1360,6 +1360,45 @@ impl GopCache {
         Ok(out)
     }
 
+    /// The pictures of the sync samples, at least `spacing` (track units) apart, in order, on a
+    /// decoder of their own: `each` gets a picture's timestamp, the picture and the clockwise
+    /// quarter turns still to apply, and ends the walk with false. The cache is left alone, so a
+    /// request never waits for this. A sync sample that does not decode is left out.
+    pub fn key_pictures(&self, s: &dyn VideoSamples, spacing: i64, each: &mut dyn FnMut(i64, &VideoFrame, u8) -> bool) -> crate::Result<()> {
+        let mut decoder: Option<Box<dyn VideoDecoder>> = None;
+        let mut last: Option<i64> = None;
+        for i in 0..s.count() {
+            let pts = s.pts(i);
+            if s.sync_before(i) != i || last.is_some_and(|l| pts.saturating_sub(l) < spacing) {
+                continue;
+            }
+            if filmcraft_media::cancel::cancelled() {
+                return Err(CodecError::Cancelled);
+            }
+            let data = s.read(i)?;
+            let d = match &mut decoder {
+                Some(d) => {
+                    d.reset();
+                    d
+                }
+                none => none.insert(decoder_for(s, false)?),
+            };
+            let shown = |pictures: Vec<crate::video::DecodedFrame>| pictures.into_iter().find(|p| p.pts == pts);
+            let Ok(out) = d.decode(&data, pts) else { continue };
+            let Some(picture) = shown(out).or_else(|| shown(d.flush())) else { continue };
+            let pixels = picture.frame.cpu_pixels().map_err(CodecError::Decode)?;
+            last = Some(pts);
+            let more = match self.crop {
+                Some(_) => each(pts, &self.finish(pixels), 0),
+                None => each(pts, &self.colored(pixels), self.rotation),
+            };
+            if !more {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// Intra-only streams: decode the one sample outside the lock, so several frame workers
     /// decode different frames of the same source at once.
     fn intra_frame(&self, st: std::sync::MutexGuard<'_, State>, s: &dyn VideoSamples, i: usize, want_pts: i64, exact: bool) -> crate::Result<Taken> {
