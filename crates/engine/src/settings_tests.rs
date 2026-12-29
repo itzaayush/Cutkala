@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use filmcraft_project::{ItemId, ItemKind, Label, ParamValue};
+use filmcraft_project::{ItemId, ItemKind, Label, MediaRef, ParamValue};
 use filmcraft_time::{FrameRate, Tick};
 use serde_json::{Value, json};
 
@@ -597,12 +597,12 @@ fn media_cache_location_policy_and_clean() {
     assert_eq!((info["files"].as_u64(), info["bytes"].as_u64()), (Some(3), Some(1600)));
     // "older than 5 days" removes only the old file
     let mut p = settings::MediaCachePrefs { management: "olderThan".into(), older_than_days: 5, ..Default::default() };
-    assert_eq!(settings::enforce_policy(&custom, &p, Some(&mine), std::time::SystemTime::now()), (1, 1000));
+    assert_eq!(settings::enforce_policy(&custom, &p, std::slice::from_ref(&mine), std::time::SystemTime::now()), (1, 1000));
     assert!(!old.exists() && fresh.exists());
     // "exceeds size" with a 0 GB limit removes everything but the open project's previews
     p.management = "exceedsSize".into();
     p.max_size_gb = 0;
-    settings::enforce_policy(&custom, &p, Some(&mine), std::time::SystemTime::now());
+    settings::enforce_policy(&custom, &p, std::slice::from_ref(&mine), std::time::SystemTime::now());
     assert!(!fresh.exists() && !stale.exists());
     assert!(mine.join("00000000000000000000000000000000.mov").exists());
     // Delete… keeps the open project's files unless `all`
@@ -636,7 +636,7 @@ fn media_cache_cleaning_keeps_the_files_of_the_chosen_folder() {
     set(&mut s, "mediaCache.location", json!(location.to_string_lossy()));
     let p = settings::MediaCachePrefs { management: "olderThan".into(), older_than_days: 0, ..Default::default() };
     let cache = s.media_cache_dir().unwrap();
-    settings::enforce_policy(&cache, &p, None, std::time::SystemTime::now());
+    settings::enforce_policy(&cache, &p, &[], std::time::SystemTime::now());
     s.execute("mediaCache.clean", json!({"all": true})).unwrap();
     assert!(keep.exists() && footage.join("clip.mov").exists(), "files of the chosen folder are kept");
     assert!(location.join("empty").exists(), "so are its empty folders");
@@ -649,7 +649,7 @@ fn media_cache_cleaning_keeps_the_files_of_the_chosen_folder() {
         std::os::unix::fs::symlink(dir.join("outside"), cache.join("link")).unwrap();
         // The link is newer than the policy's age, so it stays and pruning walks past it.
         let p = settings::MediaCachePrefs { management: "olderThan".into(), older_than_days: 5, ..Default::default() };
-        settings::enforce_policy(&cache, &p, None, std::time::SystemTime::now());
+        settings::enforce_policy(&cache, &p, &[], std::time::SystemTime::now());
         assert!(outside.exists(), "pruning followed a symlink out of the cache");
         // A link in place of the cache folder itself, to a folder of the user's: nothing in it goes.
         std::fs::remove_dir_all(&cache).unwrap();
@@ -658,7 +658,7 @@ fn media_cache_cleaning_keeps_the_files_of_the_chosen_folder() {
         std::fs::write(documents.join("letter.txt"), b"mine").unwrap();
         std::os::unix::fs::symlink(&documents, &cache).unwrap();
         let p = settings::MediaCachePrefs { management: "olderThan".into(), older_than_days: 0, ..Default::default() };
-        assert_eq!(settings::enforce_policy(&cache, &p, None, std::time::SystemTime::now()), (0, 0));
+        assert_eq!(settings::enforce_policy(&cache, &p, &[], std::time::SystemTime::now()), (0, 0));
         s.execute("mediaCache.clean", json!({"all": true})).unwrap();
         assert!(documents.join("letter.txt").exists() && documents.join("drafts").exists(), "cleaning followed a linked cache folder");
     }
@@ -1494,4 +1494,96 @@ fn a_failed_agent_settings_save_changes_nothing() {
     mine.read_root = dir.join("in").to_string_lossy().into_owned();
     assert!(s.set_agent_settings(mine).is_err());
     assert_eq!(s.prefs.integrations, before);
+}
+
+#[test]
+fn an_older_files_cache_limit_and_recovery_interval_take_the_new_defaults() {
+    let old = |management: &str, gb: u32, seconds: u32| json!({"version": 3, "mediaCache": {"management": management, "maxSizeGb": gb}, "autoSave": {"recoveryIntervalSeconds": seconds}});
+    let p = Preferences::from_value(old("never", 92, 5));
+    assert_eq!((p.media_cache.management.as_str(), p.media_cache.max_size_gb, p.auto_save.recovery_interval_seconds), ("exceedsSize", 20, 3));
+    let p = Preferences::from_value(old("olderThan", 92, 10));
+    assert_eq!((p.media_cache.management.as_str(), p.auto_save.recovery_interval_seconds), ("olderThan", 10), "a choice is kept");
+}
+
+/// Cache files of `bytes` each, last used `hours` ago, in `folder` of the cache.
+fn cached(folder: &std::path::Path, name: &str, bytes: u64, hours: u64) -> std::path::PathBuf {
+    std::fs::create_dir_all(folder).unwrap();
+    let path = folder.join(name);
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(bytes).unwrap();
+    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600)).unwrap();
+    path
+}
+
+#[test]
+fn the_cache_limit_drops_the_least_recently_used_files_and_never_one_in_use() {
+    let dir = tmp_dir("prefs-cache-limit");
+    let mut s = demo();
+    s.start_autosave(crate::autosave::AutosaveConfig::new(dir.join("data"))).unwrap();
+    set(&mut s, "mediaCache.maxSizeGb", json!(1));
+    let cache = s.media_cache_dir().unwrap();
+    let copies = settings::light_copies(&cache);
+    // sparse files of 400 MB take no real room
+    let mb = 1_000_000;
+    let mine = cached(&copies, "mine_Proxy.mov", 400 * mb, 90);
+    let recent = cached(&copies, "recent_Proxy.mov", 400 * mb, 50);
+    let preview = cached(&cache.join("Previews/untitled-1"), "a.mov", 400 * mb, 40);
+    let item = s.project.items.values().find(|i| i.as_media().is_some()).unwrap().id;
+    s.edit("Attach", |p, _| {
+        p.item_mut(item).unwrap().as_media_mut().unwrap().proxy = Some(MediaRef::File { path: mine.to_string_lossy().into_owned() });
+        Ok(())
+    })
+    .unwrap();
+    // `recent` was used an hour ago by another project, though it is the older file
+    std::fs::write(cache.join("last-used.json"), json!({"recent_Proxy.mov": crate::autosave::unix_now() - 3600}).to_string()).unwrap();
+    s.apply_media_cache();
+    assert!(mine.exists() && recent.exists() && !preview.exists(), "the preview was used longest ago");
+    let info = s.execute("mediaCache.info", json!({})).unwrap();
+    assert_eq!((&info["bytes"], &info["inUseBytes"], &info["limitBytes"]), (&json!(800 * mb), &json!(400 * mb), &json!(1000 * mb)), "{info}");
+    // room for a new light copy: what no project uses goes first, and a copy that can't fit is refused
+    s.room_for_copies(&copies, 500 * mb).unwrap();
+    assert!(mine.exists() && !recent.exists());
+    let why = s.room_for_copies(&copies, 700 * mb).unwrap_err().to_string();
+    assert!(why.contains("600 MB left of its 1.0 GB"), "{why}");
+    assert!(s.room_for_copies(&copies, 1 << 60).is_err());
+    // Clear keeps what the open project plays from
+    let r = s.execute("mediaCache.clean", json!({})).unwrap();
+    assert_eq!((&r["files"], mine.exists()), (&json!(0), true));
+    s.execute("mediaCache.clean", json!({"all": true})).unwrap();
+    assert!(!mine.exists());
+    s.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_saved_projects_previews_count_towards_the_cache_limit() {
+    let dir = tmp_dir("prefs-cache-previews");
+    let mut s = demo();
+    s.start_autosave(crate::autosave::AutosaveConfig::new(dir.join("data"))).unwrap();
+    let cache = s.media_cache_dir().unwrap();
+    s.execute("file.saveAs", json!({"path": dir.join("Film.cutkala").to_string_lossy()})).unwrap();
+    let mine = s.previews.dir().unwrap();
+    assert!(mine.starts_with(settings::previews_root(&cache)), "{}", mine.display());
+    let other = settings::project_previews(&cache, "/films/Other.cutkala");
+    assert_ne!(settings::project_previews(&cache, "/old/Other.cutkala"), other, "two projects of one name");
+    let old = [cached(&mine, "a.mov", 700_000_000, 90), cached(&other, "b.mov", 700_000_000, 10)];
+    set(&mut s, "mediaCache.maxSizeGb", json!(1));
+    assert!(old[0].exists() && !old[1].exists(), "the open project's own stay");
+    // a folder that is beside the project already, as an older version made it, is still used
+    let beside = dir.join("Cutkala Previews/Film");
+    std::fs::create_dir_all(&beside).unwrap();
+    assert_eq!(crate::project_tools::previews_dir(&s), Some(beside));
+    s.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_nearly_full_disk_is_told_once_until_there_is_room_again() {
+    let mut told = false;
+    let gb = 1_000_000_000;
+    let mut look = |free| settings::low_space(&mut told, free);
+    assert!(look(100 * gb).is_none());
+    assert!(look(4 * gb).unwrap().contains("4.0 GB free"));
+    assert!(look(3 * gb).is_none() && look(5 * gb).is_none() && look(4 * gb).is_none(), "not at every swing round the mark");
+    assert!(look(7 * gb).is_none() && look(4 * gb).is_some());
 }

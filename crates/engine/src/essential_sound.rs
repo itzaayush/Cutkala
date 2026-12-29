@@ -14,6 +14,7 @@
 //! | `essentialSound.applyPreset` / `savePreset` / `deletePreset` | built-in and user presets |
 //! | `essentialSound.autoMatch` | measure integrated loudness (BS.1770, mono clips as one channel) and set the match gain to the target |
 //! | `essentialSound.generateDucking` | Volume keyframes that duck Music / Ambience under the trigger types, replacing the clip's earlier ones (`replacedKeyframes` lists them) |
+//! | `essentialSound.duckMusic` | all of that in one step for the selected music: Clip ▸ Audio Options ▸ Lower Music Under Speech |
 
 use serde_json::{Value, json};
 
@@ -470,6 +471,35 @@ fn generate_ducking(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"clips": report}))
 }
 
+/// Lower the selected music (or every clip tagged as music) wherever another clip on the audio
+/// tracks speaks: [`generate_ducking`] without tagging clips first. One undo step.
+fn duck_music(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "essentialSound.duckMusic";
+    let mut clips = targets(s, p);
+    if clips.is_empty() {
+        let q = s.active_sequence().ok_or(EngineError::NoSequence)?;
+        let music = |i: &&TrackItem| i.essential.as_ref().is_some_and(|e| e.kind == AudioType::Music);
+        clips = q.audio_tracks.iter().flat_map(|t| &t.items).filter(music).map(|i| i.id).collect();
+    }
+    if clips.is_empty() {
+        return Err(bad(cmd, "select the music clip first"));
+    }
+    s.edit_group("Lower Music Under Speech", |s| {
+        update(s, cmd, "Lower Music Under Speech", None, &clips, |_, e| {
+            let music = e.get_or_insert_with(|| EssentialSound::new(AudioType::Music));
+            if !music.kind.has(Section::Ducking) {
+                *music = EssentialSound::new(AudioType::Music);
+            }
+            // clips nobody tagged may well be the speech; other music and effects are not
+            music.ducking.against_untyped = true;
+            Ok(())
+        })?;
+        let made = generate_ducking(s, &json!({"clips": clips.iter().map(|c| c.0).collect::<Vec<_>>()}))?;
+        let speech = made["clips"].as_array().is_some_and(|all| all.iter().any(|c| c["regions"].as_array().is_some_and(|r| !r.is_empty())));
+        if speech { Ok(made) } else { Err(bad(cmd, "no speech was found under this music: put the music on a track of its own, below the speech")) }
+    })
+}
+
 fn spec(id: &'static str, label: &'static str, params: &'static str, enabled: Enabled, run: Run, journal: bool) -> CommandSpec {
     CommandSpec { id, label, menu: &[], shortcut: None, params, enabled, run, journal, named: crate::commands::NamedKeys::NONE }
 }
@@ -499,5 +529,9 @@ pub fn commands() -> Vec<CommandSpec> {
         spec("essentialSound.deletePreset", "Delete Sound Preset", r#"{"name":str,"type":"dialogue|music|sfx|ambience"?}"#, always, delete_preset, true),
         spec("essentialSound.autoMatch", "Auto-Match Loudness", r#"{"clips":[id]?,"target":lufs?}"#, has_seq, auto_match, true),
         spec("essentialSound.generateDucking", "Generate Ducking Keyframes", r#"{"clips":[id]?}"#, has_seq, generate_ducking, true),
+        CommandSpec {
+            menu: &["Clip", "Audio Options"],
+            ..spec("essentialSound.duckMusic", "Lower Music Under Speech", r#"{"clips":[id]?}"#, has_seq, duck_music, true)
+        },
     ]
 }

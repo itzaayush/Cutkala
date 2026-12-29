@@ -132,6 +132,17 @@ record|soloSafe|output|input|fx.<n>|send.<n>|meter|name>` (popup entries below t
 `clipMixer.A1.<fader|pan|mute|solo|keyframe|value>`, `timeline.track.A1.keyframes[.<lane>|.clip]`,
 `timeline.track.A1.lane[.kf.<n>]`, `audioGain.mode.<set|adjust|normalizeMax|normalizeAll>`, `audioGain.<ok|cancel|peak>`.
 
+Transitions and fades in one step: `sequence.dissolveCuts {clips?, frames?}` and `sequence.dipCuts {clips?, frames?}`
+put a cross dissolve or a dip to black on every cut between the clips (default: the selected ones; one clip: its own
+cuts; none: the selected edit points, else the cut within half a second of the playhead). A dissolve uses only the
+footage the clips have beyond the cut; the answer is `{transitions, shortened, withoutFootage}`, and it is an error when
+no cut has any. `clip.setFade {clip, edge: in|out, frames, merge?, begin?}` fades one clip's picture or sound (`frames: 0`
+takes the fade away) and answers `{transition, frames}`; the Timeline's handles are `timeline.clip.<id>.fadeIn` and
+`.fadeOut`, shown while the pointer is over the clip. UI ids: `timeline.crossDissolve`, `timeline.dipToBlack`,
+`timeline.editPointMenu.<crossDissolve|dipToBlack>`, `timeline.clipMenu.speed.<25|50|100|200>`,
+`speedDuration.quick.<25|50|100|200>`, `effectControls.easing.<bezier|easeIn|easeOut|linear>`. A strip that clipped keeps
+its meter's clip light until a click on the meter; the Mix's is the button `audioMeters.clipped`.
+
 `captions.select {captions, add?, toggle?}`: `toggle` takes a selected caption out of the selection and puts
 another in, leaving the other captions and the clip selection as they are. `graphics.template.set`,
 `graphics.setRoll` and `graphics.setResponsiveTime` take a gesture's `merge` key (or `true`) and `begin`, as
@@ -166,7 +177,8 @@ Essential Sound: `essentialSound.inspect`, `essentialSound.setType {type: dialog
 `essentialSound.generateDucking` (replaces the clip's Volume level keyframes; each clip's result has
 `triggers`, `regions`, the new `keyframes` `{time, seconds, levelDb}`, and `replacedKeyframes`, always
 present: the `{mediaTime, levelDb}` keyframes the clip had before and lost, empty when it had none. With
-nothing to duck under, the clip is left with no keyframes); all take `clips` (default: the selected audio clips). UI ids:
+nothing to duck under, the clip is left with no keyframes), `essentialSound.duckMusic` (the same in one step for the
+selected music, tagged or not; an error when there is no speech over it); all take `clips` (default: the selected audio clips). UI ids:
 `essentialSound.tab.<Browse|Edit>`, `essentialSound.type.<Dialogue|Music|SFX|Ambience>`,
 `essentialSound.clearType`, `essentialSound.preset[.save|.delete|.name|.ok]`,
 `essentialSound.section.<Name>[.toggle]`, a row per setting key (`essentialSound.repair.noise.on`,
@@ -241,7 +253,7 @@ rec2100-hlg, wideGamut, autoToneMap, hlgSdr?: ootf|bt2446}`, `clip.interpretFoot
   footage; an empty `path` leaves it flat); LUTs: `lut.import {path, name?}`, `lut.list`,
 `lut.remove {id}`, `lut.export {lut, path, format?}`, the user's own library (files in `LUTs` beside the preferences,
 shared by all projects): `lutLibrary.list`, `lutLibrary.import {paths}` (`.cube`, `.3dl`, `.xmp` profiles and `.zip`; answers
-`added`, `known` and `skipped: [{file, reason}]`), `lutLibrary.remove {id}`, `lutLibrary.setFavourite {id, on?}`,
+`added`, `known` and `skipped: [{file, reason}]`), `lutLibrary.remove {id}` (the panel asks first: `deleteLut.ok`), `lutLibrary.setFavourite {id, on?}`,
 `lutLibrary.apply {id | "", clip?, as?: look|input}`; the LUTs panel ids are `luts.item.<id>`, `luts.search`, `luts.import`; clips: `lumetri.setInputLut` / `lumetri.setLook
 {clip?, lut: lib:<id>|builtin:<id>|"", path?}`, `lumetri.setSection {clip?, section, on?}`,
 `lumetri.applyMatch {clip?, referenceTime|referenceFrame|referenceTimecode, faceDetection?}`,

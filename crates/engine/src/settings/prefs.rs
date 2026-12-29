@@ -340,9 +340,9 @@ impl Default for MediaCachePrefs {
             location: String::new(),
             save_next_to_media: false,
             database_location: String::new(),
-            management: "never".into(),
+            management: "exceedsSize".into(),
             older_than_days: 90,
-            max_size_gb: 92,
+            max_size_gb: 20,
         }
     }
 }

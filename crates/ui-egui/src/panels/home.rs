@@ -277,6 +277,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     if !app.session.prefs.general.hide_demo_project {
         cards.push((DEMO, tl!("Demo project"), "sequence"));
     }
+    // work a crash or a close left unsaved, until it is recovered or discarded
+    if !app.session.recovery_candidates().is_empty() {
+        cards.insert(0, ("file.recover", tl!("Recover Unsaved Work"), "reset"));
+    }
     let thumbnails = Thumbnails::<demo_poster::DemoPoster>::in_context(&ctx, "filmcraft.home.demoPoster", ThumbnailOptions::new());
     let poster = demo_poster::PosterSource;
     let mark = super::about::wordmark();

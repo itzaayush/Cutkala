@@ -70,7 +70,7 @@ impl Default for AutoSavePrefs {
             max_versions: 20,
             save_current_project: false,
             recovery_journal: true,
-            recovery_interval_seconds: 5,
+            recovery_interval_seconds: 3,
             scratch_folders: Vec::new(),
         }
     }

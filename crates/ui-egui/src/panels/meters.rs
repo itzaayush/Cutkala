@@ -1,6 +1,9 @@
 //! Audio Meters: the Mix's channel levels and loudness.
 
 use craft::audio::ui::meter::{ChannelLevel, LoudnessReadout, MeterBridge, MeterScale, ScaleSide};
+use craft::theme::variant::{Emphasis, Tone};
+use craft::theme::{ControlSize, Variant};
+use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
 use craft::ui::sections::Panel;
 
@@ -36,6 +39,9 @@ pub(crate) fn step(app: &mut FilmcraftApp, ctx: &egui::Context, dt: f32) {
                 let db = 20.0 * sample.max(1e-6).log10();
                 meter.level = meter.level.max(db);
                 meter.peak = meter.peak.max(db);
+                if db >= CLIPPED_DB {
+                    app.clipped.insert(strip);
+                }
             }
         }
     }
@@ -57,6 +63,21 @@ pub(crate) fn step(app: &mut FilmcraftApp, ctx: &egui::Context, dt: f32) {
 /// the rate changes only smoothness; asking at every pass redrew the whole window at the display's
 /// rate (240 times a second on a 240 Hz panel) for as long as audio played.
 pub(crate) const METER_REFRESH: std::time::Duration = std::time::Duration::from_micros(16_667);
+
+/// From here up a sample counts as clipped: full scale.
+const CLIPPED_DB: f32 = -0.01;
+
+/// The clip light of a strip's meter: lit from the moment the strip clipped until a click on the
+/// meter. The meter lights it from this level of its peak.
+pub(crate) fn clip_light(app: &FilmcraftApp, strip: u64) -> f32 {
+    if app.clipped.contains(&strip) { f32::NEG_INFINITY } else { f32::INFINITY }
+}
+
+/// Whether the meter over `rect` was clicked while its clip light is lit.
+pub(crate) fn light_clicked(app: &FilmcraftApp, ui: &egui::Ui, strip: u64, rect: egui::Rect) -> bool {
+    app.clipped.contains(&strip)
+        && ui.interact(rect, ui.scope_id().with(("clip light", strip)), egui::Sense::click()).on_hover_text(tl!("Clipped: click to reset")).clicked()
+}
 
 /// Levels of a strip, including the voice-over input at [`INPUT_METER`].
 pub(crate) fn levels(app: &FilmcraftApp, strip: u64) -> &[ChannelLevel] {
@@ -123,8 +144,22 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         |l| (l.momentary, l.short_term, l.integrated, l.true_peak),
     );
     let readout = LoudnessReadout { momentary, short_term, integrated, true_peak, true_peak_danger: -1.0 };
+    let mix = filmcraft_render::mixer::MASTER.0;
+    let light = clip_light(app, mix);
     Panel::new("Audio Meters").sizing(craft::ui::contract::Sizing::Fill).show(ui, |ui, _| {
+        if app.clipped.contains(&mix)
+            && Button::new(tl!("Clipped"))
+                .variant(Variant::look(Emphasis::Solid, Tone::Bad))
+                .size(ControlSize::Sm)
+                .tooltip(tl!("The sound was too loud and got distorted. Turn it down, then click to reset"))
+                .automation_key("audioMeters.clipped")
+                .show(ui)
+                .clicked()
+        {
+            app.clipped.remove(&mix);
+        }
         MeterBridge::new("Audio Meters", &channels)
+            .clip_light(light)
             .automation_key("audioMeters")
             .names(names.clone())
             .scale(MeterScale { range: -57.0..=0.0, steps: &[3.0, 6.0, 12.0, 24.0], side: ScaleSide::End })

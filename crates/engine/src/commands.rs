@@ -6052,7 +6052,8 @@ fn install_with_migration(s: &mut Session, mut proj: Project, path: Option<Strin
     if let Some(p) = &path
         && !cfg!(target_arch = "wasm32")
     {
-        s.previews.set_dir(Some(crate::project_tools::previews_dir_for(&s.project, p, &s.prefs.auto_save.scratch_folders)));
+        let cache = s.media_cache_dir();
+        s.previews.set_dir(Some(crate::project_tools::previews_dir_for(&s.project, p, &s.prefs.auto_save.scratch_folders, cache.as_deref())));
     }
     s.path = path;
     s.revision += 1;

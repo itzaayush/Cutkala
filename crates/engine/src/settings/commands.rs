@@ -1,5 +1,5 @@
 use super::labels::LabelPreset;
-use super::media_cache::{cache_usage, clean};
+use super::media_cache::clean;
 use super::schema::{CATEGORIES, Kind, fields};
 use super::{CommandSpec, EngineError, Label, Path, Result, Session, Value, always, bad, bool_p, json, str_p};
 
@@ -50,17 +50,15 @@ fn schema(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn cache_info(s: &mut Session, _: &Value) -> Result<Value> {
-    let dir = s.media_cache_dir();
-    let (bytes, files) = dir.as_deref().map(cache_usage).unwrap_or((0, 0));
-    Ok(json!({"location": dir.map(|d| d.to_string_lossy().into_owned()), "bytes": bytes, "files": files, "policy": s.prefs.media_cache.management}))
+    Ok(s.cache_info())
 }
 
 fn cache_clean(s: &mut Session, p: &Value) -> Result<Value> {
     let dir = s.media_cache_dir().ok_or_else(|| EngineError::Other("there is no media cache folder in this session".into()))?;
-    // the open project's previews stay unless `all` is set
-    let keep = if bool_p(p, "all") == Some(true) { None } else { s.previews.dir() };
-    let (files, bytes) = clean(&dir, keep.as_deref());
-    if keep.is_none() {
+    // the open project's previews and light copies stay unless `all` is set
+    let all = bool_p(p, "all") == Some(true);
+    let (files, bytes) = clean(&dir, &if all { Vec::new() } else { s.cache_in_use() });
+    if all {
         s.previews.set_dir(s.previews.dir());
     }
     Ok(json!({"files": files, "bytes": bytes, "location": dir.to_string_lossy()}))

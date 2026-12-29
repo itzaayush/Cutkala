@@ -529,7 +529,7 @@ pub(super) static CATEGORIES: &[Category] = &[
                 &[
                     f("mediaCache.location", "Location", Kind::Path, true),
                     b("mediaCache.saveNextToMedia", "Save .cfa and .pek media cache files next to original media files when possible", false),
-                    Row::Button { id: "mediaCache.clean", label: "Delete…", command: "mediaCache.clean" },
+                    Row::Button { id: "mediaCache.clean", label: "Clear Cache", command: "mediaCache.clean" },
                     Row::Custom("mediaCacheInfo"),
                 ],
             ),
@@ -539,11 +539,11 @@ pub(super) static CATEGORIES: &[Category] = &[
                 &[
                     f("mediaCache.management", "Policy", Kind::Choice(CACHE_MGMT), true),
                     f("mediaCache.olderThanDays", "Delete files older than", int(1.0, 3650.0, "days"), true),
-                    f("mediaCache.maxSizeGb", "Delete oldest files when the cache exceeds", int(1.0, 100_000.0, "GB"), true),
+                    f("mediaCache.maxSizeGb", "Limit for all cache files together", int(1.0, 100_000.0, "GB"), true),
                 ],
             ),
             Row::Note(
-                "The media cache holds render previews of unsaved projects and other files Cutkala can recreate. Deleting them is always safe; Cutkala rebuilds them as needed.",
+                "The cache holds light copies, render previews and other files Cutkala can make again. Clearing it is always safe: your clips play from their own files until a light copy is made again.",
             ),
         ],
     },
@@ -775,6 +775,22 @@ pub fn migrate(v: &mut Value) {
             audio.remove("scrubAudio");
         }
         m.insert("version".into(), json!(3));
+    }
+    if ver < 4 {
+        // The old defaults (no limit on cache files, a recovery copy up to 5 seconds old) go once; a choice stays.
+        if let Some(cache) = m.get_mut("mediaCache").and_then(Value::as_object_mut)
+            && cache.get("management").is_none_or(|v| v == "never")
+            && cache.get("maxSizeGb").is_none_or(|v| v == 92)
+        {
+            cache.remove("management");
+            cache.remove("maxSizeGb");
+        }
+        if let Some(auto) = m.get_mut("autoSave").and_then(Value::as_object_mut)
+            && auto.get("recoveryIntervalSeconds").is_some_and(|v| v == 5)
+        {
+            auto.remove("recoveryIntervalSeconds");
+        }
+        m.insert("version".into(), json!(4));
     }
     // Files from before appearance modes had one Color Theme: keep showing it, as a fixed Dark or
     // Light mode, instead of switching established users to another theme or to Auto.

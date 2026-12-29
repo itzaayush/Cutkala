@@ -12,6 +12,7 @@ use filmcraft_time::TimeDisplay;
 use serde_json::json;
 
 use crate::FilmcraftApp;
+use crate::dock::PanelKind;
 use crate::i18n::t;
 
 /// The display format of the active sequence (Timecode without one). The monitors, the Timeline
@@ -26,33 +27,60 @@ pub fn menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, field: &egui::Response, k
     if app.session.active_sequence().is_none() {
         return;
     }
-    let open = Menu::context(tl!("Display Format"), field).show(ui, |ui, _| rows(app, ui, key)).inner.is_some();
-    leave_untyped(ui, field, open);
+    let shown = Menu::context(tl!("Display Format"), field).show(ui, |ui, _| rows(app, ui, key));
+    let (open, closed) = (shown.inner.is_some(), shown.output.closed.is_some());
+    let typing = leave_untyped(ui, field, open, closed);
+    // Space plays the panel in focus, and only a primary press moves that by itself: choosing a format
+    // on the Timeline's time while the Source monitor had it would play the source
+    if open || closed {
+        let panel = match key.split('.').next() {
+            Some("source") => PanelKind::Source,
+            Some("program") => PanelKind::Program,
+            _ => PanelKind::Timeline,
+        };
+        app.ui.focused = panel;
+        if closed && !typing {
+            app.dock_focus = Some(panel);
+        }
+    }
 }
 
-/// Passes after the menu closed in which the framework may still hand its focus on.
+/// Passes after the menu is gone in which the framework may still hand its focus on.
 const FOCUS_SETTLES: u8 = 3;
 
+#[derive(Clone, Copy, Default)]
+struct MenuFocus {
+    /// The field was being typed in before the menu opened.
+    typing: bool,
+    /// The menu was closed: it may still be fading out.
+    closed: bool,
+    /// The passes left to watch.
+    left: u8,
+}
+
 /// The closing menu gives the focus to its field, which then takes typing, so Space would no longer
-/// play: a field that was not being typed in when its menu opened lets go of it again.
-fn leave_untyped(ui: &egui::Ui, field: &egui::Response, open: bool) {
+/// play: a field that was not being typed in when its menu opened lets go of it again. It does so
+/// from the pass the menu closes in, not once it has faded out (`shown` until then). Whether the field
+/// was being typed in.
+fn leave_untyped(ui: &egui::Ui, field: &egui::Response, shown: bool, closed: bool) -> bool {
     let ctx = ui.ctx();
-    let typing = ctx.memory(|m| m.focused()).filter(|id| ctx.read_response(*id).is_some_and(|at| field.rect.contains_rect(at.rect)));
+    let focused = ctx.memory(|m| m.focused()).filter(|id| ctx.read_response(*id).is_some_and(|at| field.rect.contains_rect(at.rect)));
     let id = field.id.with("display format menu");
-    // whether the field was being typed in before the menu opened, and the passes left to watch
-    let (before, left) = ctx.data(|d| d.get_temp(id)).unwrap_or((false, 0));
-    let state = match (open, left) {
-        (true, _) => (before, FOCUS_SETTLES),
-        (false, 0) => (typing.is_some(), 0),
-        (false, left) => {
-            if let Some(typing) = typing.filter(|_| !before) {
-                ctx.memory_mut(|m| m.surrender_focus(typing));
-            }
-            ctx.request_repaint();
-            (before, left - 1)
+    let mut state: MenuFocus = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    state.closed = (state.closed || closed) && !field.secondary_clicked();
+    if shown && !state.closed {
+        state.left = FOCUS_SETTLES;
+    } else if shown || state.left > 0 {
+        if let Some(focused) = focused.filter(|_| !state.typing) {
+            ctx.memory_mut(|m| m.surrender_focus(focused));
         }
-    };
+        state.left = if shown { FOCUS_SETTLES } else { state.left - 1 };
+        ctx.request_repaint();
+    } else {
+        state = MenuFocus { typing: focused.is_some(), ..Default::default() };
+    }
     ctx.data_mut(|d| d.insert_temp(id, state));
+    state.typing
 }
 
 /// The rows of that menu: the video display formats, the sequence's own one marked.

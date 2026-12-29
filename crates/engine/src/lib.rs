@@ -17,6 +17,7 @@ pub mod captions;
 pub mod clip_ops;
 pub mod color;
 pub mod commands;
+pub mod cut_transitions;
 pub mod demo;
 pub mod doc_path;
 pub mod dolby_vision;
@@ -728,6 +729,8 @@ pub struct Session {
     pub offline: relink::OfflineState,
     /// Proxy / ingest / project-manager jobs whose results still have to be applied to the project.
     pub media_jobs: Vec<proxies::PendingJob>,
+    /// Keeps the cache files within their limit and the user told of a full disk.
+    pub(crate) cache_watch: settings::CacheWatch,
     /// Mask tracking jobs whose keyframes are still being written.
     pub mask_jobs: Vec<masks::PendingTrack>,
     /// Scene Edit Detection jobs whose results are applied when they finish.
@@ -919,6 +922,7 @@ impl Session {
             shortcuts: shortcuts::Shortcuts::new(),
             offline: Default::default(),
             media_jobs: Vec::new(),
+            cache_watch: Default::default(),
             mask_jobs: Vec::new(),
             scene_jobs: Vec::new(),
             stabilizer_jobs: Vec::new(),
@@ -1036,6 +1040,7 @@ impl Session {
         transcript::poll(self);
         export_tools::pump_queue(self, false);
         panels::log_jobs(self);
+        self.watch_cache();
         let Some(p) = self.persistence.as_mut() else { return };
         for ev in p.drain_events() {
             match ev {
@@ -1097,7 +1102,7 @@ impl Session {
         }
     }
 
-    /// Keep render previews next to the saved project (moves an unsaved project's previews).
+    /// Keep render previews in the saved project's folder for them (moves an unsaved project's previews).
     pub fn previews_follow_path(&mut self) {
         if let Some(p) = &self.path
             && !cfg!(target_arch = "wasm32")

@@ -5,8 +5,7 @@ to make a clip's sound gradually louder or quieter.
 
 These instructions follow FilmCraft's current `main` branch, checked on 24 October 2026
 ([source revision](https://github.com/storytold/filmcraft/commit/552f008d2757e307194256b3e672c9c1de4fa9b2)).
-An older installed release may differ. The [planned fade handles](#whats-coming-timeline-fade-handles)
-are separate from the operations available now.
+An older installed release may differ. The quickest way is the [fade handles](#timeline-fade-handles).
 
 ## What you'll learn
 
@@ -163,17 +162,16 @@ point. Turning it off removes the parameter's keyframes and keeps its value at t
 3. Listen again: the remaining points determine the fade. Choose **Edit ▸ Undo** to restore
    the deleted point.
 
-## What's coming: timeline fade handles
+## Timeline fade handles
 
-**Planned / pending, not available on current main:**
-[PR #1635](https://github.com/storytold/filmcraft/pull/1635) is open and **has not been merged**
-as of 24 October 2026. It proposes small handles in eligible clips' top corners: click to apply
-the default video or audio transition, or drag to preview and set its length. The result would
-be an ordinary transition that can be resized or removed. These handles would not replace
-Volume keyframes for detailed audio shaping. The proposal may change before release.
+With the **Selection Tool**, move the pointer over a clip: a small dot stands in each of its top
+corners. Drag a dot into the clip to fade that clip in or out; the length is shown while you drag.
+Drag it back to the corner to remove the fade. On a video clip it fades the picture, on an audio
+clip the sound. Such a fade belongs to its clip alone, also where another clip touches it, and is
+an ordinary transition that can be resized or removed.
 
-For now, use the transition library or the Volume-keyframe steps above. Do not look for the
-proposed corner handles in your current installation.
+To join two clips instead, select them (or the cut between them) and press **Alt+D** for a cross
+dissolve or **Alt+B** for a dip to black. A dissolve needs footage beyond the cut.
 
 ## Common problems and solutions
 

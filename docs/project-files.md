@@ -389,7 +389,7 @@ like Premiere's:
 | Maximum Project Versions | `autoSave.maxVersions` | 20 (1–1000) |
 | Auto Save also saves the current project(s) | `autoSave.saveCurrentProject` | off |
 | Keep a recovery copy of unsaved changes | `autoSave.recoveryJournal` | on |
-| Update it at least every N second(s) | `autoSave.recoveryIntervalSeconds` | 5 (1–600) |
+| Update it at least every N second(s) | `autoSave.recoveryIntervalSeconds` | 3 (1–600) |
 
 At each interval, if the project changed since the last auto-save, a copy is written to the
 `Auto-Save` folder next to the project as `<name>-YYYY-MM-DD_HH-MM-SS-<unix seconds>.fcproj` (local time, then the real time that orders
@@ -541,7 +541,7 @@ opens the dialog on a page.
 | Labels | the 16 label names and colours (timeline, Project panel, Edit ▸ Label), label defaults for imported movies / video / audio / stills and new sequences, Label Color Presets: JSON files (`{"name", "labels": [16 × {"name", "color": "#rrggbb"}]}`) in `<data dir>/Label Presets`, built in: "Default" (the labels FilmCraft ships with), "Bright" (16 saturated hues) and "Roles" (B-Roll, Footage, Dialogue… named so the label defaults land on matching roles) (`labels.presets`, `labels.importPreset {path}`, `labels.exportPreset {path}`, `labels.deletePreset {name}`; `labels.preset` is the selected one) |
 | Media | Indeterminate Media Timebase (frame rate of stills), Default Media Scaling (Fit oversized media reduces Motion Scale to fit the whole picture by default, preserving aspect ratio and leaving smaller sources at native size. None, Scale to frame size and Set to frame size are also available), Enable proxies, Attach camera low-resolution copies as proxies on import, Find media (which saved path of a media file a project tries first: relative to the project, the default, or the saved location; see Stored paths) |
 | Media Analysis & Transcription | auto-transcribe imported clips (scope "all imported"), speech model, default language / auto-detect, speaker labelling (defaults of `transcript.generate`) |
-| Media Cache | location (`<data dir>/Media Cache` by default; unsaved projects' render previews live there), automatic deletion (older than N days / beyond N GB), Delete… (`mediaCache.clean {all?}`, `mediaCache.info`) |
+| Media Cache | location (`<data dir>/Media Cache` by default; light copies (`Light Copies`), render previews (`Previews`; a saved project whose `Cutkala Previews` folder is beside it keeps using that one) and transcripts live there), the limit (20 GB by default; the least recently used files go first, checked every 30 s and before a light copy is made, never a file of the open project) or deletion by age, Clear Cache (`mediaCache.clean {all?}`: `all` also clears what the open project uses; `mediaCache.info` answers `bytes`, `inUseBytes`, `limitBytes`, `freeBytes` and `lowSpace`, below 5 GB free). When light copies were last used is kept in `last-used.json` |
 | Memory | frame cache budget of the monitors and thumbnails |
 | Playback | preroll / postroll (Play Around, trim loop), Step forward/back many |
 | Plugins | stub (no plugins) |
@@ -711,7 +711,7 @@ The presets use our own encoders:
   in MOV with PCM audio;
 - `h264_quarter`, `h264_half`: H.264 + AAC in MP4.
 
-Proxies go to `<media folder>/Proxies/<name>_Proxy.<ext>`, or to the chosen folder. Job progress is
+Proxies go to `<media cache>/Light Copies/<name>_Proxy.<ext>`, where they count towards the cache's limit, or to the chosen folder (without a data folder: `<media folder>/Proxies`). A proxy that was removed is not missed: the clip plays from its own file. Job progress is
 in `jobs.list`. `Session::poll_persistence`, which the app calls every frame, attaches finished
 proxies.
 

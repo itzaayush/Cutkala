@@ -23,6 +23,7 @@ mod clips;
 mod drops;
 mod edits;
 mod empty;
+mod fades;
 pub(super) mod lines;
 mod menus;
 pub(super) mod model;
@@ -70,6 +71,8 @@ pub struct TlState {
     pub(crate) sequence_probe: Option<drops::SequenceProbe>,
     /// The OS files of the current drag whose older probe was dropped, so each is probed anew.
     pub(crate) drag_probed: std::collections::BTreeSet<String>,
+    /// The fade handle being dragged.
+    pub(crate) fade_drag: Option<fades::FadeDrag>,
 }
 
 impl TlState {
@@ -313,7 +316,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     .divider(tv.split)
                     .content(move |cx, face, visible, info| clips::paint(shared, cx, face, visible, info))
                     .wheel_scroll(wheel)
-                    .toolbar_lead(move |ui: &mut egui::Ui| vec![toolbar::nest(ui, nest_on)])
+                    .toolbar_lead(move |ui: &mut egui::Ui| std::iter::once(toolbar::nest(ui, nest_on)).chain(toolbar::transitions(ui)).collect())
                     .split_marks(split)
                     .render_bar(&render_bar)
                     .work_area_tooltip(work_area_tip(seq))
@@ -367,6 +370,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         app.ui.status = craft::ui::runtime::env::Env::of(ui).words::<craft::timeline::ui::TimecodeWords>().message(error);
     }
     edits::apply(app, &ctx, output.edits);
+    fades::show(app, ui);
     if let Some(time) = output.toolbar.as_ref().and_then(|toolbar| menus::time_field(ui, response.rect, toolbar)) {
         super::time_display::menu(app, ui, &time, "timeline.timecode");
     }

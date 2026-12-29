@@ -213,6 +213,7 @@ pub(crate) fn apply_layout(v: &mut Vec<CommandSpec>) {
     let mut pool = commands();
     pool.extend(crate::sequence_extras::commands());
     pool.extend(crate::scene_detect::commands());
+    pool.extend(crate::cut_transitions::commands());
     // Apply Default Transitions to Selection works on selected clips too (⇧D), not only on
     // selected edit points; the Trim Monitor button keeps using the same id.
     if let Some(c) = v.iter_mut().find(|c| c.id == "trim.applyDefaultTransition")
@@ -251,7 +252,7 @@ pub(crate) fn apply_layout(v: &mut Vec<CommandSpec>) {
             At::After("clip.replaceFromBin"),
             vec!["clip.restoreCaptionsFromSource", "clip.updateMetadata", "clip.generateAudioWaveform", "clip.automateToSequence"],
         ),
-        (At::After("sequence.applyAudioTransition"), vec!["trim.applyDefaultTransition"]),
+        (At::After("sequence.applyAudioTransition"), vec!["trim.applyDefaultTransition", "sequence.dissolveCuts", "sequence.dipCuts"]),
         (At::After("sequence.showThroughEdits"), vec!["sequence.normalizeMixTrack"]),
         (At::After("sequence.makeSubsequence"), vec!["sequence.transcribe", "sequence.simplify"]),
         (At::After("captions.showAll"), vec!["captions.showActiveOnly"]),
@@ -280,7 +281,7 @@ pub(crate) fn apply_layout(v: &mut Vec<CommandSpec>) {
 }
 
 /// The Sequence menu in Premiere's order (submenu items where their submenu goes).
-const SEQUENCE_MENU: [&str; 34] = [
+const SEQUENCE_MENU: [&str; 36] = [
     "sequence.settings",
     "sequence.renderEffectsInToOut",
     "sequence.renderInToOut",
@@ -296,6 +297,8 @@ const SEQUENCE_MENU: [&str; 34] = [
     "sequence.applyVideoTransition",
     "sequence.applyAudioTransition",
     "trim.applyDefaultTransition",
+    "sequence.dissolveCuts",
+    "sequence.dipCuts",
     "sequence.lift",
     "sequence.extract",
     "sequence.closeGap",
@@ -1050,19 +1053,22 @@ pub fn scratch_paths(s: &Session) -> Value {
 }
 
 /// Render previews folder of the open project: Scratch Disks ▸ Video Previews / `<project
-/// name>`, else `FilmCraft Previews/<project name>` next to the project (None while unsaved).
+/// name>`, else a folder of its own in the media cache, whose limit they then count towards, else (no
+/// data folder, or one is there already) `Cutkala Previews/<project name>` next to the project (None
+/// while unsaved).
 pub fn previews_dir(s: &Session) -> Option<std::path::PathBuf> {
-    s.path.as_deref().map(|p| previews_dir_for(&s.project, p, &s.prefs.auto_save.scratch_folders))
+    s.path.as_deref().map(|p| previews_dir_for(&s.project, p, &s.prefs.auto_save.scratch_folders, s.media_cache_dir().as_deref()))
 }
 
 /// [`previews_dir`] for `project` saved at `path`; `chosen` as in [`trusted_scratch`].
-pub fn previews_dir_for(project: &Project, path: &str, chosen: &[String]) -> std::path::PathBuf {
+pub fn previews_dir_for(project: &Project, path: &str, chosen: &[String], cache: Option<&std::path::Path>) -> std::path::PathBuf {
+    let beside = crate::previews::dir_for_project(path);
     match trusted_scratch(project.settings.scratch.video_previews.as_deref(), Some(path), chosen) {
         Some(d) => {
             let stem = std::path::Path::new(path).file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into());
             d.join(stem)
         }
-        None => crate::previews::dir_for_project(path),
+        None => cache.filter(|_| !beside.is_dir()).map_or(beside, |c| crate::settings::project_previews(c, path)),
     }
 }
 

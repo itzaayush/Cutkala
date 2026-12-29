@@ -73,7 +73,7 @@ impl Driver {
 }
 
 /// The offer lists every crashed session in one dialog: Discard drops the chosen session and lists the rest, Not Now
-/// closes the offer and keeps every session, and File ▸ Recover Unsaved Changes lists them again.
+/// closes the offer and keeps every session, and the start page's card (like File ▸ Recover Unsaved Changes) lists them again.
 #[test]
 fn recovery_lists_every_session_and_not_now_keeps_them() {
     let data = temp_dir("list");
@@ -97,8 +97,10 @@ fn recovery_lists_every_session_and_not_now_keeps_them() {
     d.frames(3);
     assert!(d.dialogs().is_empty());
     assert_eq!(d.candidate_ids().len(), 2);
-    // the menu offers them again, and Recover takes the chosen one
-    d.menu("file.recover");
+    // the start page offers them again, and Recover takes the chosen one
+    d.exec("mode.home", json!({}));
+    d.frames(2);
+    d.click("home.file.recover");
     assert_eq!(d.dialogs().len(), 1);
     d.ok("ui.dialog.set", json!({"dialog": "top", "field": "document", "value": ids[2]}));
     d.ok("ui.dialog.confirm", json!({"dialog": "top", "choice": "recover"}));

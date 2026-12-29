@@ -234,7 +234,7 @@ pub fn run(s: &mut Session, p: &Value) -> Result<Value> {
         };
         work.push(Work { item: id, src_path: source_path, out, range, proxy, pre, unlisted });
     }
-    let previews = s.path.as_deref().map(crate::previews::dir_for_project).filter(|d| include_previews && d.is_dir());
+    let previews = crate::project_tools::previews_dir(s).filter(|d| include_previews && d.is_dir());
     if let Some(d) = &previews {
         let b = dir_size(d).map_err(|e| EngineError::Other(format!("{}: {e}", d.display())))?;
         original_bytes += b;

@@ -62,6 +62,46 @@ impl FilmcraftApp {
         }
     }
 
+    /// In `raw_input_hook`: a clip, a track header or a button keeps the keyboard after a click, and Space
+    /// would press it again instead of playing. Space plays, unless the keyboard itself went to the control.
+    pub(crate) fn keep_space_for_playback(&mut self, ctx: &egui::Context, events: &[egui::Event]) {
+        for event in events {
+            match event {
+                egui::Event::PointerButton { pressed: true, .. } => self.keyboard_moved = false,
+                egui::Event::Key { key: egui::Key::Tab, pressed: true, .. } => self.keyboard_moved = true,
+                egui::Event::Key { key: egui::Key::Space, pressed: true, modifiers, .. } if modifiers.is_none() => self.leave_clicked_control(ctx),
+                _ => {}
+            }
+        }
+    }
+
+    /// Takes the keyboard from a control that got it by a click and does something on Space, except in a
+    /// dialog or a menu.
+    fn leave_clicked_control(&self, ctx: &egui::Context) {
+        use craft::ui::runtime::focus;
+        let Some(stop) = focus::focused_rec(ctx).map(|rec| rec.stop) else { return };
+        let presses = stop.keys.activate.space() && !stop.automatic() && !focus::takes_letters(&stop.keys);
+        if !presses || self.keyboard_moved || focus::focus_came_with_open(ctx) || self.dialog_open(ctx) {
+            return;
+        }
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+    }
+
+    /// [`Self::keep_space_for_playback`] for the input of a control request, which skips the input hook.
+    pub(crate) fn keep_injected_space(&mut self, ctx: &egui::Context, method: &str, params: &Value) {
+        let modified = params.get("modifiers").is_some_and(|m| m.as_object().is_none_or(|m| m.values().any(|on| on == true)));
+        match (method, params.get("key").and_then(Value::as_str)) {
+            ("ui.click" | "ui.drag", _) => self.keyboard_moved = false,
+            ("ui.focus", _) | ("ui.key", Some("Tab")) => self.keyboard_moved = true,
+            ("ui.key", Some("Space")) if !modified => self.leave_clicked_control(ctx),
+            _ => {}
+        }
+    }
+
     /// Whether a dialog is open that owns the keyboard. Some dialogs are modeless or plain egui windows, so the
     /// shortcuts keep running behind them: the playhead ripple delete has no visible selection, so it must not act on
     /// the timeline behind any of them.

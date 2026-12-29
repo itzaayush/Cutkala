@@ -141,3 +141,20 @@ fn a_preview_shows_the_clip_as_the_program_does() {
     let (a, b) = (mean(&px), mean(&program));
     assert!((0..3).all(|i| (a[i] - b[i]).abs() < 4.0) && a[1] < a[0], "{a:?} {b:?}");
 }
+
+#[test]
+fn a_lut_is_counted_on_every_clip_that_uses_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session(dir.path());
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    std::fs::write(at("Warm.cube"), cube(|c| [c[0], c[1], c[2] * 0.5])).unwrap();
+    std::fs::write(at("Cold.cube"), cube(|c| [c[0] * 0.5, c[1], c[2]])).unwrap();
+    s.execute("lutLibrary.import", json!({"paths": [at("Warm.cube"), at("Cold.cube")]})).unwrap();
+    let entries = list(&folder(&s).unwrap());
+    let uses = |s: &Session| entries.iter().map(|e| (e.name.as_str(), clips_using(&s.project, e))).collect::<Vec<_>>();
+    assert_eq!(uses(&s), [("Cold", 0), ("Warm", 0)]);
+    let clips: Vec<u64> = s.active_sequence().unwrap().video_tracks[0].items.iter().take(2).map(|i| i.id.0).collect();
+    s.execute("lutLibrary.apply", json!({"id": "Warm.cube", "clip": clips[0]})).unwrap();
+    s.execute("lutLibrary.apply", json!({"id": "Warm.cube", "clip": clips[1], "as": "input"})).unwrap();
+    assert_eq!(uses(&s), [("Cold", 0), ("Warm", 2)]);
+}
