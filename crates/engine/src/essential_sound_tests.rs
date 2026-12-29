@@ -578,3 +578,27 @@ fn perf_full_dialogue_chain_realtime_factor() {
     assert!(rms(&out[0]) > 0.0);
     println!("full Dialogue chain (9 effects), 60 s stereo 48 kHz: {el:.2} s → {:.1}× realtime", secs_len / el);
 }
+
+#[test]
+fn music_goes_down_under_speech_in_one_step_without_tagging_clips() {
+    let dlg = speech(10.0, 0.4, |t| (2.0..4.0).contains(&t));
+    let (mut s, c) = session_with(&[(dlg, 0.0), (tone(10.0, 220.0, 0.2), 0.0)]);
+    s.execute("timeline.select", json!({"clips": []})).unwrap();
+    assert!(s.execute("essentialSound.duckMusic", json!({})).is_err(), "nothing says which clip is the music");
+    let (steps, before) = (s.history.undo.len(), s.project.clone());
+    s.execute("timeline.select", json!({"clips": [c[1].0]})).unwrap();
+    s.execute("essentialSound.duckMusic", json!({})).unwrap();
+    assert_eq!(s.history.undo.len(), steps + 1);
+    let level = |s: &Session, at: f64| {
+        let it = item(s, c[1]);
+        it.effect("volume").unwrap().f64_at("level", it.source_time_at(Tick::from_seconds_f64(at)))
+    };
+    assert!(level(&s, 3.0) < -10.0 && level(&s, 0.5).abs() < 0.01 && level(&s, 8.0).abs() < 0.01);
+    s.undo().unwrap();
+    assert_eq!(*s.project, *before);
+    // the other way round there is no speech over the clip: nothing changes
+    let (mut s, c) = session_with(&[(vec![0.0; 10 * SR as usize], 0.0), (tone(10.0, 220.0, 0.2), 0.0)]);
+    let before = s.project.clone();
+    assert!(s.execute("essentialSound.duckMusic", json!({"clips": [c[1].0]})).unwrap_err().to_string().contains("no speech"));
+    assert_eq!(*s.project, *before);
+}
