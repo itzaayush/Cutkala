@@ -117,11 +117,11 @@ impl Motion {
             return None;
         }
         let mut steps = Vec::with_capacity(rest.len() / STEP_BYTES);
-        for s in rest.chunks_exact(STEP_BYTES) {
+        for s in rest.as_chunks::<STEP_BYTES>().0 {
             let (time, s) = s.split_first_chunk::<8>()?;
             let mut motion = [0.0; 4];
-            for (v, b) in motion.iter_mut().zip(s.chunks_exact(4)) {
-                *v = f32::from_le_bytes(b.try_into().ok()?);
+            for (v, b) in motion.iter_mut().zip(s.as_chunks::<4>().0) {
+                *v = f32::from_le_bytes(*b);
             }
             let step = Step { time: Tick(i64::from_le_bytes(*time)), motion, cut: s.get(16) == Some(&1) };
             if !step.sim().plausible() || steps.last().is_some_and(|p: &Step| p.time >= step.time) {

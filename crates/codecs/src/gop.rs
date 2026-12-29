@@ -1410,13 +1410,7 @@ impl GopCache {
     /// The pictures shown at the track times `from` to `to`, in order, on a decoder of their own that
     /// scales them down to about `width` across where it can ([`filmcraft_frame::with_small_pictures`]). As
     /// [`Self::key_pictures`] otherwise. A sample that does not decode is left out.
-    pub fn walk(
-        &self,
-        s: &dyn VideoSamples,
-        (from, to): (i64, i64),
-        width: u32,
-        each: &mut dyn FnMut(i64, VideoFrame, u8) -> bool,
-    ) -> crate::Result<()> {
+    pub fn walk(&self, s: &dyn VideoSamples, (from, to): (i64, i64), width: u32, each: &mut dyn FnMut(i64, VideoFrame, u8) -> bool) -> crate::Result<()> {
         let Some(first) = s.sample_at(from).or_else(|| (s.count() > 0).then_some(0)) else { return Ok(()) };
         let (from, to) = (s.pts(first), s.sample_at(to).map_or(to, |last| s.pts(last)));
         // a clean aperture is given in full-size pixels

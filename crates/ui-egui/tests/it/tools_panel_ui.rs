@@ -111,11 +111,12 @@ fn a_tool_wraps_only_when_the_row_above_has_no_room_for_it() {
     for width in (0..24).map(|step| whole - 4.0 + step as f32 * 0.5).chain((0..24).map(|step| row[1].right() - 4.0 + step as f32 * 0.5)) {
         d.dock_tools(width);
         let buttons = d.buttons();
-        assert!(buttons.iter().all(|b| b.right() <= width), "every tool is inside a panel {width} wide: {buttons:?}");
+        let edge = d.rect("panel.Tools").right();
+        assert!(buttons.iter().all(|b| b.right() <= edge), "every tool is inside a panel {width} wide that ends at {edge}: {buttons:?}");
         let end = buttons.iter().filter(|b| b.top() == buttons[0].top()).map(|b| b.right()).fold(0.0, f32::max);
         if buttons.iter().any(|b| b.top() > buttons[0].top()) {
             wrapped += 1;
-            assert!(end + pitch + gap > width, "{width} wide: a tool wrapped though the first row, ending at {end}, has room for it");
+            assert!(end + pitch + gap > edge, "{width} wide: a tool wrapped though the first row, ending at {end}, has room for it");
         }
     }
     assert!(wrapped > 0, "some of the widths are too narrow for one row");

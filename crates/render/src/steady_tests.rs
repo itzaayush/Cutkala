@@ -141,7 +141,13 @@ fn a_hands_shake_is_taken_out_whatever_crosses_the_picture() {
         let plan = Plan::new(&motion, (time(0), time(n - 1)), amount, 50.0);
         let [before, after] = left_over(&plan, 1.0, n);
         let (left, jerk) = (after.0 / before.0, after.1 / before.1);
-        println!("{amount:?}: {:.1}% of the shake is left, {:.0}% larger, jerks of {:.1} px of 3840 where there were {:.1}", left * 100.0, (plan.zoom - 1.0) * 100.0, after.1 * 3840.0, before.1 * 3840.0);
+        println!(
+            "{amount:?}: {:.1}% of the shake is left, {:.0}% larger, jerks of {:.1} px of 3840 where there were {:.1}",
+            left * 100.0,
+            (plan.zoom - 1.0) * 100.0,
+            after.1 * 3840.0,
+            before.1 * 3840.0
+        );
         assert!(left < most && jerk < 0.35, "{amount:?} {left} {jerk}");
         assert!(plan.zoom < amount.limits().1 * 1.03, "{amount:?} {}", plan.zoom);
         // no border shows
@@ -171,7 +177,12 @@ fn locked_stands_still_and_a_cut_starts_anew() {
     for (from, to) in [(0, 170), (170, n)] {
         let (a, b) = (at(from), at(to - 1));
         let far = (from..to).map(|k| (at(k)[0] - a[0]).hypot(at(k)[1] - a[1])).fold(0.0, f64::max);
-        println!("moves {:.1} px of 3840 at most, {:.1} from first to last; {:.1}% larger", far * 3840.0, (a[0] - b[0]).hypot(a[1] - b[1]) * 3840.0, (plan.zoom - 1.0) * 100.0);
+        println!(
+            "moves {:.1} px of 3840 at most, {:.1} from first to last; {:.1}% larger",
+            far * 3840.0,
+            (a[0] - b[0]).hypot(a[1] - b[1]) * 3840.0,
+            (plan.zoom - 1.0) * 100.0
+        );
         assert!(far * 3840.0 < 40.0, "{far}");
     }
 }

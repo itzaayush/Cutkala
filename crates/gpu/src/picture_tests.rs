@@ -108,7 +108,10 @@ fn how_long_4k_takes() {
         ("steady, blur", vec![steady, matte(Fill::Blur(0.02))]),
     ] {
         let fx = Arc::new(LayerFx { size: (3840, 2160), decimation: 1, turns: 0, ops });
-        let layer = filmcraft_render::plan::PlanLayer { fx: Some(fx), ..filmcraft_render::plan::PlanLayer::new(frame.clone(), Affine::IDENTITY, 1.0, filmcraft_render::Blend::Normal) };
+        let layer = filmcraft_render::plan::PlanLayer {
+            fx: Some(fx),
+            ..filmcraft_render::plan::PlanLayer::new(frame.clone(), Affine::IDENTITY, 1.0, filmcraft_render::Blend::Normal)
+        };
         let plan = filmcraft_render::plan::FramePlan::Layers { width: 3840, height: 2160, layers: vec![layer] };
         let run = |c: &mut GpuCompositor, n: usize| {
             let t = std::time::Instant::now();

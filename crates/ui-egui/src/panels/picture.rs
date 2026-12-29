@@ -40,7 +40,8 @@ pub(crate) fn background_node(app: &FilmcraftApp, picked: &[&TrackItem]) -> Node
 
 fn node(app: &FilmcraftApp, picked: &[&TrackItem], label: &str, key: &str, rows: Vec<(&str, &str, bool)>, command: impl Fn(&str) -> CommandRef) -> Node {
     let enabled = picked.iter().any(|it| picture::takes(&app.session.project, it));
-    let row = |(id, label, now): (&str, &str, bool)| Node::from(Item::new(command(id), label.to_string()).radio(now).key(format!("timeline.clipMenu.{key}.{id}")));
+    let row =
+        |(id, label, now): (&str, &str, bool)| Node::from(Item::new(command(id), label.to_string()).radio(now).key(format!("timeline.clipMenu.{key}.{id}")));
     Node::submenu(label.to_string(), rows.into_iter().map(row).collect()).keyed(format!("timeline.clipMenu.{key}")).enabled(enabled)
 }
 

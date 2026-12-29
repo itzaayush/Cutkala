@@ -1101,7 +1101,10 @@ fn clicking_script_text_and_empty_canvas_clears_active_candle_and_thumbnail() {
         driver.ok("ui.click", json!({"id":target}));
         assert_eq!(driver.harness.state_mut().ui.script.selected_take, Some(take));
         assert_eq!(driver.harness.state_mut().ui.script.selected_slate, Some(slate));
-        driver.ok("ui.click", json!({"id":format!("script.line.{}",lines[1]),"fx":0.4}));
+        // on the line, clear of the take's own column
+        let (line, column) = (driver.rect(&format!("script.line.{}", lines[1])), driver.rect(&format!("script.take.{take}.line.{}", lines[1])));
+        let x = if column[0] - line[0] > 40.0 { column[0] - 20.0 } else { column[0] + column[2] + 20.0 };
+        driver.ok("ui.click", json!({"x": x, "y": line[1] + line[3] / 2.0}));
         let state = &driver.harness.state_mut().ui.script;
         assert_eq!(state.selected_take, None);
         assert_eq!(state.selected_slate, None);

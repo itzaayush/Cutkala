@@ -250,7 +250,11 @@ fn look(s: &mut Session, item: &TrackItem, file: store::File, what: What, range:
     // what lies ahead of the playhead first
     let near = s.active_sequence().and_then(|q| {
         let at = s.playhead();
-        q.video_tracks.iter().filter_map(|t| t.item_at(at)).find(|i| s.project.resolve_media(i.item).is_some_and(|m| m.0 == file.item)).map(|i| i.source_time_at(at))
+        q.video_tracks
+            .iter()
+            .filter_map(|t| t.item_at(at))
+            .find(|i| s.project.resolve_media(i.item).is_some_and(|m| m.0 == file.item))
+            .map(|i| i.source_time_at(at))
     });
     let run = move || {
         let start = web_time::Instant::now();
@@ -298,7 +302,8 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
 /// Whether `item` is a video that isn't seen through a 360° view.
 pub fn takes(p: &Project, item: &TrackItem) -> bool {
     filmcraft_project::sphere::reframe_of(item).is_none()
-        && p.resolve_media(item.item).is_some_and(|(_, m, _)| m.info.kind == filmcraft_media::MediaKind::Movie && !matches!(m.media, filmcraft_project::MediaRef::Generator(_)))
+        && p.resolve_media(item.item)
+            .is_some_and(|(_, m, _)| m.info.kind == filmcraft_media::MediaKind::Movie && !matches!(m.media, filmcraft_project::MediaRef::Generator(_)))
 }
 
 fn targets(s: &Session, p: &Value, cmd: &str) -> Result<Vec<ClipId>> {
@@ -307,7 +312,9 @@ fn targets(s: &Session, p: &Value, cmd: &str) -> Result<Vec<ClipId>> {
     match clip_p(p, "clip") {
         Some(c) if fits(&c) => Ok(vec![c]),
         Some(_) => Err(bad(cmd, "this works on video clips that aren't 360°")),
-        None => Some(s.state.selection.iter().copied().filter(fits).collect::<Vec<_>>()).filter(|c| !c.is_empty()).ok_or_else(|| bad(cmd, "select a video clip")),
+        None => {
+            Some(s.state.selection.iter().copied().filter(fits).collect::<Vec<_>>()).filter(|c| !c.is_empty()).ok_or_else(|| bad(cmd, "select a video clip"))
+        }
     }
 }
 

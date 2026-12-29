@@ -27,6 +27,7 @@ pub mod lumetri_presets;
 pub mod lumetri_stages;
 pub mod luts;
 pub mod mask;
+pub mod matte;
 pub mod mixer;
 pub mod multicam;
 pub mod offline;
@@ -36,7 +37,6 @@ pub mod remix;
 pub mod scene;
 pub mod sphere;
 pub mod steady;
-pub mod matte;
 mod stretch;
 pub mod track;
 pub mod transitions;
@@ -845,7 +845,8 @@ pub(crate) fn base_layer(
             let pipe = colorman::layer_pipe(project, item.item, &seq.settings.color).pipe;
             let time = video_source_time(item, t, src.info().frame_rate());
             let view = |time| {
-                let frame = src.video_frame_unturned(FrameRequest::full(time)).ok().map(|(f, turns)| if turns == 0 { f } else { Arc::new(f.rotated(turns)) })?;
+                let frame =
+                    src.video_frame_unturned(FrameRequest::full(time)).ok().map(|(f, turns)| if turns == 0 { f } else { Arc::new(f.rotated(turns)) })?;
                 let Some(pass) = sphere::Pass::of(project, item, &src, &frame, mt) else {
                     // nothing to look around in: the offline slate
                     let img = colorman::decode(project, item.item, &frame, 1, &pipe);
@@ -861,7 +862,9 @@ pub(crate) fn base_layer(
                 None => img,
             }
         }
-        ItemKind::Media(_) | ItemKind::Subclip { .. } if opts.effects && item.effects.iter().any(|e| e.enabled && filmcraft_project::picture::comes_first(&e.effect)) => {
+        ItemKind::Media(_) | ItemKind::Subclip { .. }
+            if opts.effects && item.effects.iter().any(|e| e.enabled && filmcraft_project::picture::comes_first(&e.effect)) =>
+        {
             let src = sources.source(item.item)?;
             let time = video_source_time(item, t, src.info().frame_rate());
             let shown = |time| {

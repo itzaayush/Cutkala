@@ -101,6 +101,26 @@ fn a_background_is_taken_away_and_an_export_waits_for_the_masks() {
 }
 
 #[test]
+fn a_part_someone_else_looks_for_is_left_to_them() {
+    let _ = filmcraft_testkit::require_ffmpeg!();
+    let root = tmp_dir("picture-claim");
+    let path = clip(&root, "grey.mp4", "color=c=gray:s=160x90:r=30", 1);
+    let (s, clip) = session(&root, &path);
+    let item = s.active_sequence().unwrap().find_item(clip).unwrap().1.item;
+    let file = store::File::of(&s.media, &s.project, item, s.services.clone()).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let store = store::Store::default();
+        let first = store.claim(&file, store::What::Motion, 0..1);
+        let second = store.claim(&file, store::What::Motion, 0..1).is_some();
+        tx.send((first.is_some(), second)).unwrap();
+    });
+    // (it once stood still here, and with it an export)
+    assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(20)), Ok((true, false)));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn what_flickers_for_one_picture_is_put_right() {
     let mut calm = store::Calm::default();
     let grey = vec![90u8; 16 * 4];

@@ -44,9 +44,9 @@ pub mod fx;
 pub mod lut;
 pub mod mask;
 mod hdr_out;
+mod net;
 mod sphere;
 mod steady;
-mod net;
 pub use net::PERSON_FINDER;
 mod transition;
 pub use export_renderer::{ExportPicture, ExportRenderer};
@@ -937,12 +937,7 @@ impl GpuCompositor {
     }
 
     /// What draws `frame` along its clip's calmer path onto a working image of `size`.
-    fn steady_draw(
-        &self,
-        pass: &filmcraft_render::steady::Pass,
-        frame: &VideoFrame,
-        size: (u32, u32),
-    ) -> Option<(wgpu::RenderPipeline, wgpu::BindGroup)> {
+    fn steady_draw(&self, pass: &filmcraft_render::steady::Pass, frame: &VideoFrame, size: (u32, u32)) -> Option<(wgpu::RenderPipeline, wgpu::BindGroup)> {
         Some(self.steady.as_ref()?.draw(&self.device, pass, (frame.width, frame.height), size, self.delivery))
     }
 
@@ -1188,7 +1183,11 @@ impl GpuCompositor {
             .iter()
             .map(|l| {
                 let lfx = l.fx.as_ref()?;
-                if self.fx.is_some() && lfx.size.0.max(lfx.size.1) <= max_side && (lfx.view().is_none() || self.sphere.is_some()) && (lfx.steady().is_none() || self.steady.is_some()) {
+                if self.fx.is_some()
+                    && lfx.size.0.max(lfx.size.1) <= max_side
+                    && (lfx.view().is_none() || self.sphere.is_some())
+                    && (lfx.steady().is_none() || self.steady.is_some())
+                {
                     return None;
                 }
                 // decoded through the layer's input transform, as `execute_cpu` does; the image is
@@ -2126,8 +2125,8 @@ mod blend_tests;
 #[cfg(test)]
 mod fx_tests;
 #[cfg(test)]
-mod sphere_tests;
-#[cfg(test)]
 mod picture_tests;
+#[cfg(test)]
+mod sphere_tests;
 #[cfg(test)]
 mod tests;

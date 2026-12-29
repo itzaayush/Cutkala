@@ -148,8 +148,9 @@ fn a_sequence_dropped_unnested_on_v2_previews_the_tracks_its_clips_land_on() {
     d.ok("ui.menu.invoke", json!({"id": "projectPanel.openBin", "params": {"bin": bin.0, "how": "inPlace"}}));
     d.frames(4);
     let from = d.rect(&format!("project.item.{}", seq.0)).center();
+    let rows = d.ids("timeline.track.");
     let shown = d.drag_to_track(from, "V2");
-    let filled: BTreeSet<String> = {
+    let mut filled: BTreeSet<String> = {
         let q = d.harness.state().session.active_sequence().unwrap();
         let named = |letter: char, tracks: &[filmcraft_project::Track]| {
             tracks
@@ -163,5 +164,7 @@ fn a_sequence_dropped_unnested_on_v2_previews_the_tracks_its_clips_land_on() {
     };
     assert!(filled.len() > 2, "the demo sequence spans several tracks: {filled:?}");
     assert!(!filled.contains("timeline.dropPreview.V1"), "nothing lands below the drop track: {filled:?}");
+    // a row below the panel's edge shows no preview
+    filled.retain(|id| rows.contains(&format!("{}.target", id.replace("dropPreview", "track"))));
     assert_eq!(shown, filled, "the previewed rows are the rows the clips land on");
 }

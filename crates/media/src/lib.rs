@@ -363,7 +363,7 @@ pub fn walk(src: &dyn MediaSource, from: Tick, to: Tick, width: u32, each: &mut 
         if !each(at, small, turns) {
             break;
         }
-        at = at + step;
+        at += step;
     }
     Ok(())
 }
