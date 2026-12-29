@@ -566,6 +566,9 @@ fn keyframe_menu_interpolation_applies_to_every_selected_keyframe() {
 #[test]
 fn effect_and_mask_keyframes_move_together_without_crossing_parameters() {
     let (mut d, clip) = Driver::demo();
+    // tall enough for every row the test uses
+    d.harness.set_size(egui::vec2(1280.0, 1000.0));
+    d.frames(3);
     d.click("effectControls.effect.motion");
     d.exec("masks.add", json!({"clip":clip.id,"effect":"opacity","shape":"ellipse"}));
     let mut keys = Vec::new();

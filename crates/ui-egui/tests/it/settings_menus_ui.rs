@@ -46,7 +46,8 @@ fn track_sizes(d: &Driver) -> craft::timeline::ui::stack::TrackSizes {
     let system = craft::ui::runtime::env::system_appearance(ctx);
     let root = filmcraft_ui_egui::appearance::app_root_env(app, &system);
     let themes = craft::theme::builtins();
-    let theme = themes.iter().find(|theme| &theme.id == root.theme_id()).expect("the app shows a built-in theme");
+    // Cutkala's own theme is none of the built-in ones, and the sizes are the same under each
+    let theme = themes.iter().find(|theme| &theme.id == root.theme_id()).or(themes.first()).expect("a built-in theme");
     // the headless window installs no app id, so no app's pins
     let tokens = craft::ui::style::UiTokens::of_theme(theme, root.appearance(ctx), None, &root.sizes);
     craft::timeline::ui::stack::TrackSizes::of(&tokens)

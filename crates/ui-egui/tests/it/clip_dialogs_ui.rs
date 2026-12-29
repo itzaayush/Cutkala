@@ -644,6 +644,9 @@ fn close_project_prompt_and_nested_menus() {
 #[test]
 fn subclip_in_the_source_monitor_and_project_menu() {
     let mut d = Driver::demo();
+    // tall enough for every row the test uses
+    d.harness.set_size(egui::vec2(1280.0, 1000.0));
+    d.frames(3);
     let r24 = filmcraft_time::FrameRate::FPS_23_976;
     let ocean = d.item_named("Ocean_Sunset.mp4");
     d.exec("project.setMarks", json!({"item": ocean, "in": r24.tick_of(24).0, "out": r24.tick_of(71).0}));

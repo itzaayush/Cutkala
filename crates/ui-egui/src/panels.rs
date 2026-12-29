@@ -184,7 +184,12 @@ pub fn left_text(d: std::time::Duration) -> String {
 fn editing(ui: &mut egui::Ui, rect: egui::Rect, mut show: impl FnMut(&mut egui::Ui)) {
     use craft_ui::contract::ShowContainer as _;
     let scope = crate::look::editing(ui);
-    let _ = craft_ui::layout_components::Stack::new().fill().theme(scope).show_at(ui, rect, |ui, _| show(ui));
+    let _ = craft_ui::layout_components::Stack::new().fill().theme(scope).show_at(ui, rect, |ui, _| {
+        // As the panels stand in the dock: on their own, not measured as this container's content.
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        show(&mut child);
+    });
 }
 
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: PanelKind, rect: egui::Rect) {

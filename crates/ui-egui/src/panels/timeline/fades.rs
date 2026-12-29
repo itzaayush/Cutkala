@@ -90,7 +90,7 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         let length = fade_of(track, clip, out).map_or(0, |t| rate.frame_at(t.duration));
         let inset = (length as f32 * frame).min(body.width() - REST.x).max(REST.x);
         // a handle that fades nothing yet waits under the clip's name
-        let clear = if ours && length == 0 && body.height() > 50.0 { 20.0 } else { 0.0 };
+        let clear = if ours && length == 0 && body.height() > 50.0 { 11.0 } else { 0.0 };
         let at = pos2(if out { body.max.x - inset } else { body.min.x + inset }, body.min.y + REST.y + clear);
         let hit = Rect::from_center_size(at, egui::Vec2::splat(RADIUS * 3.0)).intersect(lane);
         if !hit.is_positive() {

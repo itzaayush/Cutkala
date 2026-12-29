@@ -667,6 +667,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
         cinema_controls(app, ui, rect, &strip);
     } else {
         let app = std::cell::RefCell::new(app);
+        let mut room = None;
         Stack::new()
             .fill()
             .footer(|ui, _| {
@@ -677,13 +678,20 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
                     .pad(craft::ui::contract::Pad::Regular)
                     .pad_edges(craft::ui::contract::PadEdges::Inline)
                     .show(ui, |ui, _| crate::panels::monitor_time::strip(&mut app, ui, which, &strip));
-                crate::panels::monitor_controls::controls(&mut app, ui, which, &strip);
+                // Only the controls' room is part of the layout: they are placed in it below, so a running time or a
+                // mark that comes and goes asks for no second layout pass.
+                let size = vec2(ui.available_width(), crate::panels::monitor_controls::height(&app, which, ui.available_width()));
+                room = Some(craft::ui::layout::place_in_flow(ui, size));
             })
             .show_at(ui, rect, |ui, body| {
                 // The picture stands clear of the panel's edges and of the strip under it.
                 let area = body.rect.shrink2(vec2(12.0, 8.0).min(body.rect.size() / 4.0));
                 picture_content(&mut app.borrow_mut(), ui, area, &data);
             });
+        if let Some(room) = room {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("monitor controls"));
+            crate::panels::monitor_controls::controls(app.into_inner(), &mut child, which, &strip, room);
+        }
     }
 }
 

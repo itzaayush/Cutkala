@@ -819,7 +819,7 @@ mod legacy {
 
 /// The width of the Tools panel in the built-in workspaces, in points: one column of tools, with the rail's padding
 /// on both sides.
-const TOOLS_WIDTH: f32 = 48.0;
+const TOOLS_WIDTH: f32 = 46.0;
 /// What [`TOOLS_WIDTH`] was before the panel was fitted to its tools.
 const OLD_TOOLS_WIDTH: f32 = 64.0;
 /// What it was before the tools had room on both sides.

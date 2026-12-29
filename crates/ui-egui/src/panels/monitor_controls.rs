@@ -279,12 +279,13 @@ fn quiet<R>(ui: &mut egui::Ui, cell: egui::Rect, show: impl FnOnce(&mut egui::Ui
 fn timecode(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, strip: &StripCtx, room: egui::Rect) -> f32 {
     let prefix = monitor_view::prefix(which);
     let minimum = if which == Which::Program { filmcraft_time::Tick::ZERO } else { strip.origin };
-    let mut field = TimecodeField::new(tl!("Current Time"), Bind::given(strip.time), strip.format)
+    let field = TimecodeField::new(tl!("Current Time"), Bind::given(strip.time), strip.format)
         .min(minimum)
         .look(FieldLook::Inline)
         .large()
         .automation_key(format!("{prefix}.timecode"));
-    let size = field.measure_in(ui, craft::behavior::Proposal::Ideal);
+    let pad = craft::ui::runtime::env::Env::of(ui).tokens.tokens().space.pad.control;
+    let size = egui::vec2(figures_width(ui, &craft::timeline::format_time(strip.time, &strip.format)) + 2.0 * pad, 28.0);
     let field = field.show_at(ui, egui::Rect::from_min_size(egui::pos2(room.left(), room.center().y - size.y / 2.0), size));
     super::time_display::menu(app, ui, &field.response, &format!("{prefix}.timecode"));
     if let Some(time) = field.edit.events.landed() {
@@ -307,17 +308,20 @@ fn timecode(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, strip: &Str
 /// The length, ending at the right end of `room`: in the current time's face and size, muted beside its accent.
 /// Returns where it begins.
 fn duration(ui: &mut egui::Ui, strip: &StripCtx, room: egui::Rect) -> f32 {
-    let mut text = duration_text(strip);
-    let size = text.measure_in(ui, craft::behavior::Proposal::Ideal);
+    let end = marked_end(strip.mark_out, strip.rate).unwrap_or(strip.end);
+    let start = strip.mark_in.unwrap_or(strip.origin);
+    let length = craft::timeline::format_time(end - start, &strip.format);
+    let size = egui::vec2(figures_width(ui, &length), 22.0);
     let rect = egui::Rect::from_min_size(egui::pos2(room.right() - size.x, room.center().y - size.y / 2.0), size);
-    text.show_at(ui, rect);
+    Text::new(length).role(TypeRole::BodyLarge).shade(Shade::Muted).show_at(ui, rect);
     rect.left()
 }
 
-fn duration_text(strip: &StripCtx) -> Text {
-    let end = marked_end(strip.mark_out, strip.rate).unwrap_or(strip.end);
-    let start = strip.mark_in.unwrap_or(strip.origin);
-    Text::new(craft::timeline::format_time(end - start, &strip.format)).role(TypeRole::BodyLarge).shade(Shade::Muted)
+/// How wide a time stands in the large figures. Laid out here and not asked of the component: a component measured
+/// outside a container's layout has the whole window laid out a second time.
+fn figures_width(ui: &egui::Ui, text: &str) -> f32 {
+    let env = craft::ui::runtime::env::Env::of(ui);
+    craft::ui::style::StyleCx::of_env(ui.ctx(), &env).text_width(TypeRole::BodyLarge, text).ceil() + 1.0
 }
 
 /// The playback status: a mark that says it without words or colour alone, the words its tooltip.
@@ -343,30 +347,44 @@ const LINE: f32 = 40.0;
 const QUIET_LINE: f32 = 32.0;
 /// From this width up everything stands on one line.
 const ONE_LINE: f32 = 860.0;
+/// Below this width the times have no room beside the playback buttons, and stand on a line of their own.
+const NARROW: f32 = 400.0;
+const TIME_LINE: f32 = 26.0;
+
+/// The height the controls take in a monitor `width` wide. The strip above keeps room for its zoom bar, which rests out
+/// of sight: they stand a little into it.
+pub(crate) fn height(app: &FilmcraftApp, which: Which, width: f32) -> f32 {
+    let narrow = monitor_view::view(app, which).show_transport && width < NARROW;
+    let quiet = if width >= ONE_LINE { 0.0 } else { QUIET_LINE };
+    LINE + quiet + if narrow { TIME_LINE } else { 0.0 } - RISE
+}
+
+const RISE: f32 = 6.0;
 
 /// The controls of `which` under its time strip: the current time at the start, playback in the middle, the length at
 /// the end. The zoom, the quality and the other buttons join them where there is room, else they take a line of their own.
-pub(crate) fn controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, strip: &StripCtx) {
+pub(crate) fn controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, strip: &StripCtx, area: egui::Rect) {
     let source = which == Which::Source;
     let transport = monitor_view::view(app, which).show_transport;
-    let width = ui.available_width();
-    let one_line = width >= ONE_LINE;
-    let place = |ui: &mut egui::Ui, height: f32| craft::ui::layout::place_in_flow(ui, egui::vec2(width, height)).shrink2(egui::vec2(12.0, 0.0));
-    // The strip above keeps room for its zoom bar, which rests out of sight: the line stands a little into it.
-    let line = place(ui, LINE).translate(egui::vec2(0.0, -4.0));
-    let quiet_line = if one_line { line } else { place(ui, QUIET_LINE) };
-    if ui.is_sizing_pass() || !craft::ui::runtime::measure::effect(ui.ctx(), "monitor controls") {
-        return;
-    }
+    let one_line = area.width() >= ONE_LINE;
+    let narrow = transport && area.width() < NARROW;
+    let mut top = area.top() - RISE;
+    let mut place = |height: f32| {
+        let line = egui::Rect::from_min_size(egui::pos2(area.left() + 12.0, top), egui::vec2(area.width() - 24.0, height));
+        top += height;
+        line
+    };
+    let line = place(if narrow { TIME_LINE } else { LINE });
+    let play_line = if narrow { place(LINE) } else { line };
+    let quiet_line = if one_line { line } else { place(QUIET_LINE) };
     // The figures begin where the strip does: a field pads its text.
     let pad = craft::ui::runtime::env::Env::of(ui).tokens.tokens().space.pad.control;
     let time_end = timecode(app, ui, which, strip, line.translate(egui::vec2(-pad, 0.0)));
     let length_begin = duration(ui, strip, line);
     if !source && app.program_playing() {
         let dropped = app.playback.meter.counts().1 > 0;
-        let mut badge = playback_status(dropped);
-        let size = badge.measure_in(ui, craft::behavior::Proposal::Ideal);
-        let badge = badge.show_at(ui, egui::Rect::from_min_size(egui::pos2(time_end + 2.0, line.center().y - size.y / 2.0), size));
+        let size = egui::vec2(22.0, 20.0);
+        let badge = playback_status(dropped).show_at(ui, egui::Rect::from_min_size(egui::pos2(time_end + 2.0, line.center().y - size.y / 2.0), size));
         // the mark is all it draws; the accessible name is the status
         ui.ctx().accesskit_node_builder(badge.id, |node| node.set_label(status_label(dropped).0.to_owned()));
     }
@@ -374,15 +392,14 @@ pub(crate) fn controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, 
         let half = super::monitor_transport::CLUSTER / 2.0;
         // The middle of the line, or as near as the times beside it leave.
         let (least, most) = (time_end + STATUS + half, length_begin - 6.0 - half);
-        let x = if least <= most { line.center().x.clamp(least, most) } else { (least + most) / 2.0 };
-        super::monitor_transport::playback(app, ui, which, egui::pos2(x, line.center().y));
+        let x = match least <= most && !narrow {
+            true => line.center().x.clamp(least, most),
+            false => line.center().x,
+        };
+        super::monitor_transport::playback(app, ui, which, egui::pos2(x, play_line.center().y));
     }
     let (begin, end) = if one_line { (time_end + STATUS + 6.0, length_begin - 10.0) } else { (quiet_line.left() - pad, quiet_line.right() + 6.0) };
-    let mut room = egui::Rect::from_min_max(egui::pos2(begin, quiet_line.top()), egui::pos2(end, quiet_line.bottom()));
-    if !one_line {
-        // the line is close under the one above
-        room = room.translate(egui::vec2(0.0, -3.0));
-    }
+    let room = egui::Rect::from_min_max(egui::pos2(begin, quiet_line.top()), egui::pos2(end, quiet_line.bottom()));
     choices(app, ui, which, room);
     let mut left = room.left() + CHOICES + 4.0;
     if source {

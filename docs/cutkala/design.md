@@ -28,6 +28,10 @@ All colours come from `crates/ui-egui/src/look/cutkala.json`; code asks for a to
 
 Text reaches a contrast of 4.5 to 1. Colour never carries a meaning alone.
 
+A clip's colour says what it is: blue is footage with sound, indigo footage without, green sound, cyan 360, rose titles, mauve stills and adjustment layers, bronze captions. They are the label colours (`crates/project/src/label.rs`), of one weight, dark enough for white names, and none near the playhead's saffron. A picture's shade behind its name takes the same colour.
+
+The parts footage is edited in (Timeline, tools, viewers, meters) take a few colours of their own from the `editing` section of the theme file. What the component library has no setting for is changed right after it is painted, in `crates/ui-egui/src/retouch.rs` and the modules that use it; this touches paint only, never what a press takes.
+
 ## Shape and space
 
 - Corners: panels 10, popups 11, dialogs 14, buttons 7, fields 6, clips 6.

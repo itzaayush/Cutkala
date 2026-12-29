@@ -670,11 +670,11 @@ impl DockPanels<PanelKind> for FilmPanels<'_> {
     /// The Timeline's sequence tabs, while it shows any, after the group's own tabs.
     fn group_header(&mut self, panels: &[PanelKind], active: usize, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
         if panels == [PanelKind::AudioMeters] {
-            use craft::ui::contract::Show as _;
             let place = craft::ui::layout::place_in_flow(ui, egui::vec2(60.0, ui.available_height().min(38.0)));
-            let mut title = craft::ui::display::Text::new(tl!("Meters")).role(craft::theme::TypeRole::Label);
-            let size = title.measure_in(ui, craft::behavior::Proposal::Ideal);
-            title.show_at(ui, Rect::from_min_size(egui::pos2(place.left() + 14.0, place.center().y - size.y / 2.0), size));
+            let tokens = craft::ui::runtime::env::Env::of(ui).tokens.clone();
+            let ink = crate::look::color(tokens.tokens().color.text.normal);
+            let font = egui::FontId::proportional(tokens.tokens().typography.label.size);
+            ui.painter().text(place.left_center() + egui::vec2(14.0, 0.0), egui::Align2::LEFT_CENTER, tl!("Meters"), font, ink);
             return;
         }
         if panels.get(active) != Some(&PanelKind::Timeline) || self.open.is_empty() {

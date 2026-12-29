@@ -50,9 +50,8 @@ pub(super) fn hint(app: &mut FilmcraftApp, ui: &mut Ui, lanes: egui::Rect) {
     let c = &env.tokens.tokens().color;
     let centre = lanes.center();
     ui.painter().text(centre - vec2(0.0, 18.0), Align2::CENTER_CENTER, tl!("Drop a clip here"), FontId::proportional(13.0), crate::look::color(c.text.muted));
-    let mut button = Button::new(tl!("Import")).automation_key("timeline.import");
-    let size = button.measure_in(ui, craft::behavior::Proposal::Ideal);
-    if button.show_at(ui, Rect::from_center_size(centre + vec2(0.0, 14.0), size)).clicks > 0
+    let button = Button::new(tl!("Import")).automation_key("timeline.import");
+    if button.show_at(ui, Rect::from_center_size(centre + vec2(0.0, 14.0), vec2(96.0, 28.0))).clicks > 0
         && let Err(e) = crate::menus::invoke(app, ui.ctx(), "file.import", json!({}))
     {
         app.ui.status = e;
