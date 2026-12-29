@@ -564,6 +564,17 @@ impl OutputTransform {
         }
     }
 
+    /// [`encode`](Self::encode) for a shader, when it is nothing but an HDR curve (HDR working space to PQ or HLG).
+    pub fn gpu_encode(&self) -> Option<GpuEncodeParams> {
+        let display = reference_display();
+        let (peak, inverse_exponent) = match self.target.curve() {
+            Curve::Pq => (10_000.0, None),
+            Curve::Hlg => (HDR_PEAK_NITS, Some(display.inverse_exponent())),
+            _ => return None,
+        };
+        self.is_identity().then(|| GpuEncodeParams { scale: (REFERENCE_WHITE_NITS / peak) as f32, weights: display.weights(), inverse_exponent })
+    }
+
     /// The transform as plain numbers for a shader, which runs [`apply`](Self::apply)'s stages
     /// (tone mapping, the working → target matrix, desaturation into the target gamut) and
     /// encodes the target's SDR curve itself. `None` for a target the shader does not encode (an
@@ -580,6 +591,17 @@ impl OutputTransform {
             soften: self.soften,
         })
     }
+}
+
+/// [`OutputTransform::encode`] into PQ or HLG for a shader: the light times `scale`, held in 0..1, through the
+/// curve. HLG first takes the light back through its display's OOTF.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GpuEncodeParams {
+    pub scale: f32,
+    /// Luminance weights of BT.2020.
+    pub weights: [f32; 3],
+    /// HLG: the light is scaled by its luminance to this power. None: PQ.
+    pub inverse_exponent: Option<f32>,
 }
 
 /// [`OutputTransform`] as plain numbers for a shader ([`OutputTransform::gpu_params`]): the stages

@@ -13,7 +13,9 @@
 //! The lens model, file format and stabilisation follow OpenOSV (<https://github.com/Kemerd/OpenOSV>,
 //! Apache-2.0), rewritten in Rust; the presets and stitching weights are our own.
 
+pub mod axes;
 pub mod follow;
+pub mod insv;
 pub mod math;
 pub mod osv;
 pub mod sample;
@@ -28,7 +30,7 @@ use std::sync::{Arc, RwLock};
 use serde::{Deserialize, Serialize};
 
 pub use math::{Quat, Vec3};
-pub use steady::{Attitude, Steady};
+pub use steady::{Attitude, Axes, Steady};
 pub use stitch::Stitch;
 pub use view::{Look, View};
 
@@ -43,7 +45,7 @@ pub enum Layout {
 pub const BACK: usize = 0;
 pub const FRONT: usize = 1;
 
-/// One lens (Kannala-Brandt with five terms).
+/// One lens (Kannala-Brandt with five terms, and two for a lens that sits askew).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lens {
     /// The axis in the lens's square picture, as shares of its side.
@@ -51,6 +53,9 @@ pub struct Lens {
     /// Focal lengths as shares of the side: `r = focal * theta * (1 + k0 θ² + k1 θ⁴ + …)`.
     pub focal: [f64; 2],
     pub k: [f64; 5],
+    /// What a lens that sits slightly askew adds to a point `(x, y)` of the plane, before the focal
+    /// lengths: `2 a x y + b (r² + 2 x²)` and `a (r² + 2 y²) + 2 b x y`.
+    pub tangential: [f64; 2],
     /// Body to lens axes.
     pub from_body: Quat,
     /// The angle from the axis up to which the picture is usable, in radians.
@@ -68,7 +73,7 @@ impl Rig {
     /// describe the camera's own.
     pub fn nominal() -> Rig {
         let upright = Quat::about(Vec3::X, std::f64::consts::FRAC_PI_2);
-        let lens = |from_body| Lens { center: [0.5; 2], focal: [0.2765; 2], k: [0.0; 5], from_body, max_theta: 97f64.to_radians() };
+        let lens = |from_body| Lens { center: [0.5; 2], focal: [0.2765; 2], k: [0.0; 5], tangential: [0.0; 2], from_body, max_theta: 97f64.to_radians() };
         Rig { lenses: [lens(upright * Quat::about(Vec3::Z, std::f64::consts::PI)), lens(upright)] }
     }
 }
@@ -85,7 +90,14 @@ impl Lens {
         }
         let r = self.radius(theta);
         let (cos, sin) = if across > 1e-12 { (d.x / across, d.y / across) } else { (0.0, 0.0) };
-        Some(([self.center[0] + self.focal[0] * r * cos, self.center[1] + self.focal[1] * r * sin], theta))
+        Some((self.place(r * cos, r * sin), theta))
+    }
+
+    /// Where a point of the plane, in focal lengths from the axis, is in the picture.
+    pub fn place(&self, x: f64, y: f64) -> [f64; 2] {
+        let ([a, b], q) = (self.tangential, x * x + y * y);
+        let (across, down) = (2.0 * a * x * y + b * (q + 2.0 * x * x), a * (q + 2.0 * y * y) + 2.0 * b * x * y);
+        [self.center[0] + self.focal[0] * (x + across), self.center[1] + self.focal[1] * (y + down)]
     }
 
     /// The distance from the axis at `theta`, before the focal length.

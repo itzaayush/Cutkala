@@ -43,6 +43,7 @@ pub mod export_renderer;
 pub mod fx;
 pub mod lut;
 pub mod mask;
+mod hdr_out;
 mod sphere;
 mod transition;
 pub use export_renderer::{ExportPicture, ExportRenderer};
@@ -153,6 +154,8 @@ pub struct GpuCompositor {
     raw16: bool,
     /// Draw for a finished file ([`set_delivery`](Self::set_delivery)).
     delivery: bool,
+    /// The 10-bit stage of HDR exports, made with the first one.
+    hdr_out: Option<hdr_out::HdrOut>,
 }
 
 /// Device features the compositor uses when the adapter has them; request them with
@@ -670,6 +673,7 @@ impl GpuCompositor {
             last_timing: CompositeTiming::default(),
             measure: false,
             resident_layers: 0,
+            hdr_out: None,
             raw16: device.features().contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM),
         }
     }
@@ -1770,6 +1774,28 @@ impl GpuCompositor {
         self.queue.submit([enc.finish()]);
         export_renderer::timing::add_submit(t.elapsed());
         Some(texture)
+    }
+
+    /// Export rendering of an HDR frame: `plan` composited and encoded as `p` says, as P010 (luma rows,
+    /// then rows of Cb, Cr pairs; codes in the high bits). `None` for an odd size or a failed read-back.
+    pub fn render_export_p010(
+        &mut self,
+        plan: &FramePlan,
+        prep: Option<&PreparedPlan>,
+        p: &filmcraft_color::transform::GpuEncodeParams,
+    ) -> Option<(u32, u32, Vec<u16>)> {
+        let t = std::time::Instant::now();
+        self.render_plan(plan, prep, true, false);
+        let (_, picture, size) = self.accum.as_ref()?;
+        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("filmcraft-composite-export-p010") });
+        self.hdr_out.get_or_insert_with(|| hdr_out::HdrOut::new(&self.device)).record(&self.device, &mut enc, picture, *size, p)?;
+        let submission = self.queue.submit([enc.finish()]);
+        export_renderer::timing::add_submit(t.elapsed());
+        let t = std::time::Instant::now();
+        let out = self.hdr_out.as_mut()?.read(&self.device, submission)?;
+        export_renderer::timing::add_map_wait(t.elapsed());
+        self.note_readback(out.0, out.1, 3);
+        Some(out)
     }
 
     /// Resolve `accum` (`Rgba16Float`) over black into `output` (`Rgba8Unorm`) through the

@@ -299,6 +299,8 @@ pub enum FxOp {
     /// The 360° view of the frame. Always the first op: it stands in for drawing the frame onto the
     /// working image, and changes nothing after that ([`crate::plan::effect_image_with`]).
     Reframe(Arc<crate::sphere::Pass>),
+    /// The finished layer's linear light in other primaries ([`crate::colorman::LayerPipe`]). Always the last op.
+    Primaries([[f32; 3]; 3]),
 }
 
 /// Effect ids [`FxOp::eval`] understands (the GPU-capable standard effects).
@@ -753,6 +755,7 @@ impl FxOp {
             FxOp::ProcAmp { br, co, hue, sat } => fin(&[*br, *co, *hue, *sat]),
             FxOp::Tint { black, white, amount } => fin(black) && fin(white) && amount.is_finite(),
             FxOp::BlackWhite | FxOp::HFlip | FxOp::VFlip | FxOp::Reframe(_) => true,
+            FxOp::Primaries(m) => m.iter().all(|r| fin(r)),
             FxOp::ColorBalance { sh, md, hi, .. } => fin(sh) && fin(md) && fin(hi),
             FxOp::ThreeWay { sh, md, hi, range, sat } => fin(sh) && fin(md) && fin(hi) && fin(range) && sat.is_finite(),
             FxOp::LeaveColor { amount, key_hue, tol, soft } => fin(&[*amount, *key_hue, *tol, *soft]),
@@ -835,6 +838,7 @@ impl FxOp {
         }
         match self {
             FxOp::Reframe(_) => {}
+            FxOp::Primaries(m) => crate::colorman::convert_primaries(&mut img.px, m),
             FxOp::BrightnessContrast { br, co } => {
                 let (br, co) = (*br, *co);
                 img.map_rgb(|c, _, _| {

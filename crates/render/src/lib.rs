@@ -345,7 +345,7 @@ fn seq_canvas(project: &Project, seq: &Sequence, t: Tick, opts: RenderOptions, s
     }
     // (a nested sequence's captions are part of its picture: see `base_layer`)
     if opts.captions {
-        for o in caption_overlays(seq, t, w, h) {
+        for o in working_captions(seq, t, w, h, opts) {
             o.composite_onto(&mut canvas.get().px, w, h);
         }
     }
@@ -436,6 +436,17 @@ fn adjustment_frame(seq: &Sequence, item: &TrackItem, project: &Project, mt: Tic
 
 fn covers_output(fw: usize, fh: usize, m: &Affine, w: usize, h: usize) -> bool {
     fw == w && fh == h && (m.a - 1.0).abs() < 1e-9 && (m.d - 1.0).abs() < 1e-9 && m.b.abs() < 1e-12 && m.c.abs() < 1e-12 && m.e.abs() < 1e-9 && m.f.abs() < 1e-9
+}
+
+/// [`caption_overlays`] for a picture that stays in the working space of `seq`.
+pub(crate) fn working_captions(seq: &Sequence, t: Tick, w: usize, h: usize, opts: RenderOptions) -> Vec<filmcraft_captions::burn::Overlay> {
+    let mut overlays = caption_overlays(seq, t, w, h);
+    if (opts.working_output || opts.depth > 0)
+        && let Some(m) = colorman::drawn_primaries(&seq.settings.color)
+    {
+        overlays.iter_mut().for_each(|o| colorman::convert_primaries(&mut o.px, &m));
+    }
+    overlays
 }
 
 /// Rendered captions of the visible caption tracks at `t` for a `w`×`h` output.
@@ -626,11 +637,15 @@ pub(crate) fn item_layer_ex(
     let lin = ((motion.a * motion.a + motion.b * motion.b).sqrt()).max((motion.c * motion.c + motion.d * motion.d).sqrt());
     let want = (lin * opts.scale as f64).clamp(1.0 / 64.0, 1.0) as f32;
     let pi = project.item(item.item)?;
+    let made = colorman::layer_pipe(project, item.item, &seq.settings.color);
     if matches!(pi.kind, ItemKind::Graphic { .. }) && !(item.has_opacity_masks() || opts.effects && item.has_standard_effects()) {
         // vectors straight to the output: no resampling, crisp at any Motion scale
         let m = Affine::scale(opts.scale as f64, opts.scale as f64).then_apply(&motion);
         let mut canvas = Image::new(w, h);
         graphic_clip::render_graphic(item, mt, src_size, &m, &mut canvas);
+        if let Some(m) = made.primaries {
+            colorman::convert_primaries(&mut canvas.px, &m);
+        }
         let (op, bl) = opacity_blend(item, mt);
         return Some(Layer::Full { image: canvas, opacity: op, blend: bl, opaque: false });
     }
@@ -679,7 +694,7 @@ pub(crate) fn item_layer_ex(
             project: Some(project),
             env: Some(&env),
             frame_rate: seq.settings.frame_rate.as_f64(),
-            working: seq.settings.color.working,
+            working: made.pipe.working,
         };
         for e in item.effects.iter().filter(|e| e.def().is_some_and(|d| !d.intrinsic) && !filmcraft_project::graphic::is_layer(e)) {
             if filmcraft_media::cancel::cancelled() {
@@ -687,6 +702,9 @@ pub(crate) fn item_layer_ex(
             }
             mask::apply_effect(&mut layer, e, &cx);
         }
+    }
+    if let Some(m) = made.primaries {
+        colorman::convert_primaries(&mut layer.px, &m);
     }
     mask::apply_opacity_masks(&mut layer, item, mt, mask_scale);
     let placed = if layer.w == w && layer.h == h && identity_placement(&m) { layer } else { layer.transformed(w, h, &m) };
@@ -750,15 +768,16 @@ struct MediaFrame<'a> {
     n: usize,
 }
 
-/// The linear image of a media clip's `frame`, colour managed, and blended (or, with Optical Flow,
+/// The linear image of a media clip's `frame`, colour managed ([`colorman::layer_pipe`]), and blended (or, with Optical Flow,
 /// motion interpolated) with the next frame when the clip's speed asks for it.
 fn media_image(project: &Project, seq: &Sequence, item: &TrackItem, t: Tick, mf: MediaFrame<'_>, want: f32) -> Image {
     let MediaFrame { src, frame, n } = mf;
-    let img = colorman::decode(project, item.item, frame, n, &seq.settings.color);
+    let pipe = colorman::layer_pipe(project, item.item, &seq.settings.color).pipe;
+    let img = colorman::decode(project, item.item, frame, n, &pipe);
     match media_interpolation(item, t, src, seq.settings.frame_rate) {
         Some((next_time, wgt)) => match src.video_frame(FrameRequest { time: next_time, scale: want }) {
             Ok(f2) if f2.width == frame.width && f2.height == frame.height => {
-                let b = colorman::decode(project, item.item, &f2, n, &seq.settings.color);
+                let b = colorman::decode(project, item.item, &f2, n, &pipe);
                 if item.time_interpolation == filmcraft_project::TimeInterpolation::OpticalFlow { flow::interpolate(&img, &b, wgt) } else { img.lerp(&b, wgt) }
             }
             _ => img,
@@ -768,7 +787,8 @@ fn media_image(project: &Project, seq: &Sequence, item: &TrackItem, t: Tick, mf:
 }
 
 /// A track item's picture at timeline `t` before any effect (decoded, colour managed, frame
-/// blended; nested sequences rendered; graphics rasterised), at `want` of its source size.
+/// blended; nested sequences rendered; graphics rasterised), at `want` of its source size, made as
+/// [`colorman::layer_pipe`] says.
 pub(crate) fn base_layer(
     project: &Project,
     seq: &Sequence,
@@ -788,16 +808,17 @@ pub(crate) fn base_layer(
             let size = (seq.settings.width as f32 * want, seq.settings.height as f32 * want);
             let (w, h) = ((size.0.round() as usize).max(1), (size.1.round() as usize).max(1));
             let src = sources.source(item.item)?;
+            let pipe = colorman::layer_pipe(project, item.item, &seq.settings.color).pipe;
             let time = video_source_time(item, t, src.info().frame_rate());
             let view = |time| {
                 let frame = src.video_frame_unturned(FrameRequest::full(time)).ok().map(|(f, turns)| if turns == 0 { f } else { Arc::new(f.rotated(turns)) })?;
                 let Some(pass) = sphere::Pass::of(project, item, &src, &frame, mt) else {
                     // nothing to look around in: the offline slate
-                    let img = colorman::decode(project, item.item, &frame, 1, &seq.settings.color);
+                    let img = colorman::decode(project, item.item, &frame, 1, &pipe);
                     let m = Affine::scale(w as f64 / img.w.max(1) as f64, h as f64 / img.h.max(1) as f64);
                     return Some(img.transformed(w, h, &m));
                 };
-                Some(sphere::draw(&frame, &pass, w, h, colorman::input(project, item.item, &frame, &seq.settings.color).as_deref()))
+                Some(sphere::draw(&frame, &pass, w, h, colorman::input(project, item.item, &frame, &pipe).as_deref()))
             };
             let img = view(time)?;
             match media_interpolation(item, t, &src, seq.settings.frame_rate).and_then(|(next, k)| Some((view(next)?, k))) {
@@ -813,7 +834,7 @@ pub(crate) fn base_layer(
         ItemKind::Sequence(nested) => {
             let sub =
                 RenderOptions { scale: want, effects: opts.effects, depth: opts.depth + 1, captions: false, working_output: true, delivery: opts.delivery };
-            match item.multicam_angle(nested) {
+            let mut img = match item.multicam_angle(nested) {
                 // a multi-camera clip shows its angle's track only (nothing for an audio-only angle)
                 Some(angle) => match nested.angle_video_track_index(angle) {
                     Some(ti) => render_seq_tracks(project, nested, ft, sub, sources, Some(ti)),
@@ -825,7 +846,11 @@ pub(crate) fn base_layer(
                 // A nested sequence shows its captions wherever it is nested, as part of its
                 // picture (Premiere does the same), whether or not the outer sequence shows its own.
                 None => render_seq(project, nested, ft, RenderOptions { captions: true, ..sub }, sources),
+            };
+            if nested.settings.color.working.is_hdr() && !seq.settings.color.working.is_hdr() {
+                colorman::to_display(&mut img, &nested.settings.color);
             }
+            img
         }
         ItemKind::AdjustmentLayer { .. } => return None,
         ItemKind::Script(_) => return None,

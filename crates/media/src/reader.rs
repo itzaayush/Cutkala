@@ -26,6 +26,12 @@ pub trait ByteReader: Send + Sync {
     fn modified(&self) -> Option<std::time::SystemTime> {
         None
     }
+    /// The file called `name` in the same folder, for recordings a camera spreads over several files.
+    /// `Unsupported` where the host can't look beside a file.
+    fn beside(&self, name: &str) -> io::Result<SharedReader> {
+        let _ = name;
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 pub type SharedReader = Arc<dyn ByteReader>;
@@ -284,6 +290,13 @@ impl ByteReader for FileReader {
     /// this still reports the time of the file that was opened.
     fn modified(&self) -> Option<std::time::SystemTime> {
         self.modified
+    }
+    fn beside(&self, name: &str) -> io::Result<SharedReader> {
+        // a name alone, never a path to somewhere else
+        if std::path::Path::new(name).file_name() != Some(std::ffi::OsStr::new(name)) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(Arc::new(FileReader::open_in(&self.path.with_file_name(name), &self.pool)?))
     }
     /// Positional reads: threads decoding different parts of the file do not share a cursor.
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {

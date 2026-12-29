@@ -584,7 +584,7 @@ fn every_builtin_preset_exports_and_ffprobe_confirms() {
         // Instagram's have limits of their own, at least 3 seconds among them, and the export checks its file against them
         let name = preset["name"].as_str().unwrap();
         // H.265 comes from a hardware encoder, which the engine's own tests have none of
-        if name == "Instagram Reel Max" {
+        if name == "Instagram Reel Max" || name.ends_with("HDR") {
             continue;
         }
         if name.starts_with("Instagram") {

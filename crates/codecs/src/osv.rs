@@ -1,4 +1,4 @@
-//! 360° recordings of DJI cameras.
+//! 360° recordings, whose frames are two lenses' pictures: DJI's here, Insta360's in [`crate::insv`].
 //!
 //! An `.OSV` file is an MP4 with one square HEVC track for each lens (the back lens first), sound, and a
 //! `djmd` track with a message for every picture: the lens calibration, the gyro readings and when the
@@ -38,15 +38,22 @@ struct Tracks {
     messages: Option<usize>,
 }
 
+/// Where a recording tells about its lenses and the camera's movement.
+enum Notes {
+    /// In messages for each picture.
+    Dji { bytes: Src, file: Arc<Mp4File>, messages: Option<usize> },
+    Insta(Box<crate::insv::Notes>),
+}
+
 pub struct OsvSource {
     info: MediaInfo,
     /// The back lens's picture, or both, and the sound.
     back: Mp4Source,
     front: Option<Mp4Source>,
-    bytes: Src,
-    file: Arc<Mp4File>,
-    messages: Option<usize>,
+    notes: Notes,
     sphere: OnceLock<Arc<Sphere>>,
+    /// `sphere` once the picture has told how the gyro sits.
+    turned: OnceLock<Arc<Sphere>>,
     /// What hides the seam: the newest, and whether `sphere` has it.
     stitch: Mutex<(Option<Arc<Stitch>>, bool)>,
 }
@@ -55,13 +62,16 @@ pub struct OsvSource {
 pub(crate) fn open(name: &str, reader: SharedReader) -> crate::Result<SharedSource> {
     let bytes = Src(reader);
     let file = filmcraft_isobmff::open(&bytes).map_err(|e| CodecError::Container(e.to_string()))?;
+    if let Some(source) = crate::insv::open(name, &bytes, &file)? {
+        return Ok(Arc::new(source));
+    }
     Ok(match Tracks::find(name, &file, &bytes) {
         Some(tracks) => Arc::new(OsvSource::open(name, bytes, file, tracks)?),
         None => Arc::new(Mp4Source::from_file(name, bytes, file, None)?),
     })
 }
 
-fn size(t: &Track) -> (u32, u32) {
+pub(crate) fn size(t: &Track) -> (u32, u32) {
     let coded = t.decoded_entry().and_then(|e| e.video.as_ref()).map_or((0, 0), |v| (u32::from(v.width), u32::from(v.height)));
     if coded.0 > 0 && coded.1 > 0 { coded } else { (t.width, t.height) }
 }
@@ -210,22 +220,40 @@ impl OsvSource {
         if let Some((n, v)) = length.zip(info.video.as_ref()) {
             info.duration = v.frame_rate.tick_of(n);
         }
-        let mut info = info.clone();
+        Ok(Self::new(back, front, Notes::Dji { bytes, file: Arc::new(file), messages: tracks.messages }))
+    }
+
+    /// A recording of Insta360: the first lens's picture, or both, and the second's.
+    pub(crate) fn insta(first: Mp4Source, second: Option<Mp4Source>, notes: crate::insv::Notes) -> Self {
+        Self::new(first, second, Notes::Insta(Box::new(notes)))
+    }
+
+    /// Call it by the file that was opened, which can be the second lens's.
+    pub(crate) fn named(&mut self, name: &str) {
+        self.info.name = name.to_string();
+    }
+
+    fn new(back: Mp4Source, front: Option<Mp4Source>, notes: Notes) -> Self {
+        let mut info = back.info().clone();
         if let (Some(v), Some(f)) = (&mut info.video, front.as_ref().and_then(|f| f.info().video.as_ref())) {
             v.width *= 2;
             v.bitrate = v.bitrate.zip(f.bitrate).map(|(a, b)| a + b);
         }
-        Ok(Self { info, back, front, bytes, file: Arc::new(file), messages: tracks.messages, sphere: OnceLock::new(), stitch: Mutex::new((None, true)) })
+        Self { info, back, front, notes, sphere: OnceLock::new(), turned: OnceLock::new(), stitch: Mutex::new((None, true)) }
     }
 
     /// What the messages say about the lenses and the camera's movement. Reads all of them.
     fn read_sphere(&self) -> Sphere {
         let side = self.info.video.as_ref().map_or(0, |v| v.height);
-        let first = self.messages.and_then(|m| Some((m, message(&self.file, &self.bytes, m, 0)?)));
+        let (bytes, file, messages) = match &self.notes {
+            Notes::Dji { bytes, file, messages } => (bytes, file, *messages),
+            Notes::Insta(notes) => return notes.sphere(&self.info.name),
+        };
+        let first = messages.and_then(|m| Some((m, message(file, bytes, m, 0)?)));
         let reader = first.ok_or("no camera data".to_string()).and_then(|(m, first)| Ok((m, Reader::new(&first, side).map_err(|e| e.to_string())?)));
         match reader {
             Ok((m, mut reader)) => {
-                let messages = read_messages(&self.file, &self.bytes, m, |m| m);
+                let messages = read_messages(file, bytes, m, |m| m);
                 for (i, m) in messages.iter().enumerate() {
                     if let Some(m) = m {
                         reader.push(self.back.sample_time(i).seconds(), m);
@@ -289,8 +317,12 @@ impl MediaSource for OsvSource {
     }
 
     fn sphere(&self) -> Option<Arc<Sphere>> {
-        let sphere = self.sphere.get_or_init(|| Arc::new(self.read_sphere())).clone();
+        let mut sphere = self.sphere.get_or_init(|| Arc::new(self.read_sphere())).clone();
         let mut stitch = self.stitch.lock().unwrap_or_else(PoisonError::into_inner);
+        let turn = stitch.0.as_ref().and_then(|s| filmcraft_sphere::axes::turns().get(usize::from(s.axes?)).copied());
+        if let (Some(turn), Some(a)) = (turn, sphere.attitude.as_ref().filter(|a| a.axes != filmcraft_sphere::Axes::Known)) {
+            sphere = self.turned.get_or_init(|| Arc::new(Sphere::new(sphere.layout, sphere.rig, Some(a.turned(turn))))).clone();
+        }
         if let (Some(new), false) = (&stitch.0, stitch.1) {
             sphere.set_stitch(Stitch::clone(new));
             stitch.1 = true;

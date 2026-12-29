@@ -659,8 +659,8 @@ mod tests {
             }
 
             for bad in [
-                ExportSettings { signal: ColorSignal { primaries: 9, transfer: 1, matrix: 1 }, ..sdr.clone() },
-                ExportSettings { signal: ColorSignal { primaries: 1, transfer: 16, matrix: 9 }, ..sdr.clone() },
+                ExportSettings { signal: ColorSignal { primaries: 9, transfer: 1, matrix: 1, ..Default::default() }, ..sdr.clone() },
+                ExportSettings { signal: ColorSignal { primaries: 1, transfer: 16, matrix: 9, ..Default::default() }, ..sdr.clone() },
                 ExportSettings { bitrate_mode: BitrateMode::Crf, ..sdr.clone() },
                 ExportSettings { bitrate_mode: BitrateMode::Vbr2Pass, ..sdr.clone() },
                 ExportSettings { h264_pass: H264Pass::First, ..sdr.clone() },

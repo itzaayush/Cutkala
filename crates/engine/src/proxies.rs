@@ -7,7 +7,7 @@
 //!   `Session::poll_persistence`).
 //! - **Attach.** A proxy must have the original's duration (±1 frame) and frame rate; its frame
 //!   size and aspect may differ. `file.import` attaches the low-resolution copy a camera wrote
-//!   beside a movie under its own name (a DJI `.LRF`) when it passes the same check (Preferences
+//!   beside a movie under its own name (a DJI `.LRF`) or a like one (an Insta360 `.lrv`) when it passes the same check (Preferences
 //!   ▸ Media ▸ `media.attachCameraProxies`, on by default).
 //! - **Toggle.** `media.toggleProxies` flips Preferences ▸ Media ▸ Enable proxies; the media pool
 //!   then hands proxies to monitors and playback. Export always uses full resolution.
@@ -770,10 +770,14 @@ fn check_proxy(s: &Session, item: ItemId, path: &str, source_duration: Option<Ti
 
 /// Why the proxy at `path` (opened as `proxy`) cannot stand in for the media `name` (its info
 /// `full`, `expected` long); None when it can: duration within one frame, the same frame rate, and
-/// video when the media has video. The copy a 360° camera makes may leave out every other picture.
+/// video when the media has video. The copy a 360° camera makes may keep only every other picture, or
+/// fewer.
 fn proxy_mismatch(full: &filmcraft_media::MediaInfo, expected: Tick, proxy: &dyn filmcraft_media::MediaSource, path: &str, name: &str) -> Option<String> {
     let pi = proxy.info();
-    let halved = |a: filmcraft_time::FrameRate, b: filmcraft_time::FrameRate| (a.as_f64() * 2.0 - b.as_f64()).abs() < 1e-6;
+    let halved = |a: filmcraft_time::FrameRate, b: filmcraft_time::FrameRate| {
+        let times = b.as_f64() / a.as_f64().max(1e-6);
+        times.round() >= 2.0 && times.round() <= 8.0 && (times - times.round()).abs() < 1e-3
+    };
     let halved = proxy.sphere_layout().is_some() && halved(pi.frame_rate(), full.frame_rate());
     let fd = if halved { pi } else { full }.frame_rate().frame_duration();
     if (pi.duration - expected).0.abs() > fd.0 {
@@ -800,10 +804,12 @@ fn proxy_mismatch(full: &filmcraft_media::MediaInfo, expected: Tick, proxy: &dyn
 /// recording's own file name (DJI: `DJI_…_D.MP4` and `DJI_…_D.LRF`), in the letter cases tried: the
 /// camera's own first, then a copy tool's lower case.
 const CAMERA_PROXY_EXTENSIONS: &[&str] = &["LRF", "lrf"];
+/// Insta360's, which has a name of its own ([`filmcraft_sphere::insv::light_copies`]).
+const LRV: &str = "lrv";
 
 /// Whether `path` is named like a camera's low-resolution copy ([`CAMERA_PROXY_EXTENSIONS`]).
 fn is_camera_copy(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| CAMERA_PROXY_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(LRV) || CAMERA_PROXY_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// The low-resolution copy a camera wrote beside the movie `path` (same folder and file stem, a
@@ -822,8 +828,9 @@ pub fn camera_sidecar_proxy(s: &Session, path: &str, src: &SharedSource) -> Opti
         return None;
     }
     let name = p.file_name()?.to_string_lossy();
-    CAMERA_PROXY_EXTENSIONS.iter().find_map(|ext| {
-        let twin = p.with_extension(ext).to_string_lossy().into_owned();
+    let like = filmcraft_sphere::insv::light_copies(&name).into_iter().map(|n| p.with_file_name(n));
+    CAMERA_PROXY_EXTENSIONS.iter().map(|ext| p.with_extension(ext)).chain(like).find_map(|twin| {
+        let twin = twin.to_string_lossy().into_owned();
         let proxy = s.media.open_file(&twin, &*s.services).and_then(crate::dolby_vision::showable).ok()?;
         match proxy_mismatch(full, full.duration, &*proxy, &twin, &name) {
             Some(why) => {
@@ -951,6 +958,15 @@ pub fn create(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"job": job, "preset": pr.id, "outputs": outputs, "skipped": skipped}))
 }
 
+/// The file with the second lens's picture that goes along when the 360° recording `from` is copied to
+/// `to`: where it is and where it has to be ([`filmcraft_sphere::insv::partner`]).
+pub(crate) fn other_lens(from: &Path, to: &Path) -> Option<(PathBuf, PathBuf)> {
+    from.extension().filter(|e| e.eq_ignore_ascii_case("insv"))?;
+    let beside = |p: &Path| Some(p.with_file_name(filmcraft_sphere::insv::partner(&p.file_name()?.to_string_lossy())?.0));
+    let (from, to) = (beside(from)?, beside(to)?);
+    from.is_file().then_some((from, to))
+}
+
 /// Copy to a new file, numbering collisions without replacing another take. Open the input
 /// first and create the output exclusively, so a failed read or a competing copy cannot replace
 /// an existing destination. Relink only after the copy's identity has been checked.
@@ -984,18 +1000,26 @@ fn copy_for_ingest(s: &mut Session, item: ItemId, path: &str, dir: &Path) -> Res
         std::io::copy(&mut input, &mut output).and_then(|_| output.set_permissions(input.metadata()?.permissions()))
     };
     let out_s = out.to_string_lossy().into_owned();
+    let mut second = None;
     let linked = copied.map_err(|e| EngineError::Other(format!("copying {path}: {e}"))).and_then(|_| {
         let a = crate::relink::identity_of(&*s.services, path).map_err(|e| EngineError::Other(e.to_string()))?;
         let b = crate::relink::identity_of(&*s.services, &out_s).map_err(|e| EngineError::Other(e.to_string()))?;
         if a != b {
             return Err(EngineError::Other(format!("the copy of {} doesn't match the original", name.to_string_lossy())));
         }
+        // half of a recording doesn't open
+        if let Some((from, to)) = other_lens(source, &out) {
+            second = Some(copy_verified(s, &from.to_string_lossy(), &to)?);
+        }
         // The generated suffix may change the name; every other relink check still applies.
         crate::relink::relink(s, &json!({"item": item.0, "path": out_s, "relinkOthers": false, "match": {"fileName": false}}))?;
         Ok(())
     });
     if let Err(error) = linked {
-        // Only this operation's exclusively created file can be removed on failure.
+        // Only this operation's exclusively created files can be removed on failure.
+        if let Some(Err(cleanup)) = second.map(std::fs::remove_file) {
+            log::warn!("ingest: removing the other lens's copy: {cleanup}");
+        }
         if let Err(cleanup) = std::fs::remove_file(&out) {
             return Err(EngineError::Other(format!("{error}; removing incomplete copy {}: {cleanup}", out.display())));
         }

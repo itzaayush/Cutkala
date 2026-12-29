@@ -102,6 +102,11 @@ pub fn take_u16(len: usize) -> Vec<u16> {
     take(&U16, len)
 }
 
+/// Keep a buffer nobody needs any more for the next [`take_u16`].
+pub fn recycle_u16(buf: Vec<u16>) {
+    give(&U16, Arc::new(buf));
+}
+
 /// A buffer of exactly `len` floats whose contents are unspecified (whatever it held last, or zeros
 /// when none was idle): the caller must write every element before it reads any. Handing it back
 /// ([`recycle_f32`]) is optional; a buffer that is dropped is simply freed.

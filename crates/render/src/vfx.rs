@@ -134,7 +134,7 @@ impl FxEnv for ItemEnv<'_> {
             project: Some(self.project),
             env: None,
             frame_rate: self.seq.settings.frame_rate.as_f64(),
-            working: self.seq.settings.color.working,
+            working: crate::colorman::layer_pipe(self.project, self.item.item, &self.seq.settings.color).pipe.working,
         };
         for e in &self.item.effects {
             if std::ptr::eq(e, upto) {

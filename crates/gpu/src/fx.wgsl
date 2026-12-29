@@ -63,6 +63,7 @@ const OP_GRADE_STAGES: u32 = 40u;
 const OP_HSL_KEY: u32 = 41u;
 const OP_HSL_MEDIAN: u32 = 42u;
 const OP_HSL: u32 = 43u;
+const OP_PRIMARIES: u32 = 44u;
 
 fn size() -> vec2<i32> {
     return vec2<i32>(i32(u.i0.y), i32(u.i0.z));
@@ -1044,6 +1045,10 @@ fn pixel(op: u32, p: vec2<i32>) -> vec4<f32> {
         return bokeh(op, p);
     }
     switch op {
+        case OP_PRIMARIES: {
+            let o = ld(p);
+            return vec4(dot(u.p0.xyz, o.rgb), dot(u.p1.xyz, o.rgb), dot(u.p2.xyz, o.rgb), o.a);
+        }
         case OP_INVERT_ALPHA: {
             let o = ld(p);
             let a = o.a;

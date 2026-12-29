@@ -15,6 +15,7 @@ use image::ImageDecoder;
 use image::metadata::Orientation;
 use rayon::prelude::*;
 
+use crate::light::LightLevel;
 use crate::settings::{ExportEffects, Placement, Scaling, TextOverlay};
 use crate::{
     ExportError, ExportSettings, FrameRenderer, GpuRendering, GpuRgba8Frame, GpuRgba8Render, Result, keep_idle_renderers, note_gpu_fallback, note_gpu_frame,
@@ -25,6 +26,15 @@ use crate::{
 pub(crate) enum Frame {
     Pixels(Vec<u8>, Vec<f32>),
     Resident(Box<dyn GpuRgba8Frame>),
+    /// A finished HDR picture, for an encoder that takes it ([`crate::VideoEncoder::accepts_p010`]).
+    P010(Vec<u16>),
+}
+
+/// What the encoder takes besides host pixels.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Accepts {
+    pub gpu: bool,
+    pub p010: bool,
 }
 
 /// Image overlays originate outside the project and are expanded to f32 working images. This
@@ -170,6 +180,11 @@ pub(crate) struct Pipeline {
     /// with nothing to fit, no overlay): the renderers hand over the final 8-bit frame
     /// ([`FrameRenderer::render_rgba8`]).
     rgba8_direct: bool,
+    /// The same for an HDR export: the renderers hand over the encoded picture
+    /// ([`FrameRenderer::render_p010`]) as this says.
+    p010_direct: Option<filmcraft_color::transform::GpuEncodeParams>,
+    /// How bright the pictures so far are, for the HDR10 metadata of a PQ file.
+    pub light: Option<LightLevel>,
 }
 
 impl Drop for Pipeline {
@@ -234,7 +249,14 @@ impl Pipeline {
         let h = u32::try_from(h).map_err(|_| ExportError::Unsupported("rendered picture height is too large".into()))?;
         filmcraft_project::validate_frame_size(w, h).map_err(ExportError::Unsupported)?;
         let pipe = q.settings.color;
-        let out_tf = hdr_out.then(|| filmcraft_color::OutputTransform::new(&pipe, pipe.working.output_space()));
+        let out_tf = hdr_out.then(|| {
+            let target = match settings.signal.transfer {
+                16 => filmcraft_color::ColorSpace::Rec2100Pq,
+                18 => filmcraft_color::ColorSpace::Rec2100Hlg,
+                _ => pipe.working.output_space(),
+            };
+            filmcraft_color::OutputTransform::new(&pipe, target)
+        });
         let delivery = settings.instagram_kind().is_some();
         let opts = RenderOptions { scale: geom.render_scale, captions: settings.burn_captions, working_output: hdr_out, delivery, ..Default::default() };
         let effects = settings.effects.clone();
@@ -263,14 +285,15 @@ impl Pipeline {
         // (an encoder that codes more than 8 bits needs the float picture, not the renderer's RGBA8)
         let float_frames = hdr_out || settings.encodes_above_8_bit();
         let name_overlay = effects.name_overlay.enabled && !effects.name_overlay.text.trim().is_empty();
-        let rgba8_direct = !float_frames
-            && !settings.keeps_alpha()
-            && overlay.is_none()
+        let as_rendered = overlay.is_none()
             && !name_overlay
             && !effects.timecode_overlay.enabled
             && geom.offset == (0, 0)
             && (w, h) == (r.width, r.height)
             && geom.content.is_none_or(|c| c == (w as usize, h as usize));
+        let rgba8_direct = as_rendered && !float_frames && !settings.keeps_alpha();
+        let p010_direct = if as_rendered && !effects.video_limiter.enabled { out_tf.as_ref().and_then(|t| t.gpu_encode()) } else { None };
+        let light = (settings.signal.transfer == crate::ColorSignal::PQ.transfer).then(LightLevel::default);
         Ok(Pipeline {
             renderer,
             seq_rate: q.settings.frame_rate,
@@ -291,6 +314,8 @@ impl Pipeline {
             effects,
             overlay,
             rgba8_direct,
+            p010_direct,
+            light,
         })
     }
 
@@ -311,11 +336,14 @@ impl Pipeline {
         self.pixels(self.rate.tick_of(f), sources, None)
     }
 
-    pub(crate) fn frame_for_encoder(&self, f: i64, sources: &dyn SourceProvider, accepts_gpu: bool) -> Frame {
+    pub(crate) fn frame_for_encoder(&self, f: i64, sources: &dyn SourceProvider, accepts: Accepts) -> Frame {
         let sources: &dyn SourceProvider = &filmcraft_render::ExactSources(sources);
         let t = self.rate.tick_of(f);
         let pool = self.gpu_pool(t);
-        if accepts_gpu
+        if self.hdr_out {
+            return self.hdr_frame(t, sources, pool, accepts.p010);
+        }
+        if accepts.gpu
             && self.rgba8_direct
             && !self.effects.video_limiter.enabled
             && let Some(pool) = pool
@@ -355,11 +383,45 @@ impl Pipeline {
         Frame::Pixels(rgba, hdr)
     }
 
+    /// A picture of an HDR export, as P010 when the encoder takes it.
+    fn hdr_frame(&self, t: Tick, sources: &dyn SourceProvider, pool: Option<&RendererPool>, p010: bool) -> Frame {
+        let size = (self.w as usize, self.h as usize);
+        if p010
+            && let (Some(pool), Some(encode)) = (pool, &self.p010_direct)
+        {
+            let asked = web_time::Instant::now();
+            let got = pool
+                .with(|r| {
+                    crate::note_lock_wait(asked.elapsed());
+                    r.render_p010(&self.project, self.seq, t, self.opts, sources, encode)
+                })
+                .flatten();
+            if let Some((w, h, picture)) = got
+                && (w, h) == size
+                && picture.len() == w * h / 2 * 3
+            {
+                note_gpu_frame();
+                if let Some(light) = &self.light {
+                    light.add_p010(&picture, w, h);
+                }
+                return Frame::P010(picture);
+            }
+        }
+        let (rgba, hdr) = self.pixels(t, sources, pool);
+        if let Some(light) = &self.light {
+            light.add_rgb(&hdr);
+        }
+        match p010.then(|| crate::convert::rgbf_to_p010(&hdr, size.0, size.1)).flatten() {
+            Some(picture) => Frame::P010(picture),
+            None => Frame::Pixels(rgba, hdr),
+        }
+    }
+
     fn gpu_pool(&self, t: Tick) -> Option<&RendererPool> {
         // The registered GPU renderer goes first; `None` (no adapter, a plan the GPU cannot
         // draw, any internal error) falls back to the CPU reference renderer below. A frame the
         // planner hands back as one CPU image anyway (an adjustment layer the GPU can't run, a
-        // complex transition, HDR) does not take a pooled renderer: it would render on the CPU
+        // complex transition) does not take a pooled renderer: it would render on the CPU
         // inside the pool, as many frames at a time as there are renderers instead of one per
         // export thread.
         self.renderer.as_ref().filter(|pool| !filmcraft_render::plan::is_cpu_frame(&self.project, self.seq, t, self.opts, pool.caps))

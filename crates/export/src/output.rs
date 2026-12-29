@@ -89,7 +89,8 @@ impl Out {
 
 fn open_output_file(settings: &ExportSettings, path: &str) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
-    options.read(settings.format.is_mp4_with(settings.effective_multiplexer())).write(true);
+    // (the light level is put in at the end)
+    options.read(settings.format.is_mp4_with(settings.effective_multiplexer()) || settings.signal.content_light != (0, 0)).write(true);
     if settings.exclusive_output {
         options.create_new(true);
     } else {

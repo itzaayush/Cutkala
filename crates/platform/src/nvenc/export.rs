@@ -158,6 +158,16 @@ impl VideoEncoder for NvencEncoder {
         Ok(self.packets(ps))
     }
 
+    fn accepts_p010(&self) -> bool {
+        self.enc.is_ten_bit() && self.signal.matrix == ColorSignal::PQ.matrix
+    }
+
+    fn encode_p010(&mut self, picture: &[u16], index: u64) -> Result<Vec<EncodedPacket>> {
+        let ps = self.enc.encode_p010(picture, index).map_err(|e| ExportError::Encode(format!("NVENC: {e}")))?;
+        filmcraft_export::note_hw_encode_frame();
+        Ok(self.packets(ps))
+    }
+
     fn flush(&mut self) -> Result<Vec<EncodedPacket>> {
         let ps = self.enc.flush().map_err(|e| ExportError::Encode(format!("NVENC: {e}")))?;
         Ok(self.packets(ps))
@@ -467,8 +477,8 @@ mod tests {
         let off = ExportSettings { hardware_encoding: HardwareEncoding::Off, ..ok.clone() };
         assert!(config(Format::Hevc, 1280, 720, FrameRate::FPS_24, &off).is_ok());
         for (what, s) in [
-            ("an unwritable colour signal", ExportSettings { signal: ColorSignal { primaries: 9, transfer: 1, matrix: 1 }, ..ok.clone() }),
-            ("HDR with BT.709 primaries", ExportSettings { signal: ColorSignal { primaries: 1, transfer: 16, matrix: 9 }, ..ok.clone() }),
+            ("an unwritable colour signal", ExportSettings { signal: ColorSignal { primaries: 9, transfer: 1, matrix: 1, ..Default::default() }, ..ok.clone() }),
+            ("HDR with BT.709 primaries", ExportSettings { signal: ColorSignal { primaries: 1, transfer: 16, matrix: 9, ..Default::default() }, ..ok.clone() }),
             ("two-pass", ExportSettings { bitrate_mode: BitrateMode::Vbr2Pass, ..ok.clone() }),
             ("CRF", ExportSettings { bitrate_mode: BitrateMode::Crf, ..ok.clone() }),
             ("analysis pass", ExportSettings { h264_pass: H264Pass::First, ..ok.clone() }),

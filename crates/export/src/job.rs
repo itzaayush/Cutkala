@@ -64,7 +64,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use filmcraft_isobmff::{Brand, Mp4Writer, PcmConfig, SampleEntry, TrackConfig, WriteSample, WriterOptions};
-use filmcraft_project::{ItemId, Project};
+use filmcraft_project::{ItemId, ItemKind, Project};
 use filmcraft_render::SourceProvider;
 use filmcraft_time::FrameRate;
 use rayon::prelude::*;
@@ -72,11 +72,11 @@ use rayon::prelude::*;
 use crate::audio_out::AudioOut;
 use crate::mkv_out::{EncodedAudio, MkvMux};
 use crate::mxf_out::{MxfMux, MxfSetup};
-use crate::pipeline::{Frame, Pipeline};
+use crate::pipeline::{Accepts, Frame, Pipeline};
 use crate::settings::{AudioCodec, BitrateMode, HardwareEncoding};
 use crate::stats::note_hw_resident_frame;
 use crate::{
-    AudioEncoder, ColorSignal, EncodedPacket, EncoderFactory, EncoderFrame, ExportError, ExportSettings, Format, H264Pass, HwEncodeWalk, Out, PrepareAhead,
+    AudioEncoder, ColorSignal, EncodedPacket, EncoderFactory, EncoderFrame, ExportError, ExportSettings, Format, H264Pass, HdrSignal, HwEncodeWalk, Out, PrepareAhead,
     Progress, Report, Result, Stage, VideoEncoder, audio_factories, export_range, frame_span, note_stage, sound_span, timed, video_factories,
 };
 
@@ -123,7 +123,7 @@ struct Handover<'a> {
     prepare: Option<&'a PrepareAhead>,
     /// The frame [`EncoderFrame::index`] counts from.
     f0: i64,
-    accepts_gpu: bool,
+    accepts: Accepts,
     cancel: &'a AtomicBool,
 }
 
@@ -131,7 +131,7 @@ struct Handover<'a> {
 /// pending flag, taken after every frame because it is per thread) or the export was cancelled: the
 /// batch is incomplete.
 fn render_batch(pipe: &Pipeline, f: i64, end: i64, sources: &dyn SourceProvider, to: Handover) -> Option<Vec<Frame>> {
-    let Handover { prepare, f0, accepts_gpu, cancel } = to;
+    let Handover { prepare, f0, accepts, cancel } = to;
     let pending = AtomicBool::new(false);
     let frames: Vec<Frame> = (f..end)
         .into_par_iter()
@@ -140,7 +140,7 @@ fn render_batch(pipe: &Pipeline, f: i64, end: i64, sources: &dyn SourceProvider,
                 pending.store(true, Ordering::Relaxed);
                 return Frame::Pixels(Vec::new(), Vec::new());
             }
-            let frame = pipe.frame_for_encoder(fi, sources, accepts_gpu);
+            let frame = pipe.frame_for_encoder(fi, sources, accepts);
             if filmcraft_media::pending::take() {
                 pending.store(true, Ordering::Relaxed);
             }
@@ -302,6 +302,19 @@ pub(crate) fn hdr_output(working_hdr: bool, sdr: bool, format: Format, hdr_avail
         }
 }
 
+/// `project` with its SDR sequences in an HDR working space.
+fn in_hdr(project: &Project, hdr: HdrSignal) -> Arc<Project> {
+    let mut p = project.clone();
+    let ids: Vec<ItemId> = p.items.iter().filter(|(_, i)| matches!(&i.kind, ItemKind::Sequence(q) if !q.settings.color.working.is_hdr())).map(|(id, _)| *id).collect();
+    for id in ids {
+        if let Some(q) = p.sequence_mut(id) {
+            q.settings.color.working = hdr.working();
+            q.settings.color.sdr_looks = true;
+        }
+    }
+    Arc::new(p)
+}
+
 fn make_venc(settings: &ExportSettings, w: u32, h: u32, rate: FrameRate) -> Result<(Box<dyn VideoEncoder>, Option<String>)> {
     pick_encoder(&video_factories().read().unwrap_or_else(|e| e.into_inner()).clone(), settings.video_format(), w, h, rate, settings)
 }
@@ -377,13 +390,23 @@ impl Exporter {
         let q = project.sequence(seq).ok_or(ExportError::NoSequence)?;
         // HDR sequences export HDR (H.264 / ProRes / DNxHR / APV, and H.265 where a registered encoder
         // writes Main 10) unless SDR is asked for; elsewhere H.265 is tone-mapped 8-bit SDR
-        let pipe = q.settings.color;
-        let hdr_out = hdr_output(pipe.working.is_hdr(), settings.sdr, settings.video_format(), crate::hdr_available);
+        let hdr = settings.hdr.or(HdrSignal::of(q.settings.color.working)).filter(|_| !settings.sdr);
+        let hdr_out = hdr_output(hdr.is_some(), settings.sdr, settings.video_format(), crate::hdr_available);
+        if settings.hdr.is_some() && !settings.sdr && !hdr_out {
+            return Err(ExportError::Unsupported(format!("this computer can't write HDR {} files", settings.video_format().label())));
+        }
         let mut settings = settings.clone();
-        settings.signal = match (hdr_out, pipe.working) {
-            (true, filmcraft_color::WorkingSpace::Rec2100Pq) => ColorSignal::PQ,
-            (true, _) => ColorSignal::HLG,
-            _ => ColorSignal::default(),
+        settings.signal = hdr.filter(|_| hdr_out).map(HdrSignal::signal).unwrap_or_default();
+        if settings.signal.transfer == ColorSignal::PQ.transfer
+            && settings.sink.is_none()
+            && !settings.format.is_mxf()
+            && settings.effective_multiplexer() != crate::Multiplexer::Mkv
+        {
+            settings.signal.content_light = crate::light::PLACEHOLDER;
+        }
+        let project = match hdr {
+            Some(hdr) if hdr_out && !q.settings.color.working.is_hdr() => in_hdr(&project, hdr),
+            _ => project.clone(),
         };
         // bake the derived bitrate / keyframe values in for the encoder factories
         let r = settings.resolve(q.settings.width, q.settings.height, q.settings.frame_rate, q.settings.sample_rate);
@@ -445,7 +468,7 @@ impl Exporter {
             mxf: None,
             mkv: None,
             seq,
-            project: project.clone(),
+            project,
             vt: 0,
             at: None,
             no_edits: NoEdits::default(),
@@ -496,11 +519,32 @@ impl Exporter {
         self.ahead.as_ref().map_or(0, |a| a.frames.len())
     }
 
+    /// Put the measured light level into the finished HDR10 file ([`crate::light`]).
+    fn write_light(&self, w: &mut Out) -> Result<()> {
+        if let (Out::File(w, _), Some(light)) = (w, &self.pipe.light)
+            && self.settings.signal.content_light != (0, 0)
+        {
+            use std::io::Write;
+            w.flush().map_err(|e| ExportError::Io(e.to_string()))?;
+            crate::light::write(w.get_ref(), light.figures()).map_err(ExportError::Io)?;
+        }
+        Ok(())
+    }
+
+    fn accepts(&self) -> Accepts {
+        Accepts { gpu: self.venc.accepts_gpu_rgba8(), p010: self.pipe.hdr_out && self.venc.accepts_p010() }
+    }
+
     /// Frames in the next batch, bounded before Rayon can steal nested frame tasks.
     fn batch_len(&self) -> i64 {
         let batch = self.pipe.render_batch_limit(self.batch);
         if self.overlapping() {
-            overlap_batch(batch, frame_bytes(self.pipe.w, self.pipe.h, self.pipe.float_frames, self.pipe.keeps_rgba_with_floats()), self.budget)
+            let bytes = if self.accepts().p010 {
+                u64::from(self.pipe.w) * u64::from(self.pipe.h) * 3
+            } else {
+                frame_bytes(self.pipe.w, self.pipe.h, self.pipe.float_frames, self.pipe.keeps_rgba_with_floats())
+            };
+            overlap_batch(batch, bytes, self.budget)
         } else {
             batch
         }
@@ -771,6 +815,8 @@ impl Exporter {
                     } else {
                         mux.finish().map_err(io)?
                     };
+                    let mut w = w;
+                    self.write_light(&mut w)?;
                     (w.finish(&self.settings)?, Vec::new())
                 }
             },
@@ -805,7 +851,7 @@ impl Exporter {
     /// Encode (and mux) the batch starting at `self.next`, rendering the one after it meanwhile.
     fn step_batch(&mut self, sources: &dyn SourceProvider, progress: &Progress) -> Result<Step> {
         let prepare = self.venc.prepare_ahead();
-        let to = Handover { prepare: prepare.as_ref(), f0: self.f0, accepts_gpu: self.venc.accepts_gpu_rgba8(), cancel: &progress.cancel };
+        let to = Handover { prepare: prepare.as_ref(), f0: self.f0, accepts: self.accepts(), cancel: &progress.cancel };
         let (f, frames) = match self.ahead.take() {
             Some(a) if a.first == self.next => (a.first, a.frames),
             _ => {
@@ -924,6 +970,11 @@ impl Exporter {
         let index = (f - self.f0) as u64;
         let (rgba, hdr) = match frame {
             Frame::Pixels(rgba, hdr) => (rgba, hdr),
+            Frame::P010(picture) => {
+                let packets = self.venc.encode_p010(&picture, index);
+                filmcraft_frame::pool::recycle_u16(picture);
+                return packets;
+            }
             Frame::Resident(frame) => {
                 if let Some(result) = self.venc.encode_gpu_rgba8(frame.encoder_input(), index) {
                     let packets = result?;
@@ -1105,12 +1156,12 @@ mod tests {
         crate::register_frame_renderer(|| Some(Box::new(PlansOneImage)));
         let settings = ExportSettings { format: Format::H264, include_audio: false, gpu_rendering: crate::GpuRendering::Auto, ..Default::default() };
         let job = Exporter::new(project, seq, &settings, &Progress::default()).unwrap();
-        match job.pipe.frame_for_encoder(job.f0 + 3, &sources, true) {
+        match job.pipe.frame_for_encoder(job.f0 + 3, &sources, Accepts { gpu: true, p010: false }) {
             Frame::Pixels(rgba, hdr) => {
                 assert_eq!(rgba, PIXEL.repeat(320 * 180), "the renderer's picture is the one encoded");
                 assert!(hdr.is_empty());
             }
-            Frame::Resident(_) => panic!("a CPU picture is not resident"),
+            Frame::Resident(_) | Frame::P010(_) => panic!("a CPU picture is not resident"),
         }
         assert_eq!(HANDED_OVER.load(Ordering::Relaxed), 1);
         assert_eq!(DRAWN_AGAIN.load(Ordering::Relaxed), 0, "the host path must not render the frame again");

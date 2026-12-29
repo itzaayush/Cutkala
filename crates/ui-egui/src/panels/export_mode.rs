@@ -8,7 +8,7 @@
 //! `export.quick`).
 //!
 //! Automation ids: `export.fileName`, `export.location`, `export.preset`, `export.preset.more`,
-//! `export.format`, `export.section.<video|audio|multiplexer|captions|effects|metadata>`,
+//! `export.format`, `export.colour`, `export.colour.advice`, `export.section.<video|audio|multiplexer|captions|effects|metadata>`,
 //! `export.video.*`, `export.audio.*`, `export.effects.*`, `export.metadata.*`, `export.range`,
 //! `export.captions.warning` and `export.captions.burn` when the selected range would omit captions,
 //! `export.preview.seek` (integer `frame`), `export.preview.toggle|first|last|stepBack|stepForward`,
@@ -18,7 +18,7 @@
 use filmcraft_engine::export::presets::{DEFAULT_PRESET, preset_key};
 use filmcraft_engine::export::{
     AudioCodec, BitrateMode, ExportSettings, ExrCompression, FieldOrder, Format, GpuRendering, H264Profile, HardwareEncoding, Multiplexer, MxfVideoCodec,
-    Placement, SampleFormat, Scaling, TextOverlay, UncompressedPixelFormat, builtin_presets, format_bytes,
+    HdrSignal, Placement, SampleFormat, Scaling, TextOverlay, UncompressedPixelFormat, builtin_presets, format_bytes,
 };
 use filmcraft_engine::time::{FrameRate, Tick};
 use serde::{Deserialize, Serialize};
@@ -84,6 +84,12 @@ pub struct ExportUi {
     /// The Export page's render queue selection.
     #[serde(skip)]
     pub queue_selection: craft::behavior::Selection<craft::timeline::ui::RenderItemId>,
+    /// The sequence whose HDR setting the colour was last chosen for, and what it was.
+    #[serde(skip)]
+    pub(crate) hdr_for: Option<(u64, bool)>,
+    /// The preset and settings to go back to from HDR.
+    #[serde(skip)]
+    pub(crate) before_hdr: Option<(String, ExportSettings)>,
     /// The export started here whose end the status line still has to tell.
     #[serde(skip)]
     pub(crate) started: Option<u64>,
@@ -118,10 +124,44 @@ impl craft::behavior::Codec for NonBlank {
 }
 
 impl ExportUi {
+    /// Whether the export is HDR, and how, for a sequence that is `seq_hdr` by itself.
+    pub(crate) fn hdr(&self, seq_hdr: Option<HdrSignal>) -> Option<HdrSignal> {
+        self.settings.hdr.or(seq_hdr).filter(|_| !self.settings.sdr)
+    }
+
+    /// Choose standard colour or HDR. HDR may need another format, so standard goes back to what was
+    /// there before it.
+    pub(crate) fn choose_hdr(&mut self, hdr: Option<HdrSignal>) {
+        if hdr.is_some() && self.settings.hdr.is_none() {
+            self.before_hdr = Some((self.preset.clone(), self.settings.clone()));
+        }
+        let instagram = self.preset.strip_suffix(instagram::HDR).unwrap_or(&self.preset);
+        let instagram = instagram::is_preset(instagram).then(|| instagram.to_owned());
+        match (hdr, self.before_hdr.take(), instagram) {
+            (None, Some((preset, settings)), _) => (self.preset, self.settings) = (preset, settings),
+            (_, before, Some(preset)) => {
+                self.before_hdr = before;
+                let name = if hdr.is_some() { format!("{preset}{}", instagram::HDR) } else { preset };
+                if let Some(p) = filmcraft_engine::export::presets::find_builtin(&name) {
+                    (self.preset, self.settings) = (p.name, p.settings);
+                }
+                if hdr == Some(HdrSignal::Pq) {
+                    self.settings.choose_hdr(hdr);
+                }
+            }
+            (_, before, None) => {
+                self.before_hdr = before;
+                self.settings.choose_hdr(hdr);
+            }
+        }
+    }
+
     /// Takes over the state of `old` that is not serialized (the queue selection, the open Preset Manager, the preset
     /// picker): a `ui.set` patch replaces the state through JSON, which leaves these out.
     pub(crate) fn keep_unserialized(&mut self, old: ExportUi) {
         self.queue_selection = old.queue_selection;
+        self.hdr_for = old.hdr_for;
+        self.before_hdr = old.before_hdr;
         self.started = old.started;
         self.toggled_checks = old.toggled_checks;
         self.manager_dialog = old.manager_dialog;
@@ -151,6 +191,8 @@ impl Default for ExportUi {
             quick_preset: String::new(),
             range_for: None,
             queue_selection: Default::default(),
+            hdr_for: None,
+            before_hdr: None,
             started: None,
             toggled_checks: Vec::new(),
             manager_dialog: None,
@@ -171,6 +213,7 @@ pub fn apply_preset(app: &mut FilmcraftApp, name: &str) -> bool {
         Some(p) => {
             app.ui.export.settings = p.settings;
             app.ui.export.preset = p.name;
+            app.ui.export.before_hdr = None;
             true
         }
         None => {
@@ -232,6 +275,15 @@ fn sync_sequence(app: &mut FilmcraftApp) {
     if app.ui.export.location_uses_default || app.ui.export.location.trim().is_empty() {
         app.ui.export.location = default_dir(app).to_string_lossy().into_owned();
         app.ui.export.location_uses_default = true;
+    }
+    // An HDR timeline starts with an HDR export, and one switched back with a standard one.
+    let hdr = app.session.project.sequence(seq).is_some_and(|q| q.settings.hdr);
+    if app.ui.export.hdr_for != Some((seq.0, hdr)) {
+        let was_hdr = app.ui.export.hdr_for.is_some_and(|(_, hdr)| hdr);
+        app.ui.export.hdr_for = Some((seq.0, hdr));
+        if hdr != was_hdr && (!hdr || filmcraft_engine::export::hdr_available(Format::Hevc)) {
+            app.ui.export.choose_hdr(hdr.then_some(HdrSignal::Hlg));
+        }
     }
     // As Premiere does: a sequence with In/Out marks exports that range unless another is chosen.
     // Only when the sequence or its marks change, so a Range picked by hand (or `ui.set`) stays.
@@ -323,6 +375,28 @@ mod mkv_ui_tests {
             assert_eq!(ex.settings.effective_multiplexer(), Multiplexer::Mkv, "{format:?}");
             assert!(output_path(&ex).ends_with("Sequence.mkv"), "{format:?}: {}", output_path(&ex));
         }
+    }
+
+    #[test]
+    fn standard_colour_goes_back_to_what_was_there_before_hdr() {
+        let mut ex = ExportUi::default();
+        ex.settings.bitrate_kbps = 7000;
+        let before = settings_json(&ex.settings);
+        ex.choose_hdr(Some(HdrSignal::Hlg));
+        assert_eq!((ex.settings.format, ex.hdr(None)), (Format::Hevc, Some(HdrSignal::Hlg)));
+        ex.choose_hdr(Some(HdrSignal::Pq));
+        assert_eq!(ex.hdr(None), Some(HdrSignal::Pq));
+        ex.choose_hdr(None);
+        assert_eq!((settings_json(&ex.settings), ex.preset.as_str(), ex.hdr(None)), (before, DEFAULT_PRESET, None));
+
+        // an Instagram preset changes to its twin, whichever was there first
+        let named = |name: &str| filmcraft_engine::export::presets::find_builtin(name).unwrap();
+        let reel = named("Instagram Reel HDR");
+        let mut ex = ExportUi { preset: reel.name, settings: reel.settings, ..Default::default() };
+        ex.choose_hdr(None);
+        assert_eq!((ex.preset.as_str(), settings_json(&ex.settings)), ("Instagram Reel", settings_json(&named("Instagram Reel").settings)));
+        ex.choose_hdr(Some(HdrSignal::Hlg));
+        assert_eq!(ex.preset, "Instagram Reel HDR");
     }
 
     #[test]

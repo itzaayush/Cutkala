@@ -8,7 +8,7 @@ use crate::{Lens, Rig};
 pub fn rig() -> Rig {
     let lens = |front: bool| {
         let from_body = Quat::about(Vec3::Y, if front { 0.0 } else { std::f64::consts::PI }) * Quat::about(Vec3::X, std::f64::consts::FRAC_PI_2);
-        let lens = Lens { center: [0.5013, 0.4992], focal: [0.2719, 0.2719], k: [0.05, -0.01, 0.002, -0.0003, 0.00001], from_body, max_theta: 0.0 };
+        let lens = Lens { center: [0.5013, 0.4992], focal: [0.2719, 0.2719], k: [0.05, -0.01, 0.002, -0.0003, 0.00001], tangential: [0.0; 2], from_body, max_theta: 0.0 };
         Lens { max_theta: crate::osv::usable_angle(&lens), ..lens }
     };
     Rig { lenses: [lens(false), lens(true)] }
@@ -71,7 +71,7 @@ impl Scene {
         (BASE / (self.ball.0.length() - self.ball.1)).atan()
     }
 
-    fn look(&self, from: Vec3, d: Vec3, moment: usize) -> [f32; 3] {
+    fn look(&self, from: Vec3, d: Vec3, moment: f64) -> [f32; 3] {
         let (middle, radius) = self.ball;
         let to = middle - from;
         let along = to.dot(d);
@@ -84,11 +84,11 @@ impl Scene {
             return texture(from + d * away, 3.0 / (1.0 + away * 0.2));
         }
         // the world turns from moment to moment, the ball stays on the camera
-        let turned = Quat::about(Vec3::new(0.2, 0.1, 1.0), moment as f64 * 0.7).rotate(d);
+        let turned = Quat::about(Vec3::new(0.2, 0.1, 1.0), moment * 0.7).rotate(d);
         texture(turned, 7.0)
     }
 
-    fn picture(&self, lens: &Lens, i: usize, moment: usize, side: usize) -> Vec<[f32; 3]> {
+    fn picture(&self, lens: &Lens, i: usize, moment: f64, side: usize) -> Vec<[f32; 3]> {
         let to_body = (self.turns[i] * lens.from_body).inverse();
         let from = Vec3::Y * if i == 0 { -BASE } else { BASE };
         let gain = if i == 0 { self.back_gain } else { [1.0; 3] };
@@ -114,9 +114,13 @@ impl Scene {
     }
 
     pub fn pairs(&self, rig: &Rig, count: usize, side: usize) -> Vec<LensPair> {
+        self.pairs_at(rig, &(0..count).map(|m| m as f64).collect::<Vec<_>>(), side)
+    }
+
+    pub fn pairs_at(&self, rig: &Rig, moments: &[f64], side: usize) -> Vec<LensPair> {
         let pair = |m| LensPair { side, back: self.picture(&rig.lenses[0], 0, m, side), front: self.picture(&rig.lenses[1], 1, m, side) };
         std::thread::scope(|scope| {
-            let threads: Vec<_> = (0..count).map(|m| scope.spawn(move || pair(m))).collect();
+            let threads: Vec<_> = moments.iter().map(|&m| scope.spawn(move || pair(m))).collect();
             threads.into_iter().map(|t| t.join().unwrap()).collect()
         })
     }

@@ -269,7 +269,13 @@ first selected clip with a view. `time` is timeline ticks and defaults to the pl
   `to` (default: the clip's end) in one undo step. `size` is the subject's width as a share of the frame's. Where the subject
   was lost it stops and leaves a marker, "Subject lost".
 - `sphere.measureSeam {item, wait?}` → `{job, item, measured}`: measures the join of the lenses again. It runs by itself once
-  for each recording, and the result is kept in the media cache.
+  for each recording, and the result is kept in the media cache. For Insta360 models other than the X5 it also finds
+  from the picture how the gyro sits in the camera (`crates/sphere/src/axes.rs`).
+
+Insta360's `.insv` files (`crates/codecs/src/insv.rs`) open like DJI's `.OSV`: a track for each lens, both in one picture,
+or a file for each (`…_00_…` and `…_10_…` in one folder; importing either or both gives one item, and an error names the file
+that is missing). The `.lrv` beside it, `LRV_…_01_…` or `LRV_…_11_…`, becomes its proxy. Views start looking out of the lens the
+camera calls its first.
 
 Progress and Cancel of both jobs go through `jobs.list` and `jobs.cancel`. Stitched 360° video that doesn't say what it is
 is switched with `clip.interpretFootage {sphere: equirect|dualFisheye|none}`.
@@ -295,6 +301,16 @@ params the menu entries open dialogs (ids `colorDialog.space.<id>`, `colorDialog
 `lumetri.input_lut`, `lumetri.look_lut`, `lumetri.switch.<section>`, `lumetri.section.<section>`,
 `lumetri.match.*`; HDR scopes: `scopes.hdrWaveform`. `file.exportMedia {sdr: true}` exports an HDR
 sequence as tone-mapped SDR.
+
+**HDR** (`crates/engine/src/hdr.rs`): `sequence.hdr {on?}` makes the active sequence an HDR timeline or a standard one
+again (without `on` it changes over). It is edited and shown as before; its exports are HDR (HLG) where the format can hold
+it, except H.264 ones and those with `sdr`. `sequence.hdrAdvice` and `sequence.hdr` answer `{hdr, advice:
+useful|noHdrClips|notBright|looking, message, canExport}`: whether some clip is brighter than standard colour can show
+(looked up in the background, so ask again after `looking`). `file.exportMedia {hdr: hlg|pq|off}` chooses the colour of
+one export whatever the timeline is (H.264 then becomes H.265 Main 10): SDR clips, titles and LUTs keep their look with white
+at 203 cd/m², and `pq` files carry the MaxCLL and MaxFALL measured on their pictures. Presets: `Instagram Reel HDR`,
+`Instagram Reel Max HDR`, `Instagram Story HDR`, `Match Source – HDR`. In the Export page: `export.colour`,
+`export.colour.advice`.
 
 **Keyboard shortcuts** (`crates/engine/src/shortcuts.rs`): `shortcuts.list {query?, panel?}`,
 `shortcuts.get`, `shortcuts.set {command, keys, panel?, add?, keepConflicts?}`, `shortcuts.clear`,

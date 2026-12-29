@@ -317,6 +317,18 @@ impl filmcraft_export::FrameRenderer for GpuFrameRenderer {
         self.0.render_rgba8(project, seq, t, opts, sources)
     }
 
+    fn render_p010(
+        &mut self,
+        project: &filmcraft_project::Project,
+        seq: filmcraft_project::ItemId,
+        t: filmcraft_time::Tick,
+        opts: filmcraft_render::RenderOptions,
+        sources: &dyn filmcraft_render::SourceProvider,
+        encode: &filmcraft_export::GpuEncodeParams,
+    ) -> Option<(usize, usize, Vec<u16>)> {
+        self.0.render_p010(project, seq, t, opts, sources, encode)
+    }
+
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     fn render_gpu_rgba8(
         &mut self,
