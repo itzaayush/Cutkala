@@ -24,6 +24,7 @@ pub mod image;
 pub mod look_preview;
 pub mod lumetri_cube;
 pub mod lumetri_presets;
+pub mod lumetri_stages;
 pub mod luts;
 pub mod mask;
 pub mod mixer;

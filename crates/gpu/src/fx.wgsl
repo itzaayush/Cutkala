@@ -17,9 +17,10 @@ struct U {
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba32float, write>;
-// Unsharp Mask: the image before blurring.
+// Unsharp Mask: the image before blurring. HSL Secondary: the image its key was made from.
 @group(0) @binding(3) var aux: texture_2d<f32>;
 // LUT pass: the table (the 1D shaper's entries, then the cube's, red fastest; rgb in .xyz).
+// Curves: entry i of curve c in channel c % 4 of element c / 4 * CURVE_N + i.
 @group(0) @binding(4) var<storage, read> lut_data: array<vec4<f32>>;
 
 const OP_BRIGHTNESS_CONTRAST: u32 = 1u;
@@ -58,6 +59,10 @@ const OP_BOKEH: u32 = 34u;
 const OP_BOKEH_UP: u32 = 35u;
 const OP_THREE_WAY: u32 = 36u;
 const OP_LUT: u32 = 37u;
+const OP_GRADE_STAGES: u32 = 40u;
+const OP_HSL_KEY: u32 = 41u;
+const OP_HSL_MEDIAN: u32 = 42u;
+const OP_HSL: u32 = 43u;
 
 fn size() -> vec2<i32> {
     return vec2<i32>(i32(u.i0.y), i32(u.i0.z));
@@ -742,7 +747,8 @@ fn lumetri_op(c: vec3<f32>, p: vec2<i32>) -> vec3<f32> {
 }
 
 // The LUT pass (`LumetriLut::apply`): u.i1.x cube size (0: none), u.i1.y shaper size (0: none),
-// u.i1.z grading mode (as `grade_enc`), u.i1.w mix by u.p0.w (the Look's Intensity); cube domain
+// u.i1.z grading mode (as `grade_enc`), u.i1.w bit 0 mix by u.p0.w (the Look's Intensity), bit 1
+// leave the result encoded for the next pass; cube domain
 // u.p0.xyz … u.p1.xyz, shaper domain u.p2.xyz … u.p3.xyz. Sizes are at least 2 (`gpu_ok`).
 
 // One channel of `Lut1d::apply`.
@@ -817,10 +823,217 @@ fn lut_op(c: vec3<f32>) -> vec3<f32> {
         lk = lut_apply(max(v / m, vec3(0.0))) * m;
     }
     var o = lk;
-    if u.i1.w != 0u {
+    if (u.i1.w & 1u) != 0u {
         o = v + (lk - v) * u.p0.w;
     }
+    if (u.i1.w & 2u) != 0u {
+        return o;
+    }
     return grade_dec(o);
+}
+
+// Look, wheels and curves (`lumetri_stages::Advanced::apply`): u.i1.x flags (1 wheels, 2 the input
+// is the grading signal, 256 << c curve c), u.i1.y the menu's look, u.i1.z grading mode.
+const CURVE_N: u32 = 1024u;
+const CURVE_HVS: u32 = 4u;
+const CURVE_HVH: u32 = 5u;
+const CURVE_HVL: u32 = 6u;
+const CURVE_LVS: u32 = 7u;
+const CURVE_SVS: u32 = 8u;
+
+fn has_curve(c: u32) -> bool {
+    return (u.i1.x & (256u << c)) != 0u;
+}
+
+fn curve(c: u32, x: f32) -> f32 {
+    let row = c / 4u * CURVE_N;
+    let ch = c % 4u;
+    let last = CURVE_N - 1u;
+    if u.i1.z != 0u && x > 1.0 {
+        return lut_data[row + last][ch] + (x - 1.0);
+    }
+    let p = clamp(x, 0.0, 1.0) * f32(last);
+    let i = min(u32(p), last);
+    let a = lut_data[row + i][ch];
+    let b = lut_data[row + min(i + 1u, last)][ch];
+    return a + (b - a) * (p - f32(i));
+}
+
+fn look_curve(v: vec3<f32>, k: f32) -> vec3<f32> {
+    let x = clamp(v, vec3(0.0), vec3(1.0));
+    return x + (x * x * (vec3(3.0) - 2.0 * x) - x) * k;
+}
+
+// `effects::apply_look`
+fn apply_look(look: u32, c: vec3<f32>) -> vec3<f32> {
+    let l = luma709(c);
+    let grey = vec3(l);
+    switch look {
+        case 1u: { return look_curve(c + vec3(0.0, 0.08, 0.1) * (1.0 - l) + vec3(0.1, 0.04, -0.06) * l, 0.35); }
+        case 2u: {
+            let w = c * vec3(1.06, 1.0, 0.9) + vec3(0.02, 0.01, 0.0);
+            return (w + (grey - w) * 0.15) * 0.94 + vec3(0.04);
+        }
+        case 3u: { return look_curve(c * vec3(0.9, 0.98, 1.1) + vec3(0.0, 0.0, 0.02), 0.2); }
+        case 4u: { return look_curve(c + (grey - c) * 0.55, 0.6); }
+        case 5u: { return vec3(0.08) + (c + (grey - c) * 0.25) * 0.84; }
+        case 6u: { return look_curve(grey, 0.3); }
+        case 7u: { return look_curve(c * vec3(1.1, 1.02, 0.82) + vec3(0.03, 0.01, 0.0), 0.15); }
+        case 8u: { return c * vec3(0.75, 0.85, 1.15) * 0.8; }
+        default: { return c; }
+    }
+}
+
+// `effects::within_unit`'s scale: 1 for SDR, whose signal is clamped instead
+fn unit_scale(v: vec3<f32>) -> f32 {
+    if u.i1.z == 0u {
+        return 1.0;
+    }
+    return max(max(max(v.x, v.y), v.z), 1.0);
+}
+
+fn to_unit(v: vec3<f32>, scale: f32) -> vec3<f32> {
+    if u.i1.z == 0u {
+        return clamp(v, vec3(0.0), vec3(1.0));
+    }
+    return max(v / scale, vec3(0.0));
+}
+
+fn grade_stages(c: vec3<f32>) -> vec3<f32> {
+    var v = c;
+    if (u.i1.x & 2u) == 0u {
+        v = grade_enc(c);
+    }
+    if u.i1.y != 0u {
+        var lk: vec3<f32>;
+        if u.i1.z == 0u {
+            lk = apply_look(u.i1.y, v);
+        } else {
+            let m = unit_scale(v);
+            lk = apply_look(u.i1.y, to_unit(v, m)) * m;
+        }
+        v = v + (lk - v) * u.p0.w;
+    }
+    if (u.i1.x & 1u) != 0u {
+        let l = clamp(luma709(v), 0.0, 1.0);
+        let wsh = (1.0 - l) * (1.0 - l);
+        let whi = l * l;
+        let wmid = max(1.0 - wsh - whi, 0.0);
+        v = (v + u.p0.xyz * wsh + u.p1.xyz * wmid) * (vec3(1.0) + u.p2.xyz * whi);
+    }
+    if has_curve(0u) {
+        v = vec3(curve(0u, v.x), curve(0u, v.y), curve(0u, v.z));
+    }
+    if has_curve(1u) { v.x = curve(1u, v.x); }
+    if has_curve(2u) { v.y = curve(2u, v.y); }
+    if has_curve(3u) { v.z = curve(3u, v.z); }
+    if (u.i1.x >> 12u) != 0u {
+        let m = unit_scale(v);
+        let q = to_unit(v, m);
+        let h0 = rgb_to_hsl(q);
+        var h = h0;
+        if has_curve(CURVE_HVH) { h.x = fract_euclid(h.x + (curve(CURVE_HVH, h0.x) - 0.5)); }
+        var sm = 1.0;
+        if has_curve(CURVE_HVS) { sm *= curve(CURVE_HVS, h0.x) * 2.0; }
+        if has_curve(CURVE_LVS) { sm *= curve(CURVE_LVS, h0.z) * 2.0; }
+        if has_curve(CURVE_SVS) { sm *= curve(CURVE_SVS, h0.y) * 2.0; }
+        h.y = clamp(h.y * sm, 0.0, 1.0);
+        if has_curve(CURVE_HVL) { h.z = clamp(h.z + (curve(CURVE_HVL, h0.x) - 0.5) * 0.5, 0.0, 1.0); }
+        v = hsl_to_rgb(h.x, h.y, h.z) * m;
+    }
+    return grade_dec(v);
+}
+
+// HSL Secondary (`lumetri_stages::Secondary`): p0 = hue, hue range, saturation min, luma min;
+// p1 = luma max, soften, hue shift, saturation; p2.xy = temperature, tint; u.i1.z grading mode.
+
+// `Secondary::key` of the grading signal `v`
+fn hsl_key(v: vec3<f32>) -> f32 {
+    let h = rgb_to_hsl(to_unit(v, unit_scale(v)));
+    let soft = u.p1.y;
+    let d = abs(h.x - u.p0.x);
+    let mh = 1.0 - clamp((min(d, 1.0 - d) - u.p0.y / 2.0) / soft, 0.0, 1.0);
+    var ms = 1.0;
+    if u.p0.z > 0.0 { ms = clamp((h.y - u.p0.z) / soft, 0.0, 1.0); }
+    var above_min = 1.0;
+    if u.p0.w > 0.0 { above_min = clamp((h.z - u.p0.w) / soft, 0.0, 1.0); }
+    var below_max = 1.0;
+    if u.p1.x < 1.0 { below_max = clamp((u.p1.x - h.z) / soft, 0.0, 1.0); }
+    return mh * ms * min(above_min, below_max);
+}
+
+// The median of the key around `p` (`median_filter`: the upper middle of the samples inside the
+// picture). Each round splits them by the value of one, so no array is written (which FXC, wgpu's
+// compiler on DX12 without dxcompiler.dll, handles badly).
+fn hsl_median(p: vec2<i32>) -> f32 {
+    let r = vec2(i32(u.i1.x));
+    let lo = max(p - r, vec2(0));
+    let hi = min(p + r, size() - vec2(1));
+    let n = (hi.x - lo.x + 1) * (hi.y - lo.y + 1);
+    let k = n / 2;
+    var below = -1.0;
+    var above = 2.0;
+    var pivot = ld(p).x;
+    for (var round = 0; round < n; round++) {
+        var less = 0;
+        var same = 0;
+        // the next value to split by, on either side: any sample, taken out of reading order so a
+        // smooth ramp takes few rounds too
+        var under = pivot;
+        var over = pivot;
+        var under_rank = 1000;
+        var over_rank = 1000;
+        var rank = 0;
+        for (var y = lo.y; y <= hi.y; y++) {
+            for (var x = lo.x; x <= hi.x; x++) {
+                let v = ld(vec2(x, y)).x;
+                rank = (rank + 37) % 101;
+                if v < pivot {
+                    less++;
+                    if v > below && rank < under_rank {
+                        under = v;
+                        under_rank = rank;
+                    }
+                } else if v > pivot {
+                    if v < above && rank < over_rank {
+                        over = v;
+                        over_rank = rank;
+                    }
+                } else {
+                    same++;
+                }
+            }
+        }
+        if k < less {
+            above = pivot;
+            pivot = under;
+        } else if k < less + same {
+            break;
+        } else {
+            below = pivot;
+            pivot = over;
+        }
+    }
+    return pivot;
+}
+
+// The correction inside the key `m`, or a view of it (u.i1.x)
+fn hsl_correct(c: vec3<f32>, m: f32) -> vec3<f32> {
+    let v = grade_enc(c);
+    let scale = unit_scale(v);
+    let q = to_unit(v, scale);
+    let h = rgb_to_hsl(q);
+    switch u.i1.x {
+        case 1u: { return grade_dec(vec3(h.z) + (q - vec3(h.z)) * m); }
+        case 2u: { return grade_dec(q * m); }
+        case 3u: { return grade_dec(vec3(m)); }
+        default: {
+            let turned = hsl_to_rgb(fract_euclid(h.x + u.p1.z), clamp(h.y * u.p1.w, 0.0, 1.0), h.z);
+            let c2 = turned * vec3(1.0 + 0.25 * u.p2.x, 1.0 - 0.2 * u.p2.y, 1.0 - 0.25 * u.p2.x);
+            let o = q + (c2 - q) * m;
+            return grade_dec(select(o, o * scale, u.i1.x == 0u));
+        }
+    }
 }
 
 // One output pixel of every op but the running-sum box blur.
@@ -1017,6 +1230,47 @@ fn pixel(op: u32, p: vec2<i32>) -> vec4<f32> {
                 return o;
             }
             return vec4(lut_op(o.rgb / a) * a, a);
+        }
+        case OP_GRADE_STAGES: {
+            let o = ld(p);
+            let a = o.a;
+            if a <= 1e-6 {
+                return o;
+            }
+            return vec4(grade_stages(o.rgb / a) * a, a);
+        }
+        case OP_HSL_KEY: {
+            let o = ld(p);
+            if o.a <= 1e-6 {
+                return vec4(0.0);
+            }
+            return vec4(hsl_key(grade_enc(o.rgb / o.a)));
+        }
+        case OP_HSL_MEDIAN: {
+            let m = ld(p).x;
+            return vec4(m + (hsl_median(p) - m) * u.p0.x);
+        }
+        case OP_HSL: {
+            // the key comes refined in `src`, or is made here
+            let refined = u.i1.y != 0u;
+            var o: vec4<f32>;
+            if refined {
+                o = textureLoad(aux, p, 0);
+            } else {
+                o = ld(p);
+            }
+            let a = o.a;
+            if a <= 1e-6 {
+                return o;
+            }
+            let c = o.rgb / a;
+            var m: f32;
+            if refined {
+                m = ld(p).x;
+            } else {
+                m = hsl_key(grade_enc(c));
+            }
+            return vec4(hsl_correct(c, m) * a, a);
         }
         default: {
             let o = ld(p);

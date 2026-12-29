@@ -696,16 +696,6 @@ fn hostile_parameters_are_bounded() {
 #[test]
 fn lumetri_unsupported_sections_fall_back() {
     let (w, h) = (40usize, 24usize);
-    // sharpen > 0 with an input LUT: the LUT runs on the GPU, Sharpen does not
-    let e = effect("lumetri", &[("sharpen", fl(10.0)), ("input_lut", ParamValue::Text("builtin:slog3-sgamut3cine-to-rec709".into()))]);
-    let op = FxOp::eval(&e, &cx(Tick::ZERO, 1.0), w, h);
-    assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()), "sharpen > 0 must fall back to CPU");
-
-    // sharpen alone
-    let e = effect("lumetri", &[("sharpen", fl(20.0))]);
-    let op = FxOp::eval(&e, &cx(Tick::ZERO, 1.0), w, h);
-    assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()));
-
     // LUT references that name no LUT (a file name, a library entry that is gone) apply none, on
     // the CPU too, so they stay on the GPU
     for (id, spec) in [("input_lut", "test.cube"), ("look_lut", "look.cube"), ("look_lut", "lib:gone")] {
@@ -732,41 +722,102 @@ fn lumetri_unsupported_sections_fall_back() {
     assert!(!lumetri_lut(cube(flat), None).gpu_ok());
     assert!(!lumetri_lut(cube(filmcraft_color::Lut3d::identity(5)), Some(f32::NAN)).gpu_ok());
 
-    // look > 0
-    let e = effect("lumetri", &[("look", ch(1))]);
-    let op = FxOp::eval(&e, &cx(Tick::ZERO, 1.0), w, h);
-    assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()));
+    // numbers the later passes can't take
+    for params in [
+        vec![("curve_luma", ParamValue::Curve(vec![[0.0, f32::NAN], [1.0, 0.9]]))],
+        vec![("wheel_shadows", pt(f64::NAN, 0.0)), ("wheel_midtones_l", fl(20.0))],
+        vec![("wheel_midtones_l", fl(f64::INFINITY))],
+    ] {
+        let op = FxOp::eval(&effect("lumetri", &params), &cx(Tick::ZERO, 1.0), w, h);
+        assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()), "{params:?}");
+    }
+    let e = effect("lumetri", &[("hsl_on", ParamValue::Bool(true)), ("hsl_hue", fl(f64::NAN))]);
+    assert!(FxOp::eval(&e, &cx(Tick::ZERO, 1.0), w, h).is_some_and(|o| !o.gpu_ok()));
+}
 
-    // curve_luma modified
-    let e = effect("lumetri", &[("curve_luma", ParamValue::Curve(vec![[0.0, 0.1], [1.0, 0.9]]))]);
-    let op = FxOp::eval(&e, &cx(Tick::ZERO, 1.0), w, h);
-    assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()));
+/// Look, wheels, curves, HSL Secondary (with its key refined and in every view) and Sharpen, alone
+/// and together, match the CPU in SDR and in the HDR working spaces.
+#[test]
+fn lumetri_later_sections_match_cpu() {
+    let Some((dev, q)) = device() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    later_sections_match_cpu(&dev, &q);
+}
 
-    // hue_vs_sat non-empty
-    let e = effect("lumetri", &[("hue_vs_sat", ParamValue::Curve(vec![[0.5, 0.5]]))]);
-    let op = FxOp::eval(&e, &cx(Tick::ZERO, 1.0), w, h);
-    assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()));
+#[cfg(windows)]
+#[test]
+fn lumetri_later_sections_match_cpu_with_fxc() {
+    let Some((dev, q)) = fxc_device() else {
+        eprintln!("no DX12 adapter; skipping");
+        return;
+    };
+    later_sections_match_cpu(&dev, &q);
+}
 
-    // wheel offset
-    let e = effect("lumetri", &[("wheel_shadows", pt(0.5, 0.0))]);
-    let op = FxOp::eval(&e, &cx(Tick::ZERO, 1.0), w, h);
-    assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()));
-
-    // wheel lightness
-    let e = effect("lumetri", &[("wheel_midtones_l", fl(20.0))]);
-    let op = FxOp::eval(&e, &cx(Tick::ZERO, 1.0), w, h);
-    assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()));
-
-    // HSL secondary on
-    let e = effect("lumetri", &[("hsl_on", ParamValue::Bool(true))]);
-    let op = FxOp::eval(&e, &cx(Tick::ZERO, 1.0), w, h);
-    assert!(op.as_ref().is_some_and(|o| !o.gpu_ok()));
-
-    // HDR still falls back for the sections the shader does not have
-    let mut cx_hdr = cx(Tick::ZERO, 1.0);
-    cx_hdr.working = filmcraft_color::WorkingSpace::Rec2100Hlg;
-    let e = effect("lumetri", &[("sharpen", fl(20.0))]);
-    assert!(FxOp::eval(&e, &cx_hdr, w, h).is_some_and(|o| !o.gpu_ok()));
+fn later_sections_match_cpu(dev: &wgpu::Device, q: &wgpu::Queue) {
+    let mut c = GpuCompositor::new(dev, q);
+    assert!(c.fx.is_some(), "the effect stage did not build on this device");
+    let (w, h) = (67u32, 41u32);
+    let px = picture(w, h);
+    let frame = VideoFrame::rgba_f32(w, h, px.clone());
+    let curve = |p: &[[f32; 2]]| ParamValue::Curve(p.to_vec());
+    let on = ("hsl_on", ParamValue::Bool(true));
+    let bend = [[0.0, 0.05], [0.3, 0.2], [0.7, 0.85], [1.0, 0.95]];
+    let key = [("hsl_hue", fl(120.0)), ("hsl_hue_range", fl(90.0)), ("hsl_sat_min", fl(10.0)), ("hsl_luma_min", fl(5.0)), ("hsl_luma_max", fl(90.0))];
+    let fix = [("hsl_temp", fl(40.0)), ("hsl_tint", fl(-30.0)), ("hsl_sat", fl(160.0)), ("hsl_hue_shift", fl(35.0))];
+    let keyed = |more: &[(&'static str, ParamValue)]| -> Vec<(&'static str, ParamValue)> {
+        std::iter::once(&on).chain(&key).chain(&fix).chain(more).cloned().collect()
+    };
+    let mut cases: Vec<Vec<(&'static str, ParamValue)>> = (1..=8).map(|look| vec![("look", ch(look)), ("look_intensity", fl(80.0))]).collect();
+    cases.extend([
+        vec![("wheel_shadows", pt(0.5, 0.2)), ("wheel_midtones_l", fl(20.0)), ("wheel_highlights", pt(-0.3, 0.4)), ("wheel_highlights_l", fl(-15.0))],
+        vec![("curve_luma", curve(&bend))],
+        vec![("curve_red", curve(&bend)), ("curve_green", curve(&[[0.0, 0.2], [1.0, 0.8]])), ("curve_blue", curve(&[[0.2, 0.0], [0.8, 1.0]]))],
+        vec![("hue_vs_sat", curve(&[[0.1, 0.9], [0.6, 0.2]])), ("hue_vs_hue", curve(&[[0.3, 0.6], [0.8, 0.45]])), ("hue_vs_luma", curve(&[[0.5, 0.7]]))],
+        vec![("luma_vs_sat", curve(&[[0.0, 0.8], [1.0, 0.1]])), ("sat_vs_sat", curve(&[[0.2, 0.9], [0.9, 0.3]]))],
+        keyed(&[]),
+        keyed(&[("hsl_show_mask", ch(1))]),
+        keyed(&[("hsl_show_mask", ch(2))]),
+        keyed(&[("hsl_show_mask", ch(3)), ("hsl_denoise", fl(100.0))]),
+        keyed(&[("hsl_denoise", fl(60.0))]),
+        keyed(&[("hsl_blur", fl(15.0))]),
+        keyed(&[("hsl_denoise", fl(30.0)), ("hsl_blur", fl(40.0))]),
+        vec![("sharpen", fl(60.0))],
+        vec![("sharpen", fl(-40.0))],
+        keyed(&[
+            ("look_lut", ParamValue::Text("builtin:look-teal-orange".into())),
+            ("look_intensity", fl(60.0)),
+            ("exposure", fl(0.4)),
+            ("contrast", fl(20.0)),
+            ("curve_luma", curve(&bend)),
+            ("wheel_midtones", pt(0.2, -0.3)),
+            ("hue_vs_sat", curve(&[[0.1, 0.9], [0.6, 0.2]])),
+            ("hsl_blur", fl(10.0)),
+            ("sharpen", fl(30.0)),
+        ]),
+    ]);
+    let mut failures = Vec::new();
+    for working in [filmcraft_color::WorkingSpace::Rec709, filmcraft_color::WorkingSpace::Rec2100Hlg, filmcraft_color::WorkingSpace::Rec2100Pq] {
+        let cxw = FxCtx { working, ..cx(Tick::ZERO, 1.0) };
+        for params in &cases {
+            let op = FxOp::eval(&effect("lumetri", params), &cxw, w as usize, h as usize).expect("lumetri op");
+            assert!(op.gpu_ok(), "{working:?} {params:?}: not GPU-capable");
+            let mut cpu = filmcraft_render::Image { w: w as usize, h: h as usize, px: px.clone() };
+            op.apply(&mut cpu);
+            assert_ne!(cpu.px, px, "{params:?} changed nothing");
+            let (_, _, gpu) = c.effect_image(&frame, &LayerFx { size: (w, h), decimation: 1, turns: 0, ops: vec![op] }).expect("effect image");
+            let (worst, flips) = compare(&cpu.px, &gpu);
+            eprintln!("{working:?} {params:?}: max rel diff {worst:.2e}, {:.3}% flipped", flips * 100.0);
+            // the key itself, shown as PQ light, magnifies the last bits of a near-grey pixel's hue
+            let mask_as_pq = working == filmcraft_color::WorkingSpace::Rec2100Pq && params.iter().any(|(id, v)| *id == "hsl_show_mask" && *v == ch(3));
+            if worst > EXACT * if mask_as_pq { 40.0 } else { 10.0 } || flips > 0.0 {
+                failures.push(format!("{working:?} {params:?}: {worst:.2e}, flips {flips:.4}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "Color Grading differs from the CPU:\n{}", failures.join("\n"));
 }
 
 /// Lumetri's basic, creative and vignette sections in an HDR working space (the PQ / HLG grading
