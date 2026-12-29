@@ -573,3 +573,34 @@ fn concurrent_writers_of_one_name_each_keep_their_version() {
     assert!(stray.is_empty(), "no staging files left: {stray:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Edits that keep coming never leave the recovery copy more than 5 seconds behind, whether the
+/// project was saved before or not (Cutkala story 10.2).
+#[test]
+fn a_kill_costs_at_most_five_seconds_while_edits_keep_coming() {
+    for saved in [false, true] {
+        let d = temp_dir(&format!("bound-{saved}"));
+        let mut s = demo();
+        // the app's own timing, not the tests' short one
+        s.start_autosave(autosave::AutosaveConfig::new(&d)).unwrap();
+        if saved {
+            s.execute("file.saveAs", json!({"path": d.join("film.cutkala").to_string_lossy()})).unwrap();
+        }
+        let (t0, mut made, mut worst) = (std::time::Instant::now(), Vec::new(), std::time::Duration::ZERO);
+        let mut seen = false;
+        while t0.elapsed() < std::time::Duration::from_secs(8) {
+            s.execute("playhead.set", json!({"frame": made.len()})).unwrap();
+            s.execute("markers.add", json!({"target": "program"})).unwrap();
+            made.push((s.revision, std::time::Instant::now()));
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let kept = journaled(&mut s);
+            seen |= kept > 0;
+            if let Some((_, at)) = made.iter().find(|(revision, _)| *revision > kept) {
+                worst = worst.max(at.elapsed());
+            }
+        }
+        assert!(seen && worst < std::time::Duration::from_millis(4500), "saved before: {saved}, up to {worst:?} of work was in no file");
+        s.shutdown();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
