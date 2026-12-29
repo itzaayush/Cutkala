@@ -75,11 +75,12 @@ fn mode_switch(app: &mut FilmcraftApp, ui: &mut egui::Ui, project_open: bool) {
     let out = Board::new(tl!("Mode"), vec2(x + INSET, SWITCH), &cards).tabs().show(ui);
     let track = out.response.rect;
     let t = brush.tokens().clone();
-    brush.fill(track, SWITCH / 2.0, t.color.surface.panel);
+    // let into the bar, with the marker standing in it
+    brush.fill(track, SWITCH / 2.0, t.color.surface.background);
     let shown = MODES.iter().position(|mode| *mode == app.ui.mode).unwrap_or_default();
     let place = |at: usize| cards[at].rect.translate(track.min.to_vec2());
     let marker = glide(ui, out.response.id.with("marker"), cards[shown].rect, 180.0, MotionKind::Travel).translate(track.min.to_vec2());
-    brush.fill(marker, marker.height() / 2.0, t.color.state.selected);
+    brush.fill(marker, marker.height() / 2.0, t.color.surface.raised);
     for (at, mode) in MODES.iter().enumerate() {
         let (rect, lit) = (place(at), out.lit[at]);
         let ink = if !cards[at].enabled {
