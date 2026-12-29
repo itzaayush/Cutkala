@@ -273,6 +273,7 @@ pub(crate) const CLIP_MENU: &[&[(&str, &str)]] = &[
     &[("Add Marker", "markers.add")],
     &[("Cross Dissolve on Cuts", "sequence.dissolveCuts"), ("Dip to Black on Cuts", "sequence.dipCuts")],
     &[("Speed", QUICK_SPEED), ("Speed/Duration…", "clip.speedDuration"), ("Scene Edit Detection…", "clip.sceneEditDetection")],
+    &[("Steady", "picture.steady"), ("Remove Background", "picture.background")],
     &[("Lower Music Under Speech", "essentialSound.duckMusic")],
     &[
         ("Frame Hold Options…", "clip.frameHoldOptions"),
@@ -305,6 +306,8 @@ fn clip_nodes(app: &FilmcraftApp, clip: Option<ClipId>) -> Vec<Node> {
                     "edit.label" => label_node(app, label, any),
                     "clip.multicam" => multicam_nodes(app, label, &picked),
                     QUICK_SPEED => speed_node(label, &picked),
+                    "picture.steady" => crate::panels::picture::steady_node(app, &picked),
+                    "picture.background" => crate::panels::picture::background_node(app, &picked),
                     _ => {
                         let key = format!("timeline.clipMenu.{cmd}");
                         let enabled = any && app.session.is_enabled(cmd);

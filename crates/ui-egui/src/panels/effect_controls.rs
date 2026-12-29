@@ -342,6 +342,9 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
             keyframes.set(Some(Keyframes { area, shown, view, lanes, playhead }));
         })
         .show_at(ui, rect, |ui, _| {
+            if let Some((_, item, _)) = clips.iter().find(|c| c.2 == TrackKind::Video) {
+                crate::panels::picture::notices(app, ui, item);
+            }
             let area = zoom::KeyframeArea::new(*clip, range, ui.available_width() - list);
             let shown = area.view(app);
             let mut view = shown;

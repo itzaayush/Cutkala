@@ -5,7 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use filmcraft_export::Progress;
 use filmcraft_media::{SharedSource, cancel};
@@ -194,6 +194,19 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Run `f` on threads kept for finding.
+fn apart<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    static THREADS: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    let threads = THREADS.get_or_init(|| {
+        let n = std::thread::available_parallelism().map_or(4, |n| n.get() / 2).clamp(4, 8);
+        rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("cutkala-find-{i}")).build().ok()
+    });
+    match threads {
+        Some(t) => t.install(f),
+        None => f(),
+    }
+}
+
 /// Parts someone set out to find: those not found when it is dropped are there for others to find.
 struct Claim<'a> {
     store: &'a Store,
@@ -325,7 +338,8 @@ impl Store {
         let first = near.map_or(all.start, |t| file.part(what, t)).clamp(all.start, all.end - 1);
         let missing: Vec<u32> = (first..all.end).chain(all.start..first).filter(|p| !self.is_known(file, what, *p)).collect();
         let rate = file.open()?.info().frame_rate().as_f64();
-        let pictures = missing.len() as f64 * what.part_length() as f64 / TICKS_PER_SECOND as f64 * rate;
+        let seconds = |p: u32| Tick(what.part_length().min(file.length.0 - i64::from(p) * what.part_length()).max(0)).seconds();
+        let pictures = missing.iter().map(|p| seconds(*p)).sum::<f64>() * rate;
         prog.total.store(pictures.max(1.0) as u64, Ordering::Relaxed);
         let mut i = 0;
         while let Some(start) = missing.get(i).copied() {
@@ -356,7 +370,17 @@ impl Store {
         self.changed.notify_all();
     }
 
+    /// [`Self::find_here`] on threads of its own: those that render share a pool, and all of them may be waiting
+    /// for what is found here.
     fn find(&self, claim: &Claim, maker: Option<&(Maker, Option<PathBuf>)>, prog: Option<&Progress>) -> Result<(), String> {
+        let context = cancel::Context::current();
+        std::thread::scope(|scope| {
+            let found = scope.spawn(|| apart(|| context.run(|| self.find_here(claim, maker, prog))));
+            found.join().unwrap_or_else(|_| Err("the footage could not be looked through".into()))
+        })
+    }
+
+    fn find_here(&self, claim: &Claim, maker: Option<&(Maker, Option<PathBuf>)>, prog: Option<&Progress>) -> Result<(), String> {
         let stopped = || prog.is_some_and(|p| p.cancel.load(Ordering::Relaxed)) || cancel::cancelled();
         let step = || {
             if let Some(p) = prog {
@@ -432,10 +456,12 @@ impl Store {
         };
         let done = std::thread::scope(|scope| {
             let walk = scope.spawn(move || {
-                context.run(|| {
-                    filmcraft_media::walk(&*src, from, to, width, &mut |time, frame, turns| {
-                        let frame = if turns == 0 { frame } else { frame.rotated(turns) };
-                        tx.send((time, frame.width as usize, frame.height as usize, frame.to_rgba8())).is_ok()
+                apart(|| {
+                    context.run(|| {
+                        filmcraft_media::walk(&*src, from, to, width, &mut |time, frame, turns| {
+                            let frame = if turns == 0 { frame } else { frame.rotated(turns) };
+                            tx.send((time, frame.width as usize, frame.height as usize, frame.to_rgba8())).is_ok()
+                        })
                     })
                 })
             });

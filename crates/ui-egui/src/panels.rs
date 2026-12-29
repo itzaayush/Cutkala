@@ -69,6 +69,7 @@ pub mod settings;
 pub(crate) mod shortcuts;
 pub mod slip_monitor;
 pub mod speech_model;
+pub mod picture;
 pub mod sphere;
 pub(crate) mod sphere_look;
 pub mod text;

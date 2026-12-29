@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use filmcraft_render::matte::{Maker, Mask, Matter};
+use filmcraft_render::matte::{Maker, Mask, Matter, Subject};
 use wgpu::util::DeviceExt;
 
 mod onnx;
@@ -474,7 +474,7 @@ fn open(path: Option<&Path>) -> Option<Result<Box<dyn Matter>, String>> {
 }
 
 /// The network as a way of finding people, for a downloaded model.
-pub const PERSON_FINDER: Maker = Maker { id: "modnet", model: true, open };
+pub const PERSON_FINDER: Maker = Maker { id: "modnet", subject: Subject::Person, model: true, open };
 
 #[cfg(test)]
 mod tests {

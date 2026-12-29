@@ -141,6 +141,7 @@ fn remove_background() -> EffectDef {
         "Remove Background",
         KEYING,
         vec![
+            ch("keep", "Keep", &["Person", "Main Object"], 0),
             ch("show", "Show Instead", &["Transparent", "Blur", "Color"], 0),
             col("color", "Color", [0.1, 0.1, 0.12, 1.0]),
             f("blur", "Blur Amount", 40.0, 0.0, 100.0, "%"),

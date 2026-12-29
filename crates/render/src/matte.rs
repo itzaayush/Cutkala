@@ -313,9 +313,18 @@ pub trait Matter: Send {
     fn restart(&mut self) {}
 }
 
-/// A way of finding people that this computer may have.
+/// What is to stay of a picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Subject {
+    Person,
+    /// Whatever stands out.
+    Object,
+}
+
+/// A way of finding people or objects that this computer may have.
 #[derive(Clone, Copy)]
 pub struct Maker {
+    pub subject: Subject,
     /// Names the masks it makes, which are kept apart from those of others.
     pub id: &'static str,
     /// Whether it reads a downloaded model.

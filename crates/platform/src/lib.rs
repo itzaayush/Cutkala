@@ -74,6 +74,9 @@ pub mod metal_surface;
 pub mod videotoolbox;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
+pub mod vision;
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 pub mod videotoolbox_encode;
 
 pub use hybrid::HybridDecoder;
@@ -92,6 +95,8 @@ pub enum Availability {
 /// with physical RAM (call once at startup; repeated calls are harmless). Streams they do not
 /// take, and every stream while hardware decoding is Off, keep using FilmCraft's own decoders.
 pub fn register() -> Availability {
+    #[cfg(target_os = "macos")]
+    vision::register();
     filmcraft_export::register_space_probe(storage::free_space);
     static MEM_BUDGET_INIT: std::sync::Once = std::sync::Once::new();
     MEM_BUDGET_INIT.call_once(|| {

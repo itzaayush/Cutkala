@@ -30,6 +30,11 @@ pub fn steady_of(item: &TrackItem) -> Option<(u32, f64)> {
     on(item, STEADY).map(|e| (choice(e, "amount"), e.f64_at("smoothness", Tick::ZERO)))
 }
 
+/// Whether what a [`background_of`] effect keeps is whatever stands out, not only people.
+pub fn keeps_objects(e: &EffectInstance) -> bool {
+    choice(e, "keep") == 1
+}
+
 /// The effect that takes `item`'s background away, and what it shows instead (Transparent, Blur, Color).
 pub fn background_of(item: &TrackItem) -> Option<(&EffectInstance, u32)> {
     on(item, BACKGROUND).map(|e| (e, choice(e, "show")))

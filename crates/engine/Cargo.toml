@@ -54,6 +54,7 @@ craft-docx = { workspace = true }
 craft-wordmodel = { workspace = true }
 craft-xml = { workspace = true }
 craft-zip = { workspace = true }
+rayon = { workspace = true }
 web-time = "1"
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 
@@ -64,7 +65,6 @@ dirs = "7"
 filmcraft-testkit = { workspace = true }
 tempfile = "3"
 filmcraft-audio-dsp = { workspace = true, features = ["test-util"] }
-rayon = { workspace = true }
 filmcraft-dng = { workspace = true, features = ["writer"] }
 # Matroska files with a Dolby Vision configuration for the Dolby Vision tests
 filmcraft-matroska = { workspace = true }

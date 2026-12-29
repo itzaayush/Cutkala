@@ -68,7 +68,7 @@ fn effects_list_reports_folders_and_badges() {
     let n =
         arr.iter().filter(|e| e["kind"] == "Video" && e["category"][0] == "Video Effects" && e["folder"] != "Obsolete" && e["folder"] != Value::Null).count();
     assert_eq!(find("fill")["folder"], "Generate");
-    assert_eq!(n, 95, "the 93 existing Video Effects plus Fill and 360 View");
+    assert_eq!(n, 97, "the 93 existing Video Effects plus Fill, 360 View, Steady and Remove Background");
 }
 
 #[test]

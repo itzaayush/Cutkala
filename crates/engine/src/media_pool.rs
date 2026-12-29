@@ -1273,7 +1273,7 @@ impl filmcraft_render::SourceProvider for PoolProvider {
         crate::picture::plan(&self.pool, &self.file(item)?, item, exact)
     }
     fn mask(&self, item: &filmcraft_project::TrackItem, time: filmcraft_time::Tick, exact: bool) -> Option<Arc<filmcraft_render::matte::Mask>> {
-        crate::picture::mask(&self.pool, &self.file(item)?, time, exact)
+        crate::picture::mask(&self.pool, &self.file(item)?, item, time, exact)
     }
 }
 

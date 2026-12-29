@@ -19,7 +19,7 @@ use std::sync::atomic::Ordering;
 use craft_asr::transcribe::models::{ModelFile, ModelInfo};
 use filmcraft_project::picture::{BACKGROUND, STEADY, background_of, steady_of};
 use filmcraft_project::{ClipId, EffectInstance, ItemKind, Param, ParamValue, Project, Sequence, TrackItem};
-use filmcraft_render::matte::{self, Maker};
+use filmcraft_render::matte::{self, Maker, Subject};
 use filmcraft_render::steady::{Amount, Plan};
 use filmcraft_time::Tick;
 use serde_json::{Value, json};
@@ -67,9 +67,11 @@ pub fn model_installed() -> bool {
     models_dir().is_some_and(|d| crate::speech_models::present(&d, &PERSON_MODEL).1)
 }
 
-/// What finds people on this computer, and the model it reads. `Err`: what is missing.
-fn maker() -> std::result::Result<(Maker, Option<PathBuf>), Missing> {
-    let makers = matte::registered();
+/// What finds on this computer what `item` keeps, and the model it reads. `Err`: what is missing.
+fn maker(item: &TrackItem) -> std::result::Result<(Maker, Option<PathBuf>), Missing> {
+    let objects = background_of(item).is_some_and(|(e, _)| filmcraft_project::picture::keeps_objects(e));
+    let mut makers = matte::registered();
+    makers.retain(|m| (m.subject == Subject::Object) == objects);
     if let Some(m) = makers.iter().find(|m| !m.model) {
         return Ok((*m, None));
     }
@@ -113,8 +115,8 @@ pub(crate) fn plan(pool: &MediaPool, file: &store::File, item: &TrackItem, wait:
 }
 
 /// Who is in front of `item`'s picture at media time `time`.
-pub(crate) fn mask(pool: &MediaPool, file: &store::File, time: Tick, wait: bool) -> Option<Arc<matte::Mask>> {
-    let (maker, model) = maker().ok()?;
+pub(crate) fn mask(pool: &MediaPool, file: &store::File, item: &TrackItem, time: Tick, wait: bool) -> Option<Arc<matte::Mask>> {
+    let (maker, model) = maker(item).ok()?;
     let what = What::Masks(maker.id);
     let part = file.part(what, time);
     let found = if wait { pool.finds.wait(file, what, part, Some((maker, model))) } else { pool.finds.get(file, what, part) };
@@ -172,7 +174,7 @@ fn clips<'a>(p: &'a Project, seq: &'a Sequence, depth: u32, out: &mut Vec<&'a Tr
 fn wants(s: &Session, item: &TrackItem) -> Vec<(store::File, What, (Tick, Tick))> {
     s.media.finds.set_dir(s.media_cache_dir());
     let steady = steady_wants(item).map(|w| (What::Motion, w.3));
-    let masks = background_of(item).and_then(|_| Some((What::Masks(maker().ok()?.0.id), shown_range(item))));
+    let masks = background_of(item).and_then(|_| Some((What::Masks(maker(item).ok()?.0.id), shown_range(item))));
     let mut out = Vec::new();
     for (what, range) in steady.into_iter().chain(masks) {
         let Some(file) = store::File::of(&s.media, &s.project, item.item, s.services.clone()) else { continue };
@@ -211,31 +213,31 @@ pub(crate) fn poll(s: &mut Session) {
     let Some(seq) = s.active_sequence() else { return };
     let mut found = Vec::new();
     clips(&s.project, seq, 0, &mut found);
-    let all: Vec<_> = found.into_iter().flat_map(|it| wants(s, it)).collect();
+    let all: Vec<_> = found.into_iter().flat_map(|it| wants(s, it).into_iter().map(|w| (it.clone(), w))).collect();
     // a job nobody needs any more
     for look in &s.picture.looks {
-        if !all.iter().any(|(f, what, _)| (f.key, *what) == (look.file, look.what))
+        if !all.iter().any(|(_, (f, what, _))| (f.key, *what) == (look.file, look.what))
             && let Some(j) = s.jobs.iter().find(|j| j.id == look.job)
         {
             j.progress.cancel.store(true, Ordering::Relaxed);
         }
     }
-    for (file, what, range) in all {
+    for (item, (file, what, range)) in all {
         let busy = s.picture.looks.iter().any(|l| (l.file, l.what) == (file.key, what)) || s.picture.looks.len() >= 2;
         if busy || s.picture.left.contains(&(file.key, what)) || s.media.finds.has(&file, what, range) {
             continue;
         }
-        if let Err(e) = look(s, file, what, range, false) {
+        if let Err(e) = look(s, &item, file, what, range, false) {
             log::warn!("the footage is not looked through: {e}");
         }
     }
 }
 
-/// Look `range` of `file` through in a job.
-fn look(s: &mut Session, file: store::File, what: What, range: (Tick, Tick), wait: bool) -> Result<u64> {
+/// Look `range` of `file` through in a job, for `item`.
+fn look(s: &mut Session, item: &TrackItem, file: store::File, what: What, range: (Tick, Tick), wait: bool) -> Result<u64> {
     let maker = match what {
         What::Motion => None,
-        What::Masks(_) => Some(maker().map_err(|_| bad("picture.background", "nothing here finds people"))?),
+        What::Masks(_) => Some(maker(item).map_err(|_| bad("picture.background", "nothing here finds people"))?),
     };
     let name = s.project.item(file.item).map(|i| i.name.clone()).unwrap_or_default();
     let label = match what {
@@ -284,7 +286,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         spec(
             "picture.background",
             "Remove Background",
-            r##"{"clip":id?,"show":"off|transparent|blur|color"?,"color":"#rrggbb"?,"blur":0..100?,"softness":0..100?,"grow":-100..100?,"clean":0..100?,"merge":str?,"wait":bool=false}"##,
+            r##"{"clip":id?,"show":"off|transparent|blur|color"?,"keep":"person|object"?,"color":"#rrggbb"?,"blur":0..100?,"softness":0..100?,"grow":-100..100?,"clean":0..100?,"merge":str?,"wait":bool=false}"##,
             background,
             true,
         ),
@@ -340,7 +342,7 @@ fn after(s: &mut Session, clips: &[ClipId], wait: bool, wanted: fn(What) -> bool
         for (file, what, range) in wants(s, &item).into_iter().filter(|w| wanted(w.1)) {
             s.picture.left.remove(&(file.key, what));
             if wait && !s.media.finds.has(&file, what, range) {
-                look(s, file, what, range, true)?;
+                look(s, &item, file, what, range, true)?;
             }
         }
     }
@@ -385,6 +387,10 @@ fn background(s: &mut Session, p: &Value) -> Result<Value> {
         }
         None => {}
     }
+    if let Some(keep) = str_p(p, "keep") {
+        let i = ["person", "object"].iter().position(|k| *k == keep).ok_or_else(|| bad(CMD, format!("unknown `keep`: `{keep}`")))?;
+        values.push(("keep", ParamValue::Choice(i as u32)));
+    }
     if let Some(c) = str_p(p, "color") {
         let c = c.strip_prefix('#').filter(|c| c.len() == 6).and_then(|c| u32::from_str_radix(c, 16).ok()).ok_or_else(|| bad(CMD, "`color` is #rrggbb"))?;
         let part = |shift: u32| (c >> shift & 0xff) as f32 / 255.0;
@@ -418,7 +424,7 @@ pub enum Progress {
 
 fn progress(s: &Session, item: &TrackItem, wanted: fn(What) -> bool) -> Progress {
     let Some((file, what, range)) = wants(s, item).into_iter().find(|w| wanted(w.1)) else {
-        return maker().map_or_else(Progress::Missing, |_| Progress::Waiting);
+        return maker(item).map_or_else(Progress::Missing, |_| Progress::Waiting);
     };
     if s.media.finds.has(&file, what, range) {
         return Progress::Ready;
@@ -478,6 +484,7 @@ pub fn describe(s: &Session, clip: ClipId) -> Result<Value> {
         let v = |id: &str| EffectInstance::f64_at(e, id, Tick::ZERO);
         json!({
             "show": SHOWN.get(show as usize),
+            "keep": if filmcraft_project::picture::keeps_objects(e) { "object" } else { "person" },
             "blur": v("blur"),
             "softness": v("softness"),
             "grow": v("grow"),
