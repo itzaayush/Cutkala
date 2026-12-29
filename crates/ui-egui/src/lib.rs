@@ -465,6 +465,8 @@ pub struct FilmcraftApp {
     pub tl: panels::timeline::TlState,
     /// The audio meters' levels per strip.
     pub meters: std::collections::HashMap<u64, Vec<craft::audio::ui::meter::ChannelLevel>>,
+    /// The mixer strips that clipped since their clip light was last clicked.
+    pub clipped: std::collections::BTreeSet<u64>,
     /// Text ▸ Search: the project-wide transcript search running for the current query.
     pub(crate) media_search: panels::text::search::Search,
     pub(crate) transcript_cache: panels::transcript_cache::TranscriptCache,

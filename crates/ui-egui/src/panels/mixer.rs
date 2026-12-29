@@ -451,6 +451,7 @@ fn strip(app: &mut FilmcraftApp, ui: &mut egui::Ui, cx: &mut Ctx<'_>, id: TrackI
     }
     // The mode's box shows its lane writing as the mix records (production's red edge).
     let live = if cx.recording && tr.mixer.mode.writes() { Live::Recording } else { Live::Idle };
+    let light = super::meters::clip_light(app, id.0);
     let state = RefCell::new((app, cx));
     ChannelStrip::new(label, if master { String::new() } else { tr.name.clone() })
         .slots(|ui, _| {
@@ -558,7 +559,12 @@ fn strip(app: &mut FilmcraftApp, ui: &mut egui::Ui, cx: &mut Ctx<'_>, id: TrackI
                 }
             },
             |ui| {
-                MeterBridge::new("Meter", &levels).scale(meter_scale()).clip_light(-0.1).automation_key(format!("{key}.meter")).show(ui);
+                let meter = MeterBridge::new("Meter", &levels).scale(meter_scale()).clip_light(light).automation_key(format!("{key}.meter")).show(ui);
+                let mut state = state.borrow_mut();
+                let (app, _) = &mut *state;
+                if super::meters::light_clicked(app, ui, id.0, meter.rect) {
+                    app.clipped.remove(&id.0);
+                }
             },
         ))
         .value(|ui, _| {
@@ -791,6 +797,7 @@ fn clip_strip(app: &mut FilmcraftApp, ui: &mut egui::Ui, acts: &std::cell::RefCe
     if levels.is_empty() {
         levels = vec![ChannelLevel { level: -90.0, peak: -90.0 }; filmcraft_render::mixer::width_of(tr.channels)];
     }
+    let light = super::meters::clip_light(app, tr.id.0);
     let app = RefCell::new(app);
     // With no clip under the playhead only pan, fader and value are off; mode and the switches stay live.
     let active = clip_id.is_some();
@@ -872,7 +879,12 @@ fn clip_strip(app: &mut FilmcraftApp, ui: &mut egui::Ui, acts: &std::cell::RefCe
             },
             |ui| {
                 // The meter takes the strip's width past the fader, as production's Clip Mixer drew it.
-                MeterBridge::new("Meter", &levels).clip_light(-0.1).sizing(craft::ui::contract::Sizing::Fill).automation_key(format!("{key}.meter")).show(ui);
+                let meter = MeterBridge::new("Meter", &levels).clip_light(light).sizing(craft::ui::contract::Sizing::Fill);
+                let meter = meter.automation_key(format!("{key}.meter")).show(ui);
+                let mut app = app.borrow_mut();
+                if super::meters::light_clicked(&app, ui, tr.id.0, meter.rect) {
+                    app.clipped.remove(&tr.id.0);
+                }
             },
         ))
         .value(|ui, _| {

@@ -163,6 +163,7 @@ impl FilmcraftApp {
             last_time: 0.0,
             tl: Default::default(),
             meters: Default::default(),
+            clipped: Default::default(),
             media_search: Default::default(),
             transcript_cache: Default::default(),
             gpu: None,
@@ -338,6 +339,7 @@ impl FilmcraftApp {
             self.textures.clear();
             self.thumb_used.clear();
             self.tl.reset_media_caches();
+            self.clipped.clear();
             // the new frame server needs the Memory settings
             self.applied_prefs = None;
         }
