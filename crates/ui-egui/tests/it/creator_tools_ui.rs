@@ -111,7 +111,8 @@ fn one_click_eases_the_selected_keyframes_or_all_of_them() {
     let mut d = two_clips();
     let first = clip(&mut d, TrackKind::Video, 0);
     for (frame, value) in [(0, 100.0), (24, 120.0), (40, 100.0)] {
-        d.exec("effects.setParam", json!({"clip": first.0, "effect": "motion", "param": "scale", "value": value, "keyframe": true, "frame": frame, "time": d_time(&mut d, frame)}));
+        let time = d.app().session.sequence_rate().tick_of(frame).0;
+        d.exec("effects.setParam", json!({"clip": first.0, "effect": "motion", "param": "scale", "value": value, "keyframe": true, "time": time}));
     }
     d.exec("timeline.select", json!({"clips": [first.0]}));
     d.ok("ui.panel.show", json!({"panel": "EffectControls"}));
@@ -129,10 +130,6 @@ fn one_click_eases_the_selected_keyframes_or_all_of_them() {
     d.frames(2);
     d.click("effectControls.easing.linear");
     assert_eq!(eases(&mut d), [Interpolation::Bezier, Interpolation::Linear, Interpolation::Bezier]);
-}
-
-fn d_time(d: &mut Driver, frame: i64) -> i64 {
-    d.app().session.sequence_rate().tick_of(frame).0
 }
 
 #[test]

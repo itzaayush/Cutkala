@@ -9,12 +9,13 @@ use std::sync::mpsc::channel;
 use crate::support::{Drive, builder, demo_session, driver, save_snapshot, start, with_snapshots};
 use craft::host::{Picked, ScriptedFiles};
 use craft::window::system::NoWindows;
+use egui_kittest::kittest::Queryable;
 use filmcraft_color::{Lut, Lut3d};
 use filmcraft_ui_egui::{
     FilmcraftApp,
     framework::{self, HostServices},
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 driver! {
     Driver { files: Arc<ScriptedFiles> }
