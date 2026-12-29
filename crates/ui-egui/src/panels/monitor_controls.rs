@@ -312,7 +312,7 @@ fn duration(ui: &mut egui::Ui, strip: &StripCtx, room: egui::Rect) -> f32 {
     let start = strip.mark_in.unwrap_or(strip.origin);
     let length = craft::timeline::format_time(end - start, &strip.format);
     let size = egui::vec2(figures_width(ui, &length), 22.0);
-    let rect = egui::Rect::from_min_size(egui::pos2(room.right() - size.x, room.center().y - size.y / 2.0), size);
+    let rect = egui::Rect::from_min_size(egui::pos2(room.right() + 2.0 - size.x, room.center().y - size.y / 2.0), size);
     Text::new(length).role(TypeRole::BodyLarge).shade(Shade::Muted).show_at(ui, rect);
     rect.left()
 }

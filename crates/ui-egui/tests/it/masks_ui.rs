@@ -51,9 +51,6 @@ fn v0(m: &Value, i: usize) -> (f64, f64) {
 #[test]
 fn create_and_edit_masks_on_the_monitor() {
     let mut d = Driver::demo();
-    // tall enough for every row the test uses
-    d.harness.set_size(egui::vec2(1280.0, 1000.0));
-    d.frames(3);
     d.ok("ui.set", json!({"workspace": "Effects"}));
     let seq = d.exec("sequence.inspect", json!({}));
     let clip = &seq["video"][0]["items"][0];

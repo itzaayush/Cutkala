@@ -22,7 +22,7 @@ focused monitor (Program by default). Code: `crates/ui-egui/src/panels/monitor.r
 | `view.addGuide` | View ▸ Add Guide… | dialog, or `{"orientation": "vertical\|horizontal", "position": px}` |
 | `view.snapInProgramMonitor` | View ▸ Snap in Program Monitor | graphic moves snap to the frame edges / centre and the guides (6 pt) |
 | `view.transparencyGrid` | wrench menu ▸ Transparency Grid | the picture's checkerboard shows its transparent areas; off by default, each monitor keeps its own; takes `{"enabled": bool}`. The Program monitor renders on the CPU while the grid is on |
-| `view.fullScreenProgram` | View ▸ Full Screen Program Monitor (Ctrl+`) | the Program's picture alone, full screen; the command again or Esc leaves it |
+| `view.fullScreenProgram` | View ▸ Full Screen Program Monitor (Ctrl+`) | the Program's picture alone, full screen, with playback and the time over it while the mouse moves; the command again or Esc leaves it |
 | `view.safeMargins` | Guide Templates ▸ Safe Margins | action- and title-safe boxes |
 | `view.guideTemplates.save`, `.manage`, `.apply`, `.delete` | Guide Templates ▸ Save Guides as Template… / Manage Guides… | templates are stored in the user preferences (`guides.templates`) |
 
@@ -36,8 +36,11 @@ dialogs `guides.add.vertical|horizontal|position|ok|cancel`, `guides.save.name|o
 `guides.manage.row.<n>|apply|delete|close`.
 
 Transport controls use `<monitor>.transport.<command>`, for example
-`source.transport.src.stepFwd` and `program.transport.playhead.stepForward`. The button editor
-and overflow controls are `program.transport.editor` and `program.transport.more`.
+`source.transport.src.stepFwd` and `program.transport.playhead.stepForward`. Start, frame back,
+Play, frame on and end stand in the middle; the buttons beside them are the ones chosen for the bar.
+`<monitor>.transport.more` opens the menu with all the others, keyed by the same ids while it is
+open, and with `<monitor>.transport.editor`, the submenu that chooses the bar's buttons
+(`<monitor>.transport.editor.<command>`, `.reset`).
 
 ## Source playback
 

@@ -486,6 +486,11 @@ fn outlines(app: &FilmcraftApp, ui: &Ui, inks: &Inks) {
                 shape.corner_radius = clip.corners;
                 shape.stroke = Stroke::new(2.0, inks.outline);
                 shape.stroke_kind = StrokeKind::Inside;
+                // a dark outline is lost on a dark clip: a light hair inside it keeps it clear
+                if inks.outline != Color32::WHITE {
+                    let hair = Shape::rect_stroke(clip.block.shrink(2.0), clip.corners - 2, Stroke::new(1.0, Color32::from_white_alpha(170)), StrokeKind::Inside);
+                    clipped.shape = Shape::Vec(vec![shape.clone().into(), hair]);
+                }
             }
         });
     }
