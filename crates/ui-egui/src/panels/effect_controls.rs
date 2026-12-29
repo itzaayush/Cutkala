@@ -79,18 +79,27 @@ pub(crate) fn select_all_keyframes(app: &mut FilmcraftApp) -> bool {
     if app.ui.focused != crate::dock::PanelKind::EffectControls {
         return false;
     }
+    let (keys, has_inactive_keys) = keyframes_of(&selected_clips(app), app.session.playhead());
+    if keys.is_empty() && !has_inactive_keys {
+        return false;
+    }
+    app.ui.keyframe_selection = keys;
+    true
+}
+
+/// The keyframes of `clips` that can be edited with the playhead at `ph`, and whether there are others.
+fn keyframes_of(clips: &[(ClipId, TrackItem, TrackKind)], ph: Tick) -> (Vec<KeyframeRef>, bool) {
     let mut keys = Vec::new();
     let mut has_inactive_keys = false;
-    let ph = app.session.playhead();
-    for (clip, it, _) in selected_clips(app) {
-        let mt = effect_time_now(&it, ph);
+    for (clip, it, _) in clips {
+        let mt = effect_time_now(it, ph);
         for (effect, e) in it.effects.iter().enumerate() {
             let key = |param: &str, mask, time| KeyframeRef { clip: clip.0, effect, param: param.to_string(), mask, time };
             for (param, p) in &e.params {
                 if p.keyframes.is_empty() {
                     continue;
                 }
-                if keys::param_disabled(&it, e, param, mt) {
+                if keys::param_disabled(it, e, param, mt) {
                     has_inactive_keys = true;
                     continue;
                 }
@@ -103,11 +112,7 @@ pub(crate) fn select_all_keyframes(app: &mut FilmcraftApp) -> bool {
             }
         }
     }
-    if keys.is_empty() && !has_inactive_keys {
-        return false;
-    }
-    app.ui.keyframe_selection = keys;
-    true
+    (keys, has_inactive_keys)
 }
 
 /// The selected clip (video first) and the audio linked to it when that audio is selected or
@@ -282,6 +287,9 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
         infos.push(PropertyRowInfo::new(heading_key(*clip, *kind), RowKind::Heading, heading));
         infos.extend(build.infos.iter().zip(&build.lanes).map(|(row, lane)| with_keys(row, &lane.marks)));
     }
+    let all_keys = keyframes_of(clips, playhead).0;
+    let any_selected = !app.ui.keyframe_selection.is_empty();
+    let eased = std::cell::Cell::new(None);
     let refs: Vec<_> = builds.iter().flat_map(|b| &b.lanes).flat_map(|l| l.refs.iter().cloned()).collect();
     // A scrub with Shift held snaps to the keyframes the lanes draw, as a keyframe dragged with Shift does (#2441).
     let mut key_targets = craft::timeline::SnapTargets::new();
@@ -308,6 +316,11 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
     Panel::new(tl!("Effect Controls"))
         .collection_body()
         .footer(|ui, _| {
+            if !all_keys.is_empty()
+                && let Some(name) = keys::easing_row(ui, any_selected)
+            {
+                eased.set(Some(name));
+            }
             // read-only: it reports no edit to apply; plain accent text at the start edge, as production's footer
             let row = Stack::new().fill_width().show(ui, |ui, _| {
                 let _ = TimecodeField::new(tl!("Playhead"), Bind::given(playhead), format).look(FieldLook::Inline).large().read_only(true).show(ui);
@@ -467,6 +480,9 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
             }
         });
     app.ui.key_drag = drag;
+    if let Some(name) = eased.get() {
+        keys::ease(app, &all_keys, name);
+    }
     if let Some(Keyframes { area, shown, view, .. }) = keyframes.get() {
         area.keep(app, shown, view);
     }

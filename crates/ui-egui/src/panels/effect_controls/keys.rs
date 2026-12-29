@@ -250,6 +250,38 @@ pub(crate) fn apply(app: &mut FilmcraftApp, keys: &KeyEvents, refs: &[KeyframeRe
     }
 }
 
+/// The easing buttons, for the `selected` keyframes or for all of them; the interpolation clicked.
+pub(crate) fn easing_row(ui: &mut egui::Ui, selected: bool) -> Option<&'static str> {
+    use craft::ui::buttons::Button;
+    use craft::ui::contract::Gap;
+    use craft::ui::display::{Shade, Text};
+    use craft::ui::layout_components::Row;
+    let mut picked = None;
+    Row::new().gap(Gap::Tight).show(ui, |ui, _| {
+        Text::new(if selected { tl!("Easing:") } else { tl!("Easing, all keyframes:") }).shade(Shade::Muted).show(ui);
+        for (label, tip, name) in [
+            (tl!("Smooth"), tl!("Start and stop gently"), "bezier"),
+            (tl!("Ease In"), tl!("Slow down into the keyframe"), "easeIn"),
+            (tl!("Ease Out"), tl!("Start slowly out of the keyframe"), "easeOut"),
+            (tl!("Linear"), tl!("Move at one speed"), "linear"),
+        ] {
+            if Button::new(label).size(craft::theme::ControlSize::Sm).tooltip(tip).automation_key(format!("effectControls.easing.{name}")).show(ui).clicked() {
+                picked = Some(name);
+            }
+        }
+    });
+    picked
+}
+
+/// Ease the selected keyframes, or `all` when none is selected, with `interpolation`.
+pub(crate) fn ease(app: &mut FilmcraftApp, all: &[KeyframeRef], interpolation: &str) {
+    let selected = &app.ui.keyframe_selection;
+    let keys = if selected.is_empty() { all } else { selected };
+    if let Err(e) = app.session.execute("effects.setInterpolation", json!({"keyframes": keys, "interpolation": interpolation})) {
+        app.ui.status = e.to_string();
+    }
+}
+
 /// Opens the interpolation and deletion menu for a lane key.
 pub(crate) fn key_menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, opener: &egui::Response, target: &KeyframeRef, current: Interpolation) {
     let mut params = json!({"clip": target.clip, "effect": target.effect, "param": target.param, "mediaTime": target.time.0});
