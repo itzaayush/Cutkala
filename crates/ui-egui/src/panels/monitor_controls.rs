@@ -1,9 +1,9 @@
-//! The controls bar under a monitor's picture.
+//! The controls under a monitor's picture: the time, playback and the length on one line, and the view's quiet
+//! choices beside or under them.
 
 use craft::behavior::IconId;
 use craft::theme::TypeRole;
 use craft::timeline::ui::TimecodeField;
-use craft::ui::bars::{Bar, BarGroup, BarKind};
 use craft::ui::buttons::IconButton;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Trigger};
 use craft::ui::display::{Divider, Shade, Text};
@@ -58,11 +58,11 @@ fn view_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, key: &str, 
     }
 }
 
-fn settings(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which) {
+fn settings(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, cell: egui::Rect) {
     let prefix = monitor_view::prefix(which);
     let view = monitor_view::view(app, which).clone();
     let use_gpu = monitor_view::uses_gpu_compositor(app, which, &view);
-    let button = IconButton::new(IconId::new("wrench")).label(tl!("Settings")).automation_key(format!("{prefix}.settings")).show(ui);
+    let button = IconButton::new(IconId::new("wrench")).label(tl!("Settings")).glyphs(craft::ui::style::GlyphRole::Tool).automation_key(format!("{prefix}.settings")).show_at(ui, cell);
     Menu::new(tl!("Settings")).opened_by(&button.response, Trigger::Click).show(ui, |ui, _| {
         view_row(app, ui, which, "display.composite", tl!("Composite Video"), view.display_mode() == Some(crate::state::DisplayMode::Composite), false);
         Menu::submenu_row(ui, tl!("RGBA Channels"), |ui, _| {
@@ -204,7 +204,12 @@ fn settings(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which) {
     });
 }
 
-fn choices(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, source_drag: bool) {
+/// The widths of the zoom and the quality choice: their words are short, whatever the open list holds.
+const CHOICE: [f32; 2] = [64.0, 76.0];
+const CHOICES: f32 = CHOICE[0] + CHOICE[1] + 4.0;
+
+/// The zoom and the playback quality, from the left end of `room`.
+fn choices(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, room: egui::Rect) {
     let prefix = monitor_view::prefix(which);
     let rt = &app.ui.monitors[which as usize].view;
     let zoom = rt.device_zoom() as f32;
@@ -217,41 +222,70 @@ fn choices(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, source_drag:
     zooms.push(Entry::new(ZoomPick::Fit, tl!("Fit")).key("fit"));
     zooms.push(Entry::separator());
     zooms.extend(ZOOMS.iter().enumerate().map(|(i, (key, _))| Entry::new(ZoomPick::Level(i), format!("{key}%")).key(*key)));
-    if let Some(pick) = Select::new(tl!("Select Zoom Level"), Bind::given(current), &zooms).automation_key(format!("{prefix}.zoom")).show(ui).value().copied() {
-        match pick {
-            ZoomPick::Fit => dispatch(app, ui.ctx(), which, "magnification.fit"),
-            ZoomPick::Level(i) => dispatch(app, ui.ctx(), which, &format!("magnification.{}", ZOOMS[i].0)),
-            ZoomPick::Other => {}
-        }
-    }
-    if source_drag {
-        super::source_drag::buttons(app, ui);
+    let height = 26.0;
+    let mut cell = egui::Rect::from_min_size(egui::pos2(room.left(), room.center().y - height / 2.0), egui::vec2(CHOICE[0], height));
+    let picked = quiet(ui, cell, |ui| {
+        Select::new(tl!("Select Zoom Level"), Bind::given(current), &zooms)
+            .list_width(120.0)
+            .automation_key(format!("{prefix}.zoom"))
+            .show_at(ui, cell)
+            .value()
+            .copied()
+    });
+    match picked {
+        Some(ZoomPick::Fit) => dispatch(app, ui.ctx(), which, "magnification.fit"),
+        Some(ZoomPick::Level(i)) => dispatch(app, ui.ctx(), which, &format!("magnification.{}", ZOOMS[i].0)),
+        Some(ZoomPick::Other) | None => {}
     }
     let view = monitor_view::view(app, which);
     let resolution = view.res;
     let use_gpu = monitor_view::uses_gpu_compositor(app, which, view);
     let entries: Vec<_> = PlaybackRes::ALL.into_iter().map(|r| Entry::new(r, monitor_view::resolution_choice_label(r, use_gpu).to_string())).collect();
-    if let Some(pick) = Select::new(tl!("Select Playback Resolution"), Bind::given(resolution), &entries)
-        .automation_key(format!("{prefix}.resolution"))
-        .show(ui)
-        .value()
-        .copied()
+    cell = egui::Rect::from_min_size(cell.right_top() + egui::vec2(4.0, 0.0), egui::vec2(CHOICE[1], height));
+    let picked = quiet(ui, cell, |ui| {
+        Select::new(tl!("Select Playback Resolution"), Bind::given(resolution), &entries)
+            .list_width(190.0)
+            .automation_key(format!("{prefix}.resolution"))
+            .show_at(ui, cell)
+            .value()
+            .copied()
+    });
+    if let Some(pick) = picked
         && let Some((key, _)) = monitor_view::RES_NAMES.iter().find(|(_, resolution)| *resolution == pick)
     {
         dispatch(app, ui.ctx(), which, &format!("playbackRes.{key}"));
     }
-    settings(app, ui, which);
 }
 
-fn timecode(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, strip: &StripCtx) -> egui::Vec2 {
+/// Shows a field in `cell` without its box while the pointer is elsewhere.
+fn quiet<R>(ui: &mut egui::Ui, cell: egui::Rect, show: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let since = crate::retouch::Since::now(ui);
+    let out = show(ui);
+    let near = ui.rect_contains_pointer(cell);
+    let near = ui.ctx().animate_bool_with_time(ui.scope_id().with(("quiet field", cell.left() as i32)), near, 0.12);
+    since.each(ui.ctx(), |_, shape| {
+        if let egui::Shape::Rect(field) = shape
+            && cell.expand(2.0).contains_rect(field.rect)
+            && field.rect.width() > cell.width() * 0.8
+        {
+            field.stroke = egui::Stroke::NONE;
+            field.fill = field.fill.gamma_multiply(near);
+        }
+    });
+    out
+}
+
+/// The current time from the left end of `room`; returns where it ends.
+fn timecode(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, strip: &StripCtx, room: egui::Rect) -> f32 {
     let prefix = monitor_view::prefix(which);
     let minimum = if which == Which::Program { filmcraft_time::Tick::ZERO } else { strip.origin };
-    let field = TimecodeField::new(tl!("Current Time"), Bind::given(strip.time), strip.format)
+    let mut field = TimecodeField::new(tl!("Current Time"), Bind::given(strip.time), strip.format)
         .min(minimum)
         .look(FieldLook::Inline)
         .large()
-        .automation_key(format!("{prefix}.timecode"))
-        .show(ui);
+        .automation_key(format!("{prefix}.timecode"));
+    let size = field.measure_in(ui, craft::behavior::Proposal::Ideal);
+    let field = field.show_at(ui, egui::Rect::from_min_size(egui::pos2(room.left(), room.center().y - size.y / 2.0), size));
     super::time_display::menu(app, ui, &field.response, &format!("{prefix}.timecode"));
     if let Some(time) = field.edit.events.landed() {
         // Source's clock keeps its own anchor and would put the old time back: it stops first, as Source's other
@@ -267,13 +301,17 @@ fn timecode(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, strip: &Str
     if let Some(error) = &field.error {
         app.ui.status = craft::ui::runtime::env::Env::of(ui).words::<craft::timeline::ui::TimecodeWords>().message(error);
     }
-    field.response.rect.size()
+    field.response.rect.right()
 }
 
-/// The duration at the strip's end: in the current time's face and size (the large timecode's role), muted beside its
-/// accent, as production wrote it.
-fn duration(ui: &mut egui::Ui, strip: &StripCtx) {
-    duration_text(strip).show(ui);
+/// The length, ending at the right end of `room`: in the current time's face and size, muted beside its accent.
+/// Returns where it begins.
+fn duration(ui: &mut egui::Ui, strip: &StripCtx, room: egui::Rect) -> f32 {
+    let mut text = duration_text(strip);
+    let size = text.measure_in(ui, craft::behavior::Proposal::Ideal);
+    let rect = egui::Rect::from_min_size(egui::pos2(room.right() - size.x, room.center().y - size.y / 2.0), size);
+    text.show_at(ui, rect);
+    rect.left()
 }
 
 fn duration_text(strip: &StripCtx) -> Text {
@@ -282,15 +320,14 @@ fn duration_text(strip: &StripCtx) -> Text {
     Text::new(craft::timeline::format_time(end - start, &strip.format)).role(TypeRole::BodyLarge).shade(Shade::Muted)
 }
 
-/// The playback status badge: its words, or in the compact form a mark that says the same without colour. Either way
-/// the translated status is the tooltip.
-fn playback_status(compact: bool, dropped: bool) -> craft::ui::display::Badge {
+/// The playback status: a mark that says it without words or colour alone, the words its tooltip.
+fn playback_status(dropped: bool) -> craft::ui::display::Badge {
     use craft::theme::variant::Emphasis;
     use craft::ui::display::Badge;
     use craft::ui::style::Variant;
 
     let (label, mark, tone) = status_label(dropped);
-    Badge::new(if compact { mark } else { label }).tooltip(label).variant(Variant::look(Emphasis::Soft, tone))
+    Badge::new(mark).tooltip(label).variant(Variant::look(Emphasis::Soft, tone))
 }
 
 /// The translated status, its compact mark and its tone.
@@ -299,53 +336,65 @@ fn status_label(dropped: bool) -> (&'static str, &'static str, craft::theme::var
     if dropped { (tl!("Dropping frames"), "!", Tone::Warn) } else { (tl!("Playing in time"), "●", Tone::Good) }
 }
 
-/// The width the status slot needs: that of the wider of the two statuses in the form shown, so the slot keeps its
-/// size through Play, drops and Stop and a long translation is not cut.
-fn status_width(ui: &egui::Ui, compact: bool) -> f32 {
-    [false, true].into_iter().map(|dropped| playback_status(compact, dropped).measure_in(ui, craft::behavior::Proposal::Ideal).x).fold(0.0, f32::max)
-}
+/// The room of the status mark after the time: kept while nothing plays, so nothing moves on Play and Stop.
+const STATUS: f32 = 26.0;
+/// The line with the time and playback, and the quieter line under it where one is needed.
+const LINE: f32 = 46.0;
+const QUIET_LINE: f32 = 34.0;
+/// From this width up everything stands on one line.
+const ONE_LINE: f32 = 860.0;
 
-/// Whether the words of the status fit the first line of the bar, beside the time field `field` wide and the
-/// duration, in a bar `room` wide.
-fn status_fits(ui: &egui::Ui, room: f32, field: f32, strip: &StripCtx) -> bool {
-    let env = craft::ui::runtime::env::Env::of(ui);
-    let tokens = env.tokens.tokens();
-    let duration = duration_text(strip).measure_in(ui, craft::behavior::Proposal::Ideal).x;
-    let needed = field + tokens.space.gap.item + status_width(ui, false) + tokens.space.gap.item + duration + 2.0 * tokens.space.pad.regular;
-    room >= needed
-}
-
-/// The controls `Bar` of `which` over the time strip `strip`: the current time at the start, the duration at the end
-/// and the view choices between them, on a centred line of their own when the three do not fit one line. The Program
-/// bar also holds the playback status in a slot after the current time, in words where they fit beside the time and the
-/// duration and as a mark otherwise. It stands close under the picture and over the strip, as production's controls
-/// row did, so the picture keeps its height.
+/// The controls of `which` under its time strip: the current time at the start, playback in the middle, the length at
+/// the end. The zoom, the quality and the other buttons join them where there is room, else they take a line of their own.
 pub(crate) fn controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, strip: &StripCtx) {
-    // Use the whole bar width, including during the bar's group measurement pass.
-    let room = ui.available_width();
-    let mut compact = false;
-    let mut slot = None;
-    Bar::new(tl!("Monitor controls"), BarKind::Options).under_picture().show_middle_drops(ui, |ui, group| match group {
-        BarGroup::Start => {
-            let field = timecode(app, ui, which, strip);
-            if which == Which::Program {
-                // Keep the row the same size through Play, drops and Stop. Reflowing the
-                // bar on Stop costs a layout pass while the audio meters are settling.
-                compact = !status_fits(ui, room, field.x, strip);
-                slot = Some(craft::ui::layout::place_in_flow(ui, egui::vec2(status_width(ui, compact), field.y)));
-            }
-        }
-        BarGroup::Middle => choices(app, ui, which, which == Which::Source),
-        _ => duration(ui, strip),
-    });
-    if let Some(rect) = slot
-        && app.program_playing()
-    {
+    let source = which == Which::Source;
+    let transport = monitor_view::view(app, which).show_transport;
+    let width = ui.available_width();
+    let one_line = width >= ONE_LINE;
+    let place = |ui: &mut egui::Ui, height: f32| craft::ui::layout::place_in_flow(ui, egui::vec2(width, height)).shrink2(egui::vec2(12.0, 0.0));
+    let line = place(ui, LINE);
+    let quiet_line = if one_line { line } else { place(ui, QUIET_LINE) };
+    if ui.is_sizing_pass() || !craft::ui::runtime::measure::effect(ui.ctx(), "monitor controls") {
+        return;
+    }
+    let time_end = timecode(app, ui, which, strip, line);
+    let length_begin = duration(ui, strip, line);
+    if !source && app.program_playing() {
         let dropped = app.playback.meter.counts().1 > 0;
-        let badge = playback_status(compact, dropped).show_at(ui, rect);
-        if compact {
-            // the mark is all it draws; the accessible name is the status
-            ui.ctx().accesskit_node_builder(badge.id, |node| node.set_label(status_label(dropped).0.to_owned()));
-        }
+        let mut badge = playback_status(dropped);
+        let size = badge.measure_in(ui, craft::behavior::Proposal::Ideal);
+        let badge = badge.show_at(ui, egui::Rect::from_min_size(egui::pos2(time_end + 2.0, line.center().y - size.y / 2.0), size));
+        // the mark is all it draws; the accessible name is the status
+        ui.ctx().accesskit_node_builder(badge.id, |node| node.set_label(status_label(dropped).0.to_owned()));
+    }
+    if transport {
+        let half = super::monitor_transport::CLUSTER / 2.0;
+        // The middle of the line, or as near as the times beside it leave.
+        let (least, most) = (time_end + STATUS + half, length_begin - 6.0 - half);
+        let x = if least <= most { line.center().x.clamp(least, most) } else { (least + most) / 2.0 };
+        super::monitor_transport::playback(app, ui, which, egui::pos2(x, line.center().y));
+    }
+    let (begin, end) = if one_line { (time_end + STATUS + 6.0, length_begin - 10.0) } else { (quiet_line.left() - 6.0, quiet_line.right() + 6.0) };
+    let mut room = egui::Rect::from_min_max(egui::pos2(begin, quiet_line.top()), egui::pos2(end, quiet_line.bottom()));
+    if !one_line {
+        // the line is close under the one above
+        room = room.translate(egui::vec2(0.0, -3.0));
+    }
+    choices(app, ui, which, room);
+    let mut left = room.left() + CHOICES + 4.0;
+    if source {
+        let cells = egui::Rect::from_min_size(egui::pos2(left, room.center().y - 14.0), egui::vec2(96.0, 28.0));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(cells).id_salt("source drags").layout(egui::Layout::left_to_right(egui::Align::Center)));
+        child.spacing_mut().item_spacing.x = 0.0;
+        super::source_drag::buttons(app, &mut child);
+        left = child.min_rect().right() + 4.0;
+    }
+    let wrench = egui::Rect::from_min_size(egui::pos2(room.right() - 28.0, room.center().y - 14.0), egui::vec2(28.0, 28.0));
+    settings(app, ui, which, wrench);
+    if transport {
+        // On one line the playback buttons stand in the middle: the rest keep to their side.
+        let left = if one_line { left.max(line.center().x + super::monitor_transport::CLUSTER / 2.0 + 12.0) } else { left };
+        let others = egui::Rect::from_min_max(egui::pos2(left, room.top()), egui::pos2(wrench.left(), room.bottom()));
+        super::monitor_transport::others(app, ui, which, others);
     }
 }

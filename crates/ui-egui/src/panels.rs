@@ -180,24 +180,31 @@ pub fn left_text(d: std::time::Duration) -> String {
     tlf!(" · {time} left", time = filmcraft_engine::export::format_eta(d))
 }
 
+/// Shows a panel footage is edited in, in the colours those parts have of their own ([`crate::look::editing`]).
+fn editing(ui: &mut egui::Ui, rect: egui::Rect, mut show: impl FnMut(&mut egui::Ui)) {
+    use craft_ui::contract::ShowContainer as _;
+    let scope = crate::look::editing(ui);
+    let _ = craft_ui::layout_components::Stack::new().fill().theme(scope).show_at(ui, rect, |ui, _| show(ui));
+}
+
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: PanelKind, rect: egui::Rect) {
     match p {
         PanelKind::Program if slip_monitor::active(app) => slip_monitor::show(app, ui, rect),
         PanelKind::Program if !app.session.state.edit_points.is_empty() => trim_monitor::show(app, ui, rect),
-        PanelKind::Program => monitor::show(app, ui, rect, monitor::Which::Program),
+        PanelKind::Program => editing(ui, rect, |ui| monitor::show(app, ui, rect, monitor::Which::Program)),
         PanelKind::Source => {
             // Help's example clip shows in its private monitor (#5364).
             if script::with_example_monitor(app, |preview| monitor::show(preview, ui, rect, monitor::Which::Source)).is_none() {
-                monitor::show(app, ui, rect, monitor::Which::Source);
+                editing(ui, rect, |ui| monitor::show(app, ui, rect, monitor::Which::Source));
             }
         }
         PanelKind::Timeline => timeline::show(app, ui, rect),
         PanelKind::Project => project::show(app, ui, project::Panel::Main),
         PanelKind::Bin(n) => project::show(app, ui, project::Panel::Bin(n)),
-        PanelKind::Tools => tools::show(app, ui),
+        PanelKind::Tools => editing(ui, rect, |ui| tools::show(app, ui)),
         PanelKind::Effects => effects::show(app, ui, rect),
         PanelKind::EffectControls => effect_controls::show(app, ui, rect),
-        PanelKind::AudioMeters => meters::show(app, ui),
+        PanelKind::AudioMeters => editing(ui, rect, |ui| meters::show(app, ui)),
         PanelKind::LumetriColor => lumetri::show(app, ui, rect),
         PanelKind::Luts => luts::show(app, ui, rect),
         PanelKind::Properties if graphics::graphic_selected(app) => graphics::properties(app, ui, rect),

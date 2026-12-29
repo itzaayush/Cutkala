@@ -60,6 +60,8 @@ pub struct TlState {
     pub thumbs: clips::ThumbWants,
     /// The clips painted in the pass under way, for the outlines and moves drawn over them.
     pub(crate) painted: std::cell::RefCell<Vec<finish::PaintedClip>>,
+    /// The clips that slide to the place an edit gave them.
+    pub(crate) glide: std::cell::RefCell<finish::Glide>,
     /// The live gesture preview.
     pub preview: preview::Preview,
     /// The open Timeline menu.
@@ -352,6 +354,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let tv = &mut app.ui.timeline;
     (tv.time, tv.v_scroll, tv.a_scroll) = (view, v_scroll, a_scroll);
 
+    let lanes = output.rows.first().map(|row| egui::Rect::from_min_max(egui::pos2(row.lane_left, rect.top() + 70.0), rect.max - egui::vec2(16.0, 56.0)));
+    if seq.all_tracks().all(|track| track.items.is_empty())
+        && let Some(lanes) = lanes.filter(|lanes| lanes.width() > 260.0 && lanes.height() > 70.0)
+    {
+        empty::hint(app, ui, lanes);
+    }
     let response = output.response;
     if output.axis.is_some() {
         let tv = &mut app.ui.timeline;

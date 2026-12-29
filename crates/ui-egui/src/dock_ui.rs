@@ -65,6 +65,8 @@ impl PanelSpecs<PanelKind> for FilmSpecs {
         let title = match (panel, &self.timeline_title) {
             (PanelKind::Timeline, Some(title)) => title.clone(),
             (PanelKind::Bin(n), _) if let Some(title) = bin_title(*n) => title,
+            // its narrow panel has no room for "Audio Meters"
+            (PanelKind::AudioMeters, _) => tl!("Meters").to_owned(),
             _ => crate::i18n::I18N.t(crate::i18n::lang(), panel.title()).to_string(),
         };
         // The video viewers float as document windows, say on a second display; the other panels
@@ -404,6 +406,7 @@ impl FilmcraftApp {
         if let Some(panel) = raise {
             area = area.raise(panel);
         }
+        let since = crate::retouch::Since::now(&child);
         let output = area.show(&mut child);
         // Color places Scopes before Program. Complete those docked bodies with the
         // original child IDs, layers and clipping after Program has selected its frame.
@@ -412,6 +415,9 @@ impl FilmcraftApp {
         }
         let FilmPanels { seq_events, scopes_ran_early, bodies, .. } = panels;
         let header = craft::ui::runtime::env::Env::of(&child).tokens.tokens().size.panel_header;
+        if crate::look::is_ours(&child) {
+            crate::look::one_surface(&child, since, &bodies, header);
+        }
         for body in bodies {
             crate::look::round_card(&child, Rect::from_min_max(body.min - egui::vec2(0.0, header), body.max));
         }

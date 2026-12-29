@@ -273,7 +273,10 @@ impl WorkspacePrefs {
     /// workspace's edit. An entry that does not read back is left out.
     pub fn into_set(self, builtin: &[NamedWorkspace<PanelKind>]) -> WorkspaceSet<PanelKind> {
         let mut set = WorkspaceSet::new(builtin.to_vec()).edits(WorkspaceEdits::UntilSaved).order(WorkspaceOrder::ByName).deletes(WorkspaceDeletes::Current);
-        let read = |entry: &SavedWorkspace| read_saved(entry).map(|workspace| if self.tools_width_fitted { workspace } else { fit_tools(workspace) });
+        let read = |entry: &SavedWorkspace| read_saved(entry).map(|workspace| {
+            let workspace = if self.tools_width_fitted { workspace } else { fit_tools(workspace, OLD_TOOLS_WIDTH) };
+            fit_tools(workspace, NARROW_TOOLS_WIDTH)
+        });
         for entry in &self.saved {
             let Some(workspace) = read(entry) else { continue };
             if let Some(own) = set.builtin.iter().find(|w| w.name == entry.name) {
@@ -497,22 +500,22 @@ pub fn read_saved(saved: &SavedWorkspace) -> Option<Workspace> {
     Some(workspace)
 }
 
-/// `workspace` with each Tools panel still at the old built-in width at the present one. A Tools
+/// `workspace` with each Tools panel still at the built-in width `old` at the present one. A Tools
 /// panel the user resized, grouped with other panels, or docked above another, where the size is
 /// its height, keeps its size.
-fn fit_tools(workspace: Workspace) -> Workspace {
-    fn fit(node: &mut Node<PanelKind>) {
+fn fit_tools(workspace: Workspace, old: f32) -> Workspace {
+    fn fit(node: &mut Node<PanelKind>, old: f32) {
         let Node::Split { axis, size, first, second, .. } = node else { return };
         let tools_first = matches!(&**first, Node::Tabs { panels, .. } if panels.as_slice() == [PanelKind::Tools]);
-        if *axis == Axis::X && *size == SplitSize::FixedFirst(OLD_TOOLS_WIDTH) && tools_first {
+        if *axis == Axis::X && *size == SplitSize::FixedFirst(old) && tools_first {
             *size = SplitSize::FixedFirst(TOOLS_WIDTH);
         }
-        fit(first);
-        fit(second);
+        fit(first, old);
+        fit(second, old);
     }
     let mut layout = workspace.layout().clone();
     if let Some(root) = layout.root.as_mut() {
-        fit(root);
+        fit(root, old);
     }
     Workspace::from_parts(layout, workspace.hidden().to_vec(), workspace.floated().to_vec())
 }
@@ -816,11 +819,13 @@ mod legacy {
 
 /// The width of the Tools panel in the built-in workspaces, in points: one column of tools, with the rail's padding
 /// on both sides.
-const TOOLS_WIDTH: f32 = 40.0;
+const TOOLS_WIDTH: f32 = 48.0;
 /// What [`TOOLS_WIDTH`] was before the panel was fitted to its tools.
 const OLD_TOOLS_WIDTH: f32 = 64.0;
+/// What it was before the tools had room on both sides.
+const NARROW_TOOLS_WIDTH: f32 = 40.0;
 /// The width of the Audio Meters in the built-in workspaces, in points.
-const METERS_WIDTH: f32 = 116.0;
+const METERS_WIDTH: f32 = 128.0;
 
 /// The default layout of a named workspace.
 pub fn workspace(name: &str) -> Layout {
@@ -1199,7 +1204,7 @@ mod tests {
         let old = SplitSize::FixedFirst(OLD_TOOLS_WIDTH);
         let beside = || hsplit(old, tabs(&[PanelKind::Tools], 0), tabs(&[PanelKind::Timeline], 0));
         let above = || vsplit(old, tabs(&[PanelKind::Tools], 0), tabs(&[PanelKind::Timeline], 0));
-        let fitted = |root| fit_tools(Workspace::new(Layout::new(Some(root), Vec::new()))).layout().root.clone();
+        let fitted = |root| fit_tools(Workspace::new(Layout::new(Some(root), Vec::new())), OLD_TOOLS_WIDTH).layout().root.clone();
         assert_ne!(fitted(beside()), Some(beside()));
         assert_eq!(fitted(above()), Some(above()));
         // a side-by-side pair inside a stacked split is still reached

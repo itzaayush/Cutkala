@@ -31,7 +31,7 @@
   },
   "dark": {
     "surface.background": "#0b0b0c",
-    "surface.chrome": "#0b0b0c",
+    "surface.chrome": "#161617",
     "surface.title": "#0b0b0c",
     "surface.panel": "#161617",
     "surface.canvas": "#111112",
@@ -74,7 +74,7 @@
   },
   "light": {
     "surface.background": "#e6e5e3",
-    "surface.chrome": "#e6e5e3",
+    "surface.chrome": "#fbfbfa",
     "surface.title": "#e6e5e3",
     "surface.panel": "#fbfbfa",
     "surface.canvas": "#efeeec",
@@ -106,7 +106,8 @@
   "editing": {
     "dark": {
       "surface.chrome": "#161617",
-      "surface.lane": "#101011",
+      "surface.lane": "#161617",
+      "surface.canvas": "#161617",
       "text.on_strong": "#ffffff",
       "accent.strong": "#2c2c2f",
       "accent.border": "#00000000",
@@ -121,7 +122,8 @@
     },
     "light": {
       "surface.chrome": "#fbfbfa",
-      "surface.lane": "#f1f0ed",
+      "surface.lane": "#fbfbfa",
+      "surface.canvas": "#fbfbfa",
       "text.on_strong": "#ffffff",
       "accent.strong": "#e6e3de",
       "accent.border": "#00000000",

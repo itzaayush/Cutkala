@@ -1,68 +1,75 @@
-//! Monitor transport controls and their saved button identities.
+//! The playback buttons under a monitor: the five everyone needs in the middle, the rest at the end of the bar, and
+//! what has no room or was put away in a More menu.
 
 use craft::behavior::IconId;
-use craft::timeline::ui::{TransportBar, TransportBarSettings, TransportButton as B};
-use craft::ui::contract::{Bind, MemoProps, MemoView, Outbox};
+use craft::theme::Variant;
+use craft::timeline::ui::{TransportButton as B, TransportLook, TransportWords};
+use craft::ui::buttons::{ActiveLook, IconButton, ToggleButton};
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Trigger};
+use craft::ui::display::Divider;
+use craft::ui::menu::{Menu, MenuItem};
+use craft::ui::primitives::IconSpec;
+use craft::ui::runtime::env::Env;
+use craft::ui::style::GlyphRole;
+use egui::{Rect, Shape, pos2, vec2};
 use filmcraft_time::Tick;
 use serde_json::json;
 
 use crate::{
     FilmcraftApp,
+    look::color,
     panels::{monitor::Which, monitor_view},
+    retouch::Since,
 };
 
-fn entries(which: Which) -> Vec<(B, &'static str)> {
+/// The side of the Play button, and of the four beside it.
+const PLAY: f32 = 40.0;
+const STEP: f32 = 30.0;
+const GAP: f32 = 4.0;
+/// The width of the playback buttons.
+pub(crate) const CLUSTER: f32 = PLAY + 4.0 * (STEP + GAP);
+/// A button at the end of the bar.
+const SMALL: f32 = 28.0;
+/// More of them than this read as clutter.
+const MOST_SHOWN: usize = 6;
+
+/// A button outside the playback five: its command, icon and name.
+struct Extra {
+    id: &'static str,
+    icon: IconId,
+    label: String,
+    toggle: bool,
+}
+
+/// The buttons beside the playback five, in the order they are shown.
+fn extras(ui: &egui::Ui, which: Which) -> Vec<Extra> {
+    let words = Env::of(ui).words::<TransportWords>();
+    let extra = |button: B, label: &str, id| Extra { id, icon: button.icon_in(TransportLook::Media, false), label: label.to_owned(), toggle: false };
     let source = which == Which::Source;
-    let proxy = B::custom_toggle("media.toggleProxies", IconId::new("proxy"), tl!("Toggle Proxies"));
     let mut items = vec![
-        (B::AddMarker, "markers.add"),
-        (B::MarkIn, if source { "src.markIn" } else { "markers.markIn" }),
-        (B::MarkOut, if source { "src.markOut" } else { "markers.markOut" }),
-        (B::GoToIn, if source { "src.goIn" } else { "markers.goToIn" }),
+        extra(B::AddMarker, words.add_marker.as_str(), "markers.add"),
+        extra(B::MarkIn, words.mark_in.as_str(), if source { "src.markIn" } else { "markers.markIn" }),
+        extra(B::MarkOut, words.mark_out.as_str(), if source { "src.markOut" } else { "markers.markOut" }),
     ];
-    if !source {
-        items.push((B::custom("playhead.prevEdit", IconId::new("previous_edit"), tl!("Go to Previous Edit Point")), "playhead.prevEdit"));
-    }
-    items.extend([
-        (B::StepBack, if source { "src.stepBack" } else { "playhead.stepBack" }),
-        (B::PlayStop, if source { "source.playback.toggle" } else { "playback.toggle" }),
-        (B::StepForward, if source { "src.stepFwd" } else { "playhead.stepForward" }),
-    ]);
-    if !source {
-        items.push((B::custom("playhead.nextEdit", IconId::new("next_edit"), tl!("Go to Next Edit Point")), "playhead.nextEdit"));
-    }
-    items.push((B::GoToOut, if source { "src.goOut" } else { "markers.goToOut" }));
     if source {
-        items.extend([(B::Insert, "source.insert"), (B::Overwrite, "source.overwrite")]);
-    } else {
-        items.extend([(B::Lift, "sequence.lift"), (B::Extract, "sequence.extract")]);
+        items.push(extra(B::Insert, words.insert.as_str(), "source.insert"));
+        items.push(extra(B::Overwrite, words.overwrite.as_str(), "source.overwrite"));
     }
-    items.extend([(B::ExportFrame, "exportFrame"), (proxy, "media.toggleProxies")]);
+    items.push(extra(B::ExportFrame, words.export_frame.as_str(), "exportFrame"));
+    items.push(extra(B::GoToIn, words.go_to_in.as_str(), if source { "src.goIn" } else { "markers.goToIn" }));
+    items.push(extra(B::GoToOut, words.go_to_out.as_str(), if source { "src.goOut" } else { "markers.goToOut" }));
+    let own = |id, icon, label: &str, toggle| Extra { id, icon: IconId::new(icon), label: label.to_owned(), toggle };
     if !source {
-        items.push((B::Loop, "playback.loop"));
+        items.push(own("playhead.prevEdit", "previous_edit", tl!("Go to Previous Edit Point"), false));
+        items.push(own("playhead.nextEdit", "next_edit", tl!("Go to Next Edit Point"), false));
+        items.push(extra(B::Lift, words.lift.as_str(), "sequence.lift"));
+        items.push(extra(B::Extract, words.extract.as_str(), "sequence.extract"));
+    }
+    items.push(own("media.toggleProxies", "proxy", tl!("Toggle Proxies"), true));
+    if !source {
+        items.push(Extra { toggle: true, ..extra(B::Loop, words.loop_playback.as_str(), "playback.loop") });
     }
     items
-}
-
-/// The transport bar settings with the buttons in `hidden` hidden.
-pub(crate) fn settings(hidden: &[String], which: Which) -> TransportBarSettings {
-    TransportBarSettings::new(entries(which).into_iter().filter_map(|(button, id)| hidden.iter().any(|s| s == id).then_some(button)).collect())
-}
-
-/// The saved ids after an edit, preserving unknown ids in their original positions.
-pub(crate) fn hidden_ids(saved: &[String], edited: &TransportBarSettings, which: Which) -> Vec<String> {
-    let entries = entries(which);
-    let mut result: Vec<String> = saved
-        .iter()
-        .filter(|id| entries.iter().find(|(_, known)| *known == id.as_str()).is_none_or(|(button, _)| edited.hidden.contains(button)))
-        .cloned()
-        .collect();
-    for (button, id) in entries {
-        if edited.hidden.contains(&button) && !result.iter().any(|s| s == id) {
-            result.push(id.to_owned());
-        }
-    }
-    result
 }
 
 /// Whether looping is on for `which`.
@@ -70,78 +77,172 @@ pub(crate) fn loop_on(app: &FilmcraftApp, which: Which) -> bool {
     if which == Which::Source { app.source_playback.clock.looping } else { app.playback.looping }
 }
 
-/// The transport row of `which`.
-pub(crate) fn row(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which) {
+fn is_on(app: &FilmcraftApp, which: Which, id: &str) -> bool {
+    match id {
+        "playback.loop" => loop_on(app, which),
+        "media.toggleProxies" => app.session.media.use_proxies(),
+        _ => false,
+    }
+}
+
+/// `hidden` with the button `id` put into the More menu, or taken out of it. Ids this version does not know stay.
+fn put_away(hidden: &mut Vec<String>, id: &str, away: bool) {
+    hidden.retain(|h| h != id);
+    if away {
+        hidden.push(id.to_owned());
+    }
+}
+
+/// To the start, a frame back, Play, a frame on, to the end: around `centre`.
+pub(crate) fn playback(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, centre: egui::Pos2) {
     let source = which == Which::Source;
+    let prefix = monitor_view::prefix(which);
     let playing = if source { app.source_playback.clock.playing } else { app.program_playing() };
-    let saved = monitor_view::view(app, which).transport_hidden.as_slice();
-    let mut events = Vec::new();
-    let props = TransportProps {
-        source,
-        playing,
-        looping: loop_on(app, which),
-        proxies: app.session.media.use_proxies(),
-        saved,
-        language: crate::i18n::generation(),
-        events: Outbox::new(&mut events),
+    let words = Env::of(ui).words::<TransportWords>();
+    let tokens = Env::of(ui).tokens.clone();
+    let mut pressed = None;
+    let mut x = centre.x - CLUSTER / 2.0;
+    let mut place = |side: f32| {
+        let rect = Rect::from_center_size(pos2(x + side / 2.0, centre.y), vec2(side, side));
+        x += side + GAP;
+        rect
     };
-    // The static controls beside a changing picture only depend on their transport state.
-    // MemoView replays registrations too. Outbox keeps presses and settings edits one-shot.
-    let key = if source { "source.transport.row" } else { "program.transport.row" };
-    let _ = MemoView::new(key, props, transport).show(ui);
-    for event in events {
-        match event {
-            TransportEvent::Hidden(ids) => monitor_view::view_mut(app, which).transport_hidden = ids,
-            TransportEvent::Pressed(id) => invoke(app, ui.ctx(), which, id),
+    let (start, back) = (place(STEP), place(STEP));
+    let play = place(PLAY);
+    let (on, end) = (place(STEP), place(STEP));
+    let steps = [
+        (start, if source { "src.start" } else { "playhead.start" }, "step_back_filled", tl!("Go to Start (Home)")),
+        (back, if source { "src.stepBack" } else { "playhead.stepBack" }, "chevron_left", words.step_back.as_str()),
+        (on, if source { "src.stepFwd" } else { "playhead.stepForward" }, "chevron_right", words.step_forward.as_str()),
+        (end, if source { "src.end" } else { "playhead.end" }, "step_forward_filled", tl!("Go to End (End)")),
+    ];
+    for (at, (rect, id, icon, label)) in steps.into_iter().enumerate() {
+        let button = IconButton::new(IconId::new(icon)).label(label.to_owned()).glyphs(GlyphRole::Tool).automation_key(format!("{prefix}.transport.{id}"));
+        if button.show_at(ui, rect).response.clicked() {
+            pressed = Some(id);
+        }
+        // Play stands between the steps for the keyboard as it does for the eye.
+        if at == 1 && play_button(ui, &tokens, play, playing, words.play_stop.as_str(), prefix, source) {
+            pressed = Some(if source { "source.playback.toggle" } else { "playback.toggle" });
         }
     }
-}
-
-enum TransportEvent {
-    Hidden(Vec<String>),
-    Pressed(&'static str),
-}
-
-#[derive(MemoProps)]
-struct TransportProps<'a> {
-    source: bool,
-    playing: bool,
-    looping: bool,
-    proxies: bool,
-    saved: &'a [String],
-    language: u64,
-    events: Outbox<'a, TransportEvent>,
-}
-
-fn transport(props: &mut TransportProps<'_>, ui: &mut egui::Ui) {
-    let source = props.source;
-    let saved = props.saved;
-    let which = if source { Which::Source } else { Which::Program };
-    let entries = entries(which);
-    let buttons: Vec<_> = entries.iter().map(|(button, _)| button.clone()).collect();
-    let ids: Vec<_> = entries.iter().map(|(button, id)| (button.clone(), *id)).collect();
-    let mut edited = settings(saved, which);
-    let reset = settings(&crate::state::MonitorView::default().transport_hidden, which);
-    let toggled: Vec<_> = entries.iter().filter(|(_, id)| *id == "media.toggleProxies" && props.proxies).map(|(b, _)| b.clone()).collect();
-    let output = TransportBar::new(tl!("Transport"), &buttons)
-        .settings(Bind::bound(&mut edited))
-        .playing(props.playing)
-        // The Program's Play-Stop shows pressed while it plays (production's playback.toggle state)
-        .play_pressed(!source)
-        .looping(props.looping)
-        .toggled(&toggled)
-        .reset_to(reset)
-        .ids(&ids)
-        .automation_key(if source { "source.transport" } else { "program.transport" })
-        .show(ui);
-    if output.settings_changed {
-        props.events.send(TransportEvent::Hidden(hidden_ids(saved, &edited, which)));
+    if let Some(id) = pressed {
+        invoke(app, ui.ctx(), which, id);
     }
-    if let Some(button) = output.pressed
-        && let Some((_, id)) = entries.iter().find(|(b, _)| *b == button)
-    {
-        props.events.send(TransportEvent::Pressed(id));
+}
+
+fn play_button(ui: &mut egui::Ui, tokens: &craft::ui::style::UiTokens, rect: Rect, playing: bool, label: &str, prefix: &str, source: bool) -> bool {
+    let c = &tokens.tokens().color;
+    let hovered = ui.rect_contains_pointer(rect);
+    let down = hovered && ui.input(|i| i.pointer.primary_down());
+    let hover = ui.ctx().animate_bool_with_time(ui.scope_id().with((prefix, "play hover")), hovered, 0.1);
+    let press = ui.ctx().animate_bool_with_time(ui.scope_id().with((prefix, "play press")), down, 0.08);
+    let fill = color(c.surface.control).lerp_to_gamma(color(c.state.pressed), hover);
+    ui.painter().circle_filled(rect.center(), rect.width() / 2.0 - 1.0 - 1.5 * press, fill);
+    // The button's own plate is a square; the circle stands for it.
+    let since = Since::now(ui);
+    let id = if source { "source.playback.toggle" } else { "playback.toggle" };
+    let clicked = ToggleButton::new(label.to_owned(), Bind::given(playing))
+        .icon(IconSpec::svg(IconId::new("play_filled")))
+        .on_icon(IconSpec::svg(IconId::new("pause_filled")))
+        .icon_only()
+        .active_look(ActiveLook::Bare)
+        .glyphs(GlyphRole::Transport)
+        .variant(Variant::GHOST)
+        .automation_key(format!("{prefix}.transport.{id}"))
+        .show_at(ui, rect)
+        .edit
+        .response
+        .clicked();
+    since.each(ui.ctx(), |_, shape| {
+        if matches!(shape, Shape::Rect(plate) if plate.stroke.is_empty() && plate.brush.is_none() && plate.rect.width() > 24.0) {
+            *shape = Shape::Noop;
+        } else if !matches!(shape, Shape::Noop) {
+            crate::retouch::tint(shape, color(c.text.normal));
+        }
+    });
+    clicked
+}
+
+/// The other buttons, ending at the right edge of `room`: those chosen for the bar while they have room, then More.
+/// Returns where they begin.
+pub(crate) fn others(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, room: Rect) -> f32 {
+    let prefix = monitor_view::prefix(which);
+    let hidden = monitor_view::view(app, which).transport_hidden.clone();
+    let extras = extras(ui, which);
+    let fits = ((room.width() / SMALL).floor() as usize).saturating_sub(1).min(MOST_SHOWN);
+    let shown: Vec<bool> = extras
+        .iter()
+        .scan(0, |count, extra| {
+            let show = !hidden.iter().any(|h| h == extra.id) && *count < fits;
+            *count += usize::from(show);
+            Some(show)
+        })
+        .collect();
+    let count = shown.iter().filter(|shown| **shown).count();
+    let begin = room.right() - SMALL * (count + 1) as f32;
+    let mut cell = Rect::from_min_size(pos2(begin, room.center().y - SMALL / 2.0), vec2(SMALL, SMALL));
+    let mut pressed = None;
+    for (extra, _) in extras.iter().zip(&shown).filter(|(_, shown)| **shown) {
+        let key = format!("{prefix}.transport.{}", extra.id);
+        let clicked = if extra.toggle {
+            ToggleButton::new(extra.label.clone(), Bind::given(is_on(app, which, extra.id)))
+                .icon(IconSpec::svg(extra.icon.clone()))
+                .icon_only()
+                .active_look(ActiveLook::Ink)
+                .glyphs(GlyphRole::Tool)
+                .variant(Variant::GHOST)
+                .automation_key(key)
+                .show_at(ui, cell)
+                .edit
+                .response
+                .clicked()
+        } else {
+            IconButton::new(extra.icon.clone()).label(extra.label.clone()).glyphs(GlyphRole::Tool).automation_key(key).show_at(ui, cell).response.clicked()
+        };
+        if clicked {
+            pressed = Some(extra.id);
+        }
+        cell = cell.translate(vec2(SMALL, 0.0));
     }
+    let more = IconButton::new(IconId::new("more"))
+        .label(tl!("More"))
+        .glyphs(GlyphRole::Tool)
+        .automation_key(format!("{prefix}.transport.more"))
+        .show_at(ui, cell);
+    let mut hidden_now = hidden.clone();
+    Menu::new(tl!("More")).opened_by(&more.response, Trigger::Click).show(ui, |ui, _| {
+        for (extra, _) in extras.iter().zip(&shown).filter(|(_, shown)| !**shown) {
+            let mut row = MenuItem::new(extra.label.clone()).automation_key(format!("{prefix}.transport.{}", extra.id));
+            if extra.toggle {
+                row = row.check(is_on(app, which, extra.id));
+            }
+            if row.show(ui).ran {
+                pressed = Some(extra.id);
+            }
+        }
+        Divider::horizontal().show(ui);
+        Menu::submenu_row_keyed(ui, tl!("Buttons in the bar"), format!("{prefix}.transport.editor"), true, None, |ui, _| {
+            for extra in &extras {
+                let away = hidden.iter().any(|h| h == extra.id);
+                let row = MenuItem::new(extra.label.clone()).check(!away).keep_open(true);
+                if row.automation_key(format!("{prefix}.transport.editor.{}", extra.id)).show(ui).ran {
+                    put_away(&mut hidden_now, extra.id, !away);
+                }
+            }
+            Divider::horizontal().show(ui);
+            if MenuItem::new(tl!("Reset")).automation_key(format!("{prefix}.transport.editor.reset")).show(ui).ran {
+                hidden_now = crate::state::MonitorView::default().transport_hidden;
+            }
+        });
+    });
+    if hidden_now != hidden {
+        monitor_view::view_mut(app, which).transport_hidden = hidden_now;
+    }
+    if let Some(id) = pressed {
+        invoke(app, ui.ctx(), which, id);
+    }
+    begin
 }
 
 fn invoke(app: &mut FilmcraftApp, ctx: &egui::Context, which: Which, command: &str) {
@@ -149,7 +250,7 @@ fn invoke(app: &mut FilmcraftApp, ctx: &egui::Context, which: Which, command: &s
     let result = match command {
         "src.markIn" => app.session.execute("markers.markIn", json!({"target":"source"})).map_err(|e| e.to_string()),
         "src.markOut" => app.session.execute("markers.markOut", json!({"target":"source"})).map_err(|e| e.to_string()),
-        "src.goIn" | "src.goOut" | "src.stepBack" | "src.stepFwd" => source_nav(app, command).map_err(|e| e.to_string()),
+        "src.goIn" | "src.goOut" | "src.stepBack" | "src.stepFwd" | "src.start" | "src.end" => source_nav(app, command).map_err(|e| e.to_string()),
         "exportFrame" => crate::menus::invoke(app, ctx, "file.exportFrame", json!({"monitor":monitor})),
         _ => crate::menus::invoke(app, ctx, command, json!({"monitor":monitor})),
     };
@@ -166,6 +267,8 @@ fn source_nav(app: &mut FilmcraftApp, command: &str) -> Result<serde_json::Value
     let time = match command {
         "src.goIn" => view.mark_in.unwrap_or(view.start),
         "src.goOut" => view.mark_out.unwrap_or(view.end - rate.frame_duration()),
+        "src.start" => view.start,
+        "src.end" => (view.end - rate.frame_duration()).max(view.start),
         _ if rate.frame_duration() == Tick::ZERO => current,
         "src.stepBack" => rate.tick_of(rate.frame_at(current).saturating_sub(1)),
         _ => rate.tick_of(rate.frame_at(current).saturating_add(1)),
@@ -192,72 +295,12 @@ mod tests {
     }
 
     #[test]
-    fn button_editor_updates_visibility_without_affecting_other_monitor() {
-        let source = vec!["src.markIn".into(), "future.x".into(), "src.goIn".into()];
-        let program = vec!["markers.markIn".into(), "playhead.prevEdit".into(), "future.y".into()];
-        let program_before = settings(&program, Which::Program).hidden;
-        let mut edit = settings(&source, Which::Source);
-        edit.hidden.retain(|b| *b != B::MarkIn);
-        edit.hidden.push(B::StepBack);
-        let changed = hidden_ids(&source, &edit, Which::Source);
-        assert_eq!(changed, ["future.x", "src.goIn", "src.stepBack"]);
-        assert_eq!(settings(&program, Which::Program).hidden, program_before);
-        assert_eq!(hidden_ids(&program, &settings(&program, Which::Program), Which::Program), program);
-    }
-
-    #[test]
-    fn replay_keeps_proxy_accessible_until_hidden_and_does_not_repeat_clicks() {
-        let ctx = egui::Context::default();
-        crate::framework::install_headless(&ctx);
-        ctx.enable_accesskit();
-        let mut pressed = Vec::new();
-        let mut frame = |saved: &[String], events: Vec<egui::Event>| {
-            let input =
-                egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 100.0))), events, ..Default::default() };
-            let mut output = ctx.run_ui(input, |ui| {
-                let mut sent = Vec::new();
-                let props = TransportProps {
-                    source: false,
-                    playing: false,
-                    looping: false,
-                    proxies: false,
-                    saved,
-                    language: crate::i18n::generation(),
-                    events: Outbox::new(&mut sent),
-                };
-                let _ = MemoView::new("program.transport.row", props, transport).show(ui);
-                for event in sent {
-                    match event {
-                        TransportEvent::Pressed(id) => pressed.push(id),
-                        TransportEvent::Hidden(_) => panic!("unexpected button edit"),
-                    }
-                }
-            });
-            // This headless test consumes the accessibility tree without a painter.
-            output.textures_delta.clear();
-            let tree = output.platform_output.accesskit_update.unwrap();
-            tree.nodes.iter().find_map(|(_, node)| {
-                let bounds = node.bounds()?;
-                node.label()?
-                    .starts_with(crate::i18n::t("Toggle Proxies"))
-                    .then(|| egui::pos2(((bounds.x0 + bounds.x1) * 0.5) as f32, ((bounds.y0 + bounds.y1) * 0.5) as f32))
-            })
-        };
-        let saved = crate::state::MonitorView::default().transport_hidden;
-        for _ in 0..4 {
-            frame(&saved, vec![]);
-        }
-        let pos = frame(&saved, vec![]).expect("replayed proxy control");
-        frame(&saved, vec![egui::Event::PointerMoved(pos)]);
-        for pressed in [true, false] {
-            frame(&saved, vec![egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }]);
-        }
-        frame(&saved, vec![egui::Event::PointerGone]);
-        for _ in 0..5 {
-            frame(&saved, vec![]);
-        }
-        assert!(frame(&["media.toggleProxies".into()], vec![]).is_none());
-        assert!(frame(&saved, vec![]).is_some());
-        assert_eq!(pressed, ["media.toggleProxies"]);
+    fn putting_a_button_away_keeps_the_others_and_unknown_ids() {
+        let mut hidden = vec!["src.markIn".to_owned(), "future.x".into(), "src.goIn".into()];
+        put_away(&mut hidden, "src.markIn", false);
+        assert_eq!(hidden, ["future.x", "src.goIn"]);
+        put_away(&mut hidden, "exportFrame", true);
+        put_away(&mut hidden, "exportFrame", true);
+        assert_eq!(hidden, ["future.x", "src.goIn", "exportFrame"]);
     }
 }

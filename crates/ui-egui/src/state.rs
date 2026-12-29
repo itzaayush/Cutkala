@@ -416,7 +416,7 @@ pub struct MonitorView {
     /// Transparency Grid: a checkerboard behind the picture shows its transparent areas.
     pub transparency_grid: bool,
     pub show_transport: bool,
-    /// Transport buttons hidden through the monitor's Button Editor. Stored per monitor.
+    /// The buttons that stand in the monitor's More menu and not in its bar. Stored per monitor.
     pub transport_hidden: Vec<String>,
     /// Program monitor display mode Multi-Camera (angle grid + program).
     pub multicam: bool,
@@ -449,7 +449,21 @@ impl Default for MonitorView {
             show_transport: true,
             // Optional buttons (Loop, Go to Previous/Next Edit Point) are available from the editor
             // without altering default layouts, as in Premiere.
-            transport_hidden: vec!["playback.loop".into(), "playhead.prevEdit".into(), "playhead.nextEdit".into()],
+            // these wait in the More menu
+            transport_hidden: [
+                "markers.goToIn",
+                "markers.goToOut",
+                "src.goIn",
+                "src.goOut",
+                "playhead.prevEdit",
+                "playhead.nextEdit",
+                "sequence.lift",
+                "sequence.extract",
+                "media.toggleProxies",
+                "playback.loop",
+            ]
+            .map(String::from)
+            .to_vec(),
             multicam: false,
             display: DisplayMode::Composite,
             compare_ref: None,

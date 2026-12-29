@@ -80,6 +80,25 @@ pub(crate) fn line_of(shape: &Shape) -> Option<([Pos2; 2], Color32)> {
     }
 }
 
+/// The tip of a playhead's head of colour `color`: the library fills its polygons as small meshes.
+pub(crate) fn head_tip(shape: &Shape, color: Color32) -> Option<Pos2> {
+    let Shape::Mesh(mesh) = shape else { return None };
+    if mesh.texture_id != egui::TextureId::default() || mesh.vertices.len() > 40 || !mesh.vertices.iter().any(|v| v.color == color) {
+        return None;
+    }
+    let bounds = mesh.calc_bounds();
+    (8.0..=24.0).contains(&bounds.width()).then(|| pos2(bounds.center().x, bounds.bottom() - 0.5))
+}
+
+/// Gives everything `shape` paints the one ink, each part as clear as it was.
+pub(crate) fn tint(shape: &mut Shape, ink: Color32) {
+    adjust_colors(shape, move |color| {
+        if *color != Color32::PLACEHOLDER && color.a() > 0 {
+            *color = ink.gamma_multiply(f32::from(color.a()) / 255.0);
+        }
+    });
+}
+
 /// How far the outline of a corner of radius `r` lies inside the square corner, `along` from it.
 pub(crate) fn corner_inset(r: f32, along: f32) -> f32 {
     if along >= r { 0.0 } else { r - (r * r - (r - along.max(0.0)).powi(2)).max(0.0).sqrt() }

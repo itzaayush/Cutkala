@@ -158,15 +158,125 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         {
             app.clipped.remove(&mix);
         }
-        MeterBridge::new("Audio Meters", &channels)
+        // The library's bridge says the levels to scripts and screen readers; under Cutkala's own theme its place is
+        // painted over with slim bars.
+        let ours = crate::look::is_ours(ui);
+        let since = crate::retouch::Since::now(ui);
+        let bridge = MeterBridge::new("Audio Meters", &channels)
             .clip_light(light)
             .automation_key("audioMeters")
             .names(names.clone())
-            .scale(MeterScale { range: -57.0..=0.0, steps: &[3.0, 6.0, 12.0, 24.0], side: ScaleSide::End })
+            .scale(MeterScale { range: FLOOR..=0.0, steps: if ours { &[12.0] } else { &[3.0, 6.0, 12.0, 24.0] }, side: ScaleSide::End })
             .readout(readout)
             .sizing(craft::ui::contract::Sizing::Fill)
             .show(ui);
+        if ours {
+            since.each(ui.ctx(), |_, shape| *shape = egui::Shape::Noop);
+            slim(ui, bridge.rect, &channels, light, &readout);
+        }
     });
+}
+
+/// The quietest level the bars show.
+const FLOOR: f32 = -57.0;
+/// The numbers beside the bars.
+const MARKS: [f32; 5] = [0.0, -6.0, -12.0, -24.0, -48.0];
+
+/// Where `db` stands on the bars, from 0 to 1: the loud end, where levels are set, takes more of the height.
+fn share(db: f32) -> f32 {
+    if db.is_finite() { ((db - FLOOR) / -FLOOR).clamp(0.0, 1.0).powf(1.35) } else { 0.0 }
+}
+
+/// Slim bars from calm to warm with their peaks held, a few numbers, and the loudness of the whole.
+fn slim(ui: &mut egui::Ui, room: egui::Rect, channels: &[ChannelLevel], light: f32, readout: &LoudnessReadout) {
+    use crate::look::color;
+    use egui::{Align2, Color32, CornerRadius, FontId, Rect, Shape, pos2, vec2};
+
+    let env = craft::ui::runtime::env::Env::of(ui);
+    let c = &env.tokens.tokens().color;
+    let (well, faint, normal, bad) = (color(c.surface.sunken), color(c.text.faint), color(c.text.normal), color(c.status.bad.solid));
+    let stops = [(0.0, color(c.data.green).gamma_multiply(0.75)), (share(-18.0), color(c.data.green)), (share(-9.0), color(c.data.yellow)), (1.0, color(c.line.focus))];
+    let painter = ui.painter().with_clip_rect(room.expand(4.0).intersect(ui.clip_rect()));
+    let figures = |size: f32| FontId::new(size, egui::FontFamily::Monospace);
+    let words = FontId::proportional(10.5);
+
+    // The loudness under the bars, where there is height for it.
+    let foot = if room.height() > 190.0 { 62.0 } else { 0.0 };
+    let bars = Rect::from_min_max(room.min + vec2(0.0, 12.0), pos2(room.max.x, room.max.y - foot - 8.0));
+    if bars.height() < 24.0 || channels.is_empty() {
+        return;
+    }
+    let numbers = 22.0;
+    let n = channels.len() as f32;
+    let gap = if channels.len() > 2 { 3.0 } else { 5.0 };
+    let width = ((bars.width() - numbers - 8.0 - gap * (n - 1.0)) / n).clamp(3.0, 9.0);
+    let whole = width * n + gap * (n - 1.0) + 8.0 + numbers;
+    let left = bars.left() + ((bars.width() - whole) / 2.0).max(0.0);
+    let y_of = |share: f32| egui::lerp(bars.bottom()..=bars.top(), share);
+    for (at, channel) in channels.iter().enumerate() {
+        let x = left + at as f32 * (width + gap);
+        let bar = Rect::from_min_max(pos2(x, bars.top()), pos2(x + width, bars.bottom()));
+        painter.rect_filled(bar, width / 2.0, well);
+        let level = share(channel.level);
+        if level > 0.0 {
+            // One strip of colour, cut at the level; its foot stays inside the bar's round end.
+            let mut mesh = egui::Mesh::default();
+            let mut row = |y: f32, ink: Color32| {
+                let inset = crate::retouch::corner_inset(width / 2.0, (bar.bottom() - y).min(y - bar.top()));
+                let base = mesh.vertices.len() as u32;
+                mesh.colored_vertex(pos2(bar.left() + inset, y), ink);
+                mesh.colored_vertex(pos2(bar.right() - inset, y), ink);
+                if base > 0 {
+                    mesh.add_triangle(base - 2, base - 1, base);
+                    mesh.add_triangle(base - 1, base, base + 1);
+                }
+            };
+            let ink = |share: f32| {
+                let next = stops.iter().position(|(at, _)| *at >= share).unwrap_or(stops.len() - 1).max(1);
+                let ((a, from), (b, to)) = (stops[next - 1], stops[next]);
+                from.lerp_to_gamma(to, ((share - a) / (b - a).max(f32::EPSILON)).clamp(0.0, 1.0))
+            };
+            let round = (width / 2.0 / bar.height()).min(0.5);
+            let mut rows: Vec<f32> = [0.0, 0.15, 0.4, 0.7, 1.0].iter().flat_map(|step| [step * round, 1.0 - step * round]).chain(stops.map(|(at, _)| at)).collect();
+            rows.retain(|share| *share < level);
+            rows.push(level);
+            rows.sort_by(f32::total_cmp);
+            rows.dedup();
+            for share in rows {
+                row(y_of(share), ink(share));
+            }
+            painter.add(Shape::mesh(mesh));
+        }
+        let peak = share(channel.peak);
+        if peak > 0.01 {
+            let y = y_of(peak).max(bar.top() + 1.0);
+            painter.rect_filled(Rect::from_min_max(pos2(bar.left(), y - 1.0), pos2(bar.right(), y + 1.0)), 1.0, if channel.peak > -1.0 { bad } else { normal });
+        }
+        let lamp = if channel.peak >= light { bad } else { well };
+        painter.rect_filled(Rect::from_min_size(pos2(bar.left(), room.top() + 2.0), vec2(width, 4.0)), CornerRadius::same(2), lamp);
+    }
+    let x = left + n * width + (n - 1.0) * gap + 8.0;
+    for mark in MARKS {
+        painter.text(pos2(x + numbers, y_of(share(mark))), Align2::RIGHT_CENTER, format!("{}", mark.abs()), figures(9.5), faint);
+    }
+    if foot > 0.0 {
+        let value = |v: f64| if v.is_finite() { format!("{v:.1}") } else { "–".to_owned() };
+        let top = room.max.y - foot;
+        let loud = value(readout.integrated).replace('-', "−");
+        painter.text(pos2(room.center().x, top + 14.0), Align2::CENTER_CENTER, loud, figures(17.0), if readout.integrated.is_finite() { normal } else { faint });
+        painter.text(pos2(room.center().x, top + 30.0), Align2::CENTER_CENTER, "LUFS", words.clone(), faint);
+        let over = readout.true_peak > readout.true_peak_danger;
+        let peak = format!("{} {}", tl!("Peak"), value(readout.true_peak).replace('-', "−"));
+        painter.text(pos2(room.center().x, top + 47.0), Align2::CENTER_CENTER, peak, words, if over { bad } else { faint });
+        let place = Rect::from_min_max(pos2(room.left(), top), room.max);
+        let more = tlf!(
+            "Loudness of all the sound played, in LUFS. Instagram plays at about −14.\nNow: {now}\nLast 3 seconds: {short}\nHighest peak: {peak} dBTP",
+            now = value(readout.momentary),
+            short = value(readout.short_term),
+            peak = value(readout.true_peak)
+        );
+        ui.interact(place, ui.scope_id().with("loudness"), egui::Sense::hover()).on_hover_text(more);
+    }
 }
 
 #[cfg(test)]

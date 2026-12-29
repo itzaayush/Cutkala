@@ -409,7 +409,7 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
         return;
     }
     let fill = face.fill.0;
-    let light = |c: u8| (f32::from(c) + (255.0 - f32::from(c)) * 0.42) as u8;
+    let light = |c: u8| (f32::from(c) + (255.0 - f32::from(c)) * 0.34) as u8;
     let col = Color32::from_rgb(light(fill.r()), light(fill.g()), light(fill.b()));
     let style = Waveform { body, shown, col, dynamic: app.ui.extras.dynamic_waveforms, boost_quiet: app.session.prefs.timeline.boost_quiet_waveforms };
     // A live edit can change source timing or volume without changing the project's snapshot.

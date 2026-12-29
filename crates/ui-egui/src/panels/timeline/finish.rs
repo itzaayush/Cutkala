@@ -3,6 +3,9 @@
 //!
 //! Everything here is paint. What a press takes, and where the control channel finds an element, stay the library's.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use craft::theme::Tokens;
 use craft::timeline::ui::stack::{HeaderColumns, LOCK, MUTE, OUTPUT, SOLO, SOURCE_PATCH, SYNC_LOCK, TARGET};
 use craft::timeline::ui::{ClipFace, TimelineRow};
@@ -12,6 +15,7 @@ use craft::ui::runtime::env::Env;
 use egui::epaint::{ColorMode, PathShape, RectShape, TextShape};
 use egui::{Color32, CornerRadius, FontId, Rect, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 use filmcraft_project::ClipId;
+use filmcraft_time::Tick;
 
 use crate::FilmcraftApp;
 use crate::look::{self, Skin};
@@ -31,6 +35,88 @@ pub(crate) struct PaintedClip {
     pub after: usize,
     pub block: Rect,
     pub corners: CornerRadius,
+    pub track: TrackId,
+    pub start: Tick,
+}
+
+/// How long the clips an edit moved take to slide to their new place.
+const GLIDE_SECONDS: f64 = 0.17;
+
+/// The clips that slide after an edit made with the mouse, a ripple or a closed gap. Only their picture moves: the
+/// edit is done, and a press takes them where they will stand.
+#[derive(Default)]
+pub(crate) struct Glide {
+    project: std::sync::Weak<filmcraft_project::Project>,
+    /// Where the last pass showed each clip in view.
+    shown: HashMap<ClipId, (TrackId, Tick)>,
+    /// How far from its place each sliding clip began, in seconds of the timeline.
+    from: HashMap<ClipId, f64>,
+    began: f64,
+    released: f64,
+}
+
+impl Glide {
+    /// The share of its way a sliding clip still has to go at `now`; 0 once it stands.
+    fn left(&self, now: f64) -> f64 {
+        if self.from.is_empty() { 0.0 } else { (1.0 - (now - self.began) / GLIDE_SECONDS).clamp(0.0, 1.0).powi(3) }
+    }
+
+    /// Notes this pass's clips and starts the slide of those an edit moved.
+    fn note(&mut self, project: &Arc<filmcraft_project::Project>, painted: &[PaintedClip], ctx: &egui::Context, allowed: bool) {
+        let (now, released, pressed, typed) = ctx.input(|i| {
+            (i.time, i.pointer.any_released(), i.pointer.any_pressed(), i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. })))
+        });
+        if released {
+            self.released = now;
+        }
+        let edited = !self.project.ptr_eq(&Arc::downgrade(project));
+        if edited {
+            self.project = Arc::downgrade(project);
+        }
+        let left = self.left(now);
+        if pressed || !allowed || (edited && (typed || now - self.released > 0.3)) {
+            self.from.clear();
+        } else if edited {
+            let from = painted.iter().filter_map(|clip| {
+                let (_, was) = self.shown.get(&clip.id).filter(|(track, _)| *track == clip.track)?;
+                let off = (*was - clip.start).seconds() + self.from.get(&clip.id).map_or(0.0, |off| off * left);
+                (off.abs() > 1e-4).then_some((clip.id, off))
+            });
+            self.from = from.collect();
+            self.began = now;
+        } else if left <= 0.0 {
+            self.from.clear();
+        }
+        self.shown.clear();
+        self.shown.extend(painted.iter().map(|clip| (clip.id, (clip.track, clip.start))));
+        if !self.from.is_empty() {
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// Moves the shapes of the sliding clips back along their way.
+fn glide(app: &FilmcraftApp, ui: &Ui) {
+    let ctx = ui.ctx();
+    let painted = app.tl.painted.borrow();
+    let mut glide = app.tl.glide.borrow_mut();
+    let still = Env::of(ui).motion.mode != craft::behavior::MotionMode::Full;
+    glide.note(&app.session.project, &painted, ctx, !still && !app.playback.playing && !app.tl.preview.is_running());
+    let left = glide.left(ctx.input(|i| i.time));
+    if left <= 0.0 {
+        return;
+    }
+    for (at, clip) in painted.iter().enumerate() {
+        let Some(off) = glide.from.get(&clip.id) else { continue };
+        let dx = (off * left * app.ui.timeline.time.points_per_second) as f32;
+        let end = painted.get(at + 1).map_or(clip.after + 6, |next| next.fill);
+        let mut lane = None;
+        retouch::change_range(ctx, ui.layer_id(), clip.fill..end, |clipped| {
+            // the content is cut to the clip's place: on its way it is cut to the lane, as its fill is
+            clipped.clip_rect = *lane.get_or_insert(clipped.clip_rect);
+            clipped.shape.transform(egui::emath::TSTransform::from_translation(vec2(dx, 0.0)));
+        });
+    }
 }
 
 /// Rounds the fill the lane has just painted for a clip, and returns the clip's block with its corners: the ends that
@@ -161,6 +247,8 @@ struct Inks {
     muted: Color32,
     edge: Color32,
     outline: Color32,
+    /// Under a clip's volume line.
+    shadow: Color32,
 }
 
 impl Inks {
@@ -174,6 +262,7 @@ impl Inks {
             faint: look::color(c.text.faint),
             muted: look::color(c.text.muted),
             edge: look::color(c.line.control_edge),
+            shadow: look::color(c.surface.canvas),
             outline: if dark { Color32::WHITE } else { look::color(c.text.normal) },
         }
     }
@@ -261,7 +350,7 @@ pub(super) fn apply(app: &FilmcraftApp, ui: &Ui, rect: Rect, since: Since, heads
             let over = pointer.is_some_and(|p| area.contains(p));
             let hover = ctx.animate_bool_with_time(egui::Id::unique("timeline header").with(row.track.0), over, HOVER_SECONDS);
             let cells = if row.kind == TrackKind::Audio { &heads.audio } else { &heads.video };
-            Some(Header { rect: Rect::from_x_y_ranges(rect.left()..=lane_left, row.rect.y_range()), cells, head, hover })
+            Some(Header { rect: Rect::from_x_y_ranges(rect.left()..=lane_left, row.visible.y_range()), cells, head, hover })
         })
         .collect();
 
@@ -274,23 +363,31 @@ pub(super) fn apply(app: &FilmcraftApp, ui: &Ui, rect: Rect, since: Since, heads
     };
     let (upright_thick, level_thick) = (thick("upright", upright), thick("level", level));
     let mut times: Vec<(egui::Pos2, String, FontId, Color32)> = Vec::new();
+    let mut tip = None;
     since.each(&ctx, |clip, shape| {
         if let Some((points, color)) = retouch::line_of(shape) {
             let (a, b) = (points[0], points[1]);
             if color == inks.playhead && a.x == b.x && (b.y - a.y).abs() > 20.0 {
-                let y = egui::Rangef::new(a.y.min(b.y) - 1.0, a.y.max(b.y));
+                // the line begins at the head's point, over the ruler's foot
+                let y = egui::Rangef::new(tip.unwrap_or(a.y.min(b.y)) - 1.0, a.y.max(b.y));
                 *shape = Shape::Vec(vec![
                     retouch::glow(a.x, y, 5.0, inks.playhead.gamma_multiply(0.22)),
                     Shape::line_segment([pos2(a.x, y.min), pos2(a.x, y.max)], Stroke::new(1.5, inks.playhead)),
                 ]);
+            } else if color == Color32::WHITE && a.y == b.y && a.x >= lane_left {
+                // a clip's volume line stands back behind its waveform
+                *shape = Shape::line_segment([a, b - vec2(2.0, 0.0)], Stroke::new(1.0, Color32::from_white_alpha(120)));
+            } else if color == inks.shadow && a.y == b.y && a.x >= lane_left {
+                *shape = Shape::Noop;
             }
             return;
         }
+        if let Some(at) = retouch::head_tip(shape, inks.playhead).filter(|at| at.y < head_bottom + 8.0 && at.x >= lane_left - 1.0) {
+            tip = Some(at.y);
+            *shape = retouch::handle(at, 13.0, 16.0, inks.playhead);
+            return;
+        }
         match shape {
-            Shape::Path(PathShape { points, closed: true, fill, .. }) if *fill == inks.playhead && points.len() == 5 => {
-                *shape = retouch::handle(points[3], 13.0, 16.0, inks.playhead);
-                return;
-            }
             Shape::Path(PathShape { points, closed: false, stroke, .. }) if points.len() == 4 && stroke.width >= 2.0 => {
                 let (a, b, c, d) = (points[0], points[1], points[2], points[3]);
                 if let ColorMode::Solid(color) = stroke.color
@@ -343,6 +440,7 @@ pub(super) fn apply(app: &FilmcraftApp, ui: &Ui, rect: Rect, since: Since, heads
         painter.galley(pos2(left, centre.y - galley.size().y / 2.0), galley, color);
     }
     outlines(app, ui, &inks);
+    glide(app, ui);
 }
 
 /// The mark of an edge a press would trim, or of a picked edit point: a rounded grip just inside the clip.
@@ -396,7 +494,7 @@ fn outlines(app: &FilmcraftApp, ui: &Ui, inks: &Inks) {
 /// Notes a clip's shapes once its content is painted.
 pub(super) fn note(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, info: &ClipInfo<'_>, (fill, block, corners): (usize, Rect, CornerRadius)) {
     let after = retouch::next(cx.painter.ctx(), cx.painter.layer_id());
-    app.tl.painted.borrow_mut().push(PaintedClip { id: ClipId(info.id.0), fill, after, block, corners });
+    app.tl.painted.borrow_mut().push(PaintedClip { id: ClipId(info.id.0), fill, after, block, corners, track: info.track, start: info.range.start });
 }
 
 #[cfg(test)]

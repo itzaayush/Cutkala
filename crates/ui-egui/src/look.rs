@@ -75,6 +75,20 @@ pub fn theme_for(theme: &ThemeId, dark: bool) -> Option<Arc<ThemeDef>> {
     (theme.is_app_default() || theme.as_str() == ours).then(|| THEME.clone()).flatten()
 }
 
+/// Gives the header over each of `bodies`, `height` high, its panel's own surface, so a panel is one card.
+pub fn one_surface(ui: &egui::Ui, since: crate::retouch::Since, bodies: &[Rect], height: f32) {
+    let c = &Env::of(ui).tokens.tokens().color.clone();
+    let (back, panel) = (color(c.surface.background), color(c.surface.panel));
+    since.each(ui.ctx(), |_, shape| {
+        if let egui::Shape::Rect(strip) = shape
+            && strip.fill == back
+            && bodies.iter().any(|body| (strip.rect.bottom() - body.top()).abs() < 1.5 && strip.rect.height() <= height + 1.0 && body.x_range().contains(strip.rect.center().x))
+        {
+            strip.fill = panel;
+        }
+    });
+}
+
 /// Rounds the corners of a panel's card by painting the window's background over them, and draws its
 /// hairline. The panels themselves paint square: lists and the timeline clip to a rectangle.
 pub fn round_card(ui: &egui::Ui, card: Rect) {
