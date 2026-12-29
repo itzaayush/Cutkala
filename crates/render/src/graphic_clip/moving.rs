@@ -156,7 +156,7 @@ impl Pic {
         let pad = 3 * r as usize + 2;
         let (w, h) = (self.w + 2 * pad, self.h + 2 * pad);
         let mut m = Mask::new(w, h);
-        m.a.par_chunks_mut(w).skip(pad).zip(self.a.par_chunks(self.w)).for_each(|(to, from)| to[pad..pad + self.w].copy_from_slice(from));
+        m.a.chunks_exact_mut(w).skip(pad).zip(self.a.chunks_exact(self.w)).for_each(|(to, from)| to[pad..pad + self.w].copy_from_slice(from));
         // the radius `mask::blur` takes for this deviation is `r`
         let m = mask::blur(&m, (r * r - 1.0).sqrt().max(0.31));
         let at = (self.at.0 - pad as f32 * self.step, self.at.1 - pad as f32 * self.step);
@@ -199,7 +199,9 @@ impl Pic {
     }
 }
 
-/// Ever softer versions of a cover, each made from the one before when first needed.
+/// Ever softer versions of a cover, each made from the one before when first needed. Making one
+/// must not split its work: a thread that waits for the rest could pick up another frame of the
+/// same text and wait for the very level it is making.
 #[derive(Debug, Default)]
 struct Levels([OnceLock<Pic>; BLUR_LEVELS]);
 

@@ -198,6 +198,25 @@ fn a_letter_fades_as_one_picture() {
     }
 }
 
+/// Playback draws several frames of a title at once, all of which need what no frame has made yet.
+#[test]
+fn frames_drawn_at_once_share_their_work_and_never_wait_for_themselves() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for round in 0..12 {
+            let e = layer(&format!("Many letters\nin round {round}"), 900, 600, 90.0, &[("in_move", pick(10)), ("in_by", pick(0)), ("shadow", on(true))]);
+            let shots: Vec<Image> = std::thread::scope(|s| {
+                let draw = |i: usize| frames(&e, 0.1 + 0.05 * (i % 4) as f64, 900, 600).0;
+                let all: Vec<_> = (0..8).map(|i| s.spawn(move || draw(i))).collect();
+                all.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            assert!((0..4).all(|i| apart(&shots[i], &shots[i + 4]).0 == 0.0));
+        }
+        done.send(()).unwrap();
+    });
+    finished.recv_timeout(std::time::Duration::from_secs(120)).expect("every frame is drawn");
+}
+
 /// Milliseconds per frame of a three-line title as playback asks for it (`--ignored --nocapture`).
 #[test]
 #[ignore = "a measurement"]
