@@ -223,7 +223,7 @@ rec2100-hlg, wideGamut, autoToneMap, hlgSdr?: ootf|bt2446}`, `clip.interpretFoot
   footage; an empty `path` leaves it flat); LUTs: `lut.import {path, name?}`, `lut.list`,
 `lut.remove {id}`, `lut.export {lut, path, format?}`, the user's own library (files in `LUTs` beside the preferences,
 shared by all projects): `lutLibrary.list`, `lutLibrary.import {paths}` (`.cube`, `.3dl`, `.xmp` profiles and `.zip`; answers
-`added`, `known` and `skipped: [{file, reason}]`), `lutLibrary.remove {id}`, `lutLibrary.setFavourite {id, on?}`,
+`added`, `known` and `skipped: [{file, reason}]`), `lutLibrary.remove {id}` (the panel asks first: `deleteLut.ok`), `lutLibrary.setFavourite {id, on?}`,
 `lutLibrary.apply {id | "", clip?, as?: look|input}`; the LUTs panel ids are `luts.item.<id>`, `luts.search`, `luts.import`; clips: `lumetri.setInputLut` / `lumetri.setLook
 {clip?, lut: lib:<id>|builtin:<id>|"", path?}`, `lumetri.setSection {clip?, section, on?}`,
 `lumetri.applyMatch {clip?, referenceTime|referenceFrame|referenceTimecode, faceDetection?}`,

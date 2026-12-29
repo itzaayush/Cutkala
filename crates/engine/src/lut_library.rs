@@ -251,6 +251,19 @@ fn find(folder: &Path, id: &str, cmd: &str) -> Result<Entry> {
     list(folder).into_iter().find(|e| e.id == id).ok_or_else(|| bad(cmd, format!("no LUT `{id}` in the library")))
 }
 
+/// How many clips of the project use the library LUT `entry`, as look or as camera LUT.
+pub fn clips_using(project: &Project, entry: &Entry) -> usize {
+    let same = |l: &&filmcraft_project::ProjectLut| {
+        l.source_path.as_deref().is_some_and(|p| Path::new(p) == entry.path) || (l.name == entry.name && l.text.len() as u64 == entry.bytes)
+    };
+    let references: Vec<String> = project.luts.iter().filter(same).map(|l| format!("lib:{}", l.id)).collect();
+    let used = |v: &filmcraft_project::Param| matches!(&v.value, ParamValue::Text(t) if references.contains(t));
+    let clips = project.items.values().filter_map(|i| i.as_sequence()).flat_map(|q| q.all_tracks()).flat_map(|t| &t.items);
+    // or its footage has it as the camera's
+    let footage = |c: &filmcraft_project::TrackItem| project.item(c.item).is_some_and(|i| i.metadata.values().any(|v| references.contains(v)));
+    clips.filter(|c| footage(c) || c.effects.iter().flat_map(|e| e.params.values()).any(used)).count()
+}
+
 /// Delete a LUT's file. Projects that use it keep their copy.
 fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "lutLibrary.remove";

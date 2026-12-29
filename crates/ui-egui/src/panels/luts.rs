@@ -23,6 +23,7 @@ use craft::ui::display::{Elide, Shade, Text};
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::list::ThumbAspect;
 use craft::ui::menu::{Menu, MenuItem};
+use craft::ui::patterns::form_dialogs::{DialogFields, HostedParamDialog, Param, ParamDialog, ParamResult};
 use craft::ui::text::TextField;
 use craft::ui::tile_grid::{BadgeKind, BadgeSlot, CardText, ColumnRule, GridZoom, Tile, TileBadge, TileGrid, TileStatus};
 use egui::{Rect, pos2, vec2};
@@ -36,6 +37,7 @@ use filmcraft_time::Tick;
 use serde_json::json;
 use web_time::Instant;
 
+use super::command_forms::{self, Accepted, FormOwner};
 use crate::FilmcraftApp;
 use crate::scope_worker::{Done, ScopeWorker};
 
@@ -441,6 +443,37 @@ fn run(app: &mut FilmcraftApp, command: &str, params: serde_json::Value) {
     }
 }
 
+struct DeleteLut(String);
+
+impl FormOwner for DeleteLut {
+    fn accept(&mut self, app: &mut FilmcraftApp, _: &egui::Context, _: &ParamResult) -> Accepted {
+        run(app, "lutLibrary.remove", json!({"id": self.0}));
+        Accepted::Close
+    }
+}
+
+/// Ask before the file of a library LUT goes, with how many clips of the project use it.
+fn ask_to_delete(app: &mut FilmcraftApp, ctx: &egui::Context, item: &Item) {
+    let entry = library::folder(&app.session).and_then(|f| library::list(&f).into_iter().find(|e| e.id == item.id));
+    let used = entry.map_or(0, |e| library::clips_using(&app.session.project, &e));
+    let question = tlf!("Delete “{name}” from your LUTs?", name = item.name);
+    let effect = match used {
+        0 => tl!("No clip in this project uses it.").to_string(),
+        1 => tl!("1 clip in this project uses it and keeps its look: the project has its own copy.").to_string(),
+        n => tlf!("{n} clips in this project use it and keep their look: the project has its own copy.", n = n),
+    };
+    let form = HostedParamDialog::command(ctx, "deleteLut", DialogFields::new(), move |fields| {
+        let rows = vec![Param::read_only_text("question", "", question.clone()), Param::read_only_text("used", "", effect.clone())];
+        ParamDialog::command("deleteLut", tl!("Delete LUT"), rows)
+            .ok_label(tl!("Delete").into())
+            .values(Bind::bound(fields))
+            .shaped(command_forms::width(command_forms::CLIP_DIALOG))
+    });
+    if let Err(e) = command_forms::open(app, ctx, form, Box::new(DeleteLut(item.id.clone()))) {
+        app.ui.status = e;
+    }
+}
+
 fn menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, response: &egui::Response, item: &Item, clip: Option<ClipId>, camera: bool) {
     let mut picked = None;
     Menu::context(tl!("LUT menu"), response).show(ui, |ui, _| {
@@ -459,7 +492,7 @@ fn menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, response: &egui::Response, it
             entry(ui, if item.favourite { tl!("Remove from Favourites") } else { tl!("Add to Favourites") }, "favourite", true);
         }
         if matches!(item.source, Source::File(..)) {
-            entry(ui, tl!("Delete from Library"), "remove", true);
+            entry(ui, tl!("Delete from Library…"), "remove", true);
         }
     });
     let clip = clip.map(|c| c.0);
@@ -468,7 +501,7 @@ fn menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, response: &egui::Response, it
         Some("camera") => run(app, "lutLibrary.apply", json!({"id": item.id, "clip": clip, "as": "input"})),
         Some("noCamera") => run(app, "lutLibrary.apply", json!({"id": "", "clip": clip, "as": "input"})),
         Some("favourite") => run(app, "lutLibrary.setFavourite", json!({"id": item.id, "on": !item.favourite})),
-        Some("remove") => run(app, "lutLibrary.remove", json!({"id": item.id})),
+        Some("remove") => ask_to_delete(app, ui.ctx(), item),
         _ => {}
     }
 }

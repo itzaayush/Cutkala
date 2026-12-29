@@ -110,6 +110,25 @@ fn imported_luts_show_on_the_clip_and_one_click_applies_them() {
     d.click("luts.item.none");
     d.frames(3);
     assert_eq!(d.look(clip), "None");
-    let found: Value = d.exec("lutLibrary.list", json!({}));
-    assert_eq!((found["luts"].as_array().unwrap().len(), shown > 4), (3, true), "{shown} tiles");
+    let count = |d: &mut Driver| d.exec("lutLibrary.list", json!({}))["luts"].as_array().unwrap().len();
+    assert_eq!((count(&mut d), shown > 4), (3, true), "{shown} tiles");
+
+    // deleting asks first, with how many clips use the LUT; the clip keeps its look
+    d.click("luts.item.Forest.cube");
+    let ask = |d: &mut Driver| {
+        d.ok("ui.click", json!({"id": "luts.item.Forest.cube", "button": "right"}));
+        d.frames(2);
+        d.click("luts.menu.remove");
+        d.frames(2);
+    };
+    ask(&mut d);
+    let said = d.ok("ui.inspect", json!({}))["dialogs"].to_string();
+    assert!(d.has("deleteLut.ok") && count(&mut d) == 3, "{said}");
+    d.harness.get_by_label_contains("1 clip in this project uses it");
+    d.click("deleteLut.cancel");
+    assert_eq!(count(&mut d), 3);
+    ask(&mut d);
+    d.click("deleteLut.ok");
+    d.frames(3);
+    assert_eq!((count(&mut d), d.look(clip).as_str()), (2, "Forest"));
 }
