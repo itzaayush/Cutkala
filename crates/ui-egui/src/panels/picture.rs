@@ -120,10 +120,17 @@ fn model_notice(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     }
     let opened = std::cell::Cell::new(false);
     let link = Link::new(m.license).url(m.license_url).in_sentence(tl!("Licence: "), "").automation_key("picture.model.license");
-    let shown = Notice::new(Tone::Neutral, tl!("It works on this computer; your videos are not sent anywhere."))
+    let mut lines = vec![tlf!("Source: {author} ({source})", author = m.author, source = m.source)];
+    let failed = picture::download_error(&app.session);
+    let (tone, message) = match &failed {
+        Some(_) => (Tone::Bad, tl!("The download failed. Check your connection and try again.")),
+        None => (Tone::Neutral, tl!("It works on this computer; your videos are not sent anywhere.")),
+    };
+    lines.extend(failed);
+    let shown = Notice::new(tone, message)
         .layout(NoticeLayout::Inline)
         .title(tlf!("Download {model} ({size}) to remove backgrounds", model = m.name, size = mb(m.size())))
-        .lines(vec![tlf!("Source: {author} ({source})", author = m.author, source = m.source)])
+        .lines(lines)
         .content(link, |out| opened.set(out.clicked()))
         .action(NoticeAction::new(tl!("Download")).part("download"))
         .automation_key("picture.model")

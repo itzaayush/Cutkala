@@ -47,7 +47,7 @@ pub static PERSON_MODEL: ModelInfo = ModelInfo {
     license: "Apache-2.0",
     license_url: "https://github.com/ZHKKKe/MODNet#license",
     author: "ZHKKKe",
-    source: "Hugging Face",
+    source: "https://huggingface.co/Xenova/modnet",
     repo: "Xenova/modnet",
     revision: "fa2fa546052fba4c08921230a26cc69a333fca12",
     files: &[ModelFile {
@@ -522,7 +522,16 @@ fn download_model(s: &mut Session, p: &Value) -> Result<Value> {
     let wait = bool_p(p, "wait").unwrap_or(true);
     crate::narration::spawn(s, job, wait, "cutkala-model", run)?;
     look_again(s);
+    if let Some(e) = download_error(s).filter(|_| wait) {
+        return Err(EngineError::Other(e));
+    }
     Ok(json!({"model": PERSON_MODEL.id, "installed": model_installed(), "job": id}))
+}
+
+/// Why the last download of the model failed; None when it didn't, or was stopped.
+pub fn download_error(s: &Session) -> Option<String> {
+    let j = s.jobs.iter().rev().find(|j| j.label.ends_with(PERSON_MODEL.name)).filter(|j| !j.progress.cancel.load(Ordering::Relaxed))?;
+    j.result.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.as_ref().err().cloned()
 }
 
 fn remove_model(_: &mut Session, _: &Value) -> Result<Value> {

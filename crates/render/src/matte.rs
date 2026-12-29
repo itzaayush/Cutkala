@@ -19,7 +19,9 @@ use crate::gpufx::FxOp;
 const FITTED_WIDTH: f32 = 480.0;
 /// Box radius of the guided filter, and how much the brightness must vary to be an edge.
 pub const FIT_RADIUS: u32 = 4;
-pub const FIT_EPS: f32 = 6e-4;
+pub const FIT_EPS: f32 = 3e-3;
+/// How much the mask itself counts beside the fit: where person and background look alike, only it knows the edge.
+pub const OWN: f32 = 0.5;
 /// Box radii of the surroundings whose colour is taken out of the edges.
 const SPILL_RADII: [u32; 2] = [5, 5];
 
@@ -172,7 +174,7 @@ impl Pass {
 
     /// Half the width of the edge, in what the fit gives.
     pub fn edge(&self) -> f32 {
-        0.18 + 0.32 * self.settings.softness.clamp(0.0, 1.0)
+        0.2 + 0.3 * self.settings.softness.clamp(0.0, 1.0)
     }
 
     /// Box radii of the background on the small picture of a working image this wide.
@@ -253,7 +255,9 @@ pub fn apply(img: &mut Image, pass: &Pass) {
         let c = img.get(x, y);
         let (sx, sy) = small_at(x, y);
         let [a, b, ..] = between(&fit, sx, sy);
-        let alpha = crate::vfx::smoothstep(0.5 - edge, 0.5 + edge, a * brightness(&c) + b);
+        let at = pass.map.apply(Vec2::new((x as f64 + 0.5) / w as f64, (y as f64 + 0.5) / h as f64));
+        let fitted = a * brightness(&c) + b;
+        let alpha = crate::vfx::smoothstep(0.5 - edge, 0.5 + edge, fitted + (pass.mask.at(at.x, at.y) - fitted) * OWN);
         if plain {
             return c.map(|v| v * alpha);
         }

@@ -335,7 +335,11 @@ fn matte_steps(pass: &matte::Pass, w: u32, h: u32, out: &mut Vec<Step>) {
     };
     let plain = pass.plain();
     let straight = if plain { 0.0 } else { 1.0 };
-    out.push(whole(step(OP_MATTE_CUT, [d, t, sw, sh], &[pass.edge(), straight])));
+    let [a, b, c, e, x, y, fw, fh] = map;
+    let mut cut = whole(step(OP_MATTE_CUT, [d, t, sw, sh], &[pass.edge(), straight, fw, fh, a, b, c, e, x, y, pass.mask.w as f32, pass.mask.h as f32]));
+    cut.p[12] = matte::OWN;
+    cut.lut = Some(Table::Mask(pass.mask.clone()));
+    out.push(cut);
     if plain {
         return;
     }

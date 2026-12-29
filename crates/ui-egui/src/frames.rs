@@ -408,6 +408,12 @@ impl filmcraft_render::SourceProvider for JobProvider {
         let s = self.inner.pool.monitor_source(item, self.inner.source(item)?);
         Some(Arc::new(TimedSource(s, item)))
     }
+    fn steady(&self, item: &filmcraft_project::TrackItem, exact: bool) -> Option<Arc<filmcraft_render::steady::Plan>> {
+        self.inner.steady(item, exact)
+    }
+    fn mask(&self, item: &filmcraft_project::TrackItem, time: filmcraft_time::Tick, exact: bool) -> Option<Arc<filmcraft_render::matte::Mask>> {
+        self.inner.mask(item, time, exact)
+    }
 }
 
 /// A GPU frame plan with its layers' texel conversions already done (off the UI thread).

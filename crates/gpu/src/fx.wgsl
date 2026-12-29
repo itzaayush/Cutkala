@@ -1043,19 +1043,18 @@ fn hsl_correct(c: vec3<f32>, m: f32) -> vec3<f32> {
 
 // ---- Remove Background (`filmcraft_render::matte`)
 
-fn mask_texel(p: vec2<i32>) -> f32 {
-    let s = vec2<i32>(u.i1.zw);
+fn mask_texel(p: vec2<i32>, s: vec2<i32>) -> f32 {
     let q = clamp(p, vec2(0), s - 1);
     let i = q.y * s.x + q.x;
     return lut_data[i / 4][i % 4];
 }
 
-fn mask_at(at: vec2<f32>) -> f32 {
-    let q = at * vec2<f32>(u.i1.zw) - 0.5;
+fn mask_at(at: vec2<f32>, s: vec2<i32>) -> f32 {
+    let q = at * vec2<f32>(s) - 0.5;
     let i = vec2<i32>(floor(q));
     let f = q - floor(q);
-    let a = mix(mask_texel(i), mask_texel(i + vec2(1, 0)), f.x);
-    let b = mix(mask_texel(i + vec2(0, 1)), mask_texel(i + vec2(1, 1)), f.x);
+    let a = mix(mask_texel(i, s), mask_texel(i + vec2(1, 0), s), f.x);
+    let b = mix(mask_texel(i + vec2(0, 1), s), mask_texel(i + vec2(1, 1), s), f.x);
     return mix(a, b, f.y);
 }
 
@@ -1081,7 +1080,7 @@ fn matte_stats(p: vec2<i32>) -> vec4<f32> {
     }
     g /= f32(t * t);
     let q = (vec2<f32>(p) + 0.5) * f32(u.i1.x) / whole;
-    let m = mask_at(vec2(u.p0.x * q.x + u.p0.z * q.y + u.p1.x, u.p0.y * q.x + u.p0.w * q.y + u.p1.y));
+    let m = mask_at(vec2(u.p0.x * q.x + u.p0.z * q.y + u.p1.x, u.p0.y * q.x + u.p0.w * q.y + u.p1.y), vec2<i32>(u.i1.zw));
     return vec4(g, m, g * m, g * g);
 }
 
@@ -1101,7 +1100,10 @@ fn matte_small(p: vec2<i32>) -> vec4<f32> {
 fn matte_cut(p: vec2<i32>) -> vec4<f32> {
     let c = textureLoad(aux, p, 0);
     let line = matte_small(p);
-    let alpha = smoothstep(0.5 - u.p0.x, 0.5 + u.p0.x, line.x * looks(c.rgb) + line.y);
+    let q = (vec2<f32>(p) + 0.5) / u.p0.zw;
+    let m = mask_at(vec2(u.p1.x * q.x + u.p1.z * q.y + u.p2.x, u.p1.y * q.x + u.p1.w * q.y + u.p2.y), vec2<i32>(u.p2.zw));
+    let fitted = line.x * looks(c.rgb) + line.y;
+    let alpha = smoothstep(0.5 - u.p0.x, 0.5 + u.p0.x, fitted + (m - fitted) * u.p3.x);
     if u.p0.y < 0.5 { return c * alpha; }
     return vec4(c.rgb / max(c.a, 1e-6), alpha * c.a);
 }
