@@ -28,6 +28,7 @@ use filmcraft_engine::text_studio as studio;
 use filmcraft_project::graphic::{TEXT_LAYER, layer_indices};
 use filmcraft_project::text_theme::TextTheme;
 use filmcraft_project::{ClipId, HexColor, TrackItem};
+use filmcraft_time::Tick;
 use serde_json::{Value, json};
 
 use crate::FilmcraftApp;
@@ -62,6 +63,8 @@ pub struct TextStudio {
     /// In, Out, Keep Moving or Highlight.
     side: usize,
     colours: [Srgba; 2],
+    /// A theme of the user's own while one of its controls is dragged.
+    draft: Option<TextTheme>,
     naming: Option<(Naming, String)>,
     library: Library,
     previews: Previews,
@@ -79,6 +82,7 @@ impl Default for TextStudio {
             mood: 0,
             side: 0,
             colours: [Srgba::rgb(0.95, 0.42, 0.24), Srgba::rgb(0.98, 0.8, 0.35)],
+            draft: None,
             naming: None,
             library: Library::default(),
             previews: Previews::default(),
@@ -169,6 +173,28 @@ impl Title {
     fn set(&self, app: &mut FilmcraftApp, props: Value) {
         run(app, "graphics.set", json!({"clips": self.group, "layer": self.layer, "props": props}));
     }
+}
+
+/// Play the title once: all of it, or only what `side` of the Animate tab changes. The playhead then
+/// rests where the words can be read.
+fn play_once(app: &mut FilmcraftApp, side: Option<usize>) {
+    let Some(title) = Title::of(app) else { return };
+    let it = &title.item;
+    let layer = layer_indices(&it.effects)[title.layer];
+    let seconds = |id: &str| it.effects[layer].param(id).and_then(|p| p.value.as_f64()).unwrap_or(0.7);
+    let after = |s: f64| Tick::from_seconds_f64(s);
+    let rest = studio::settled(it);
+    let (from, to) = match side {
+        Some(0) => (it.start, it.start + after(seconds("in_time") + 0.6)),
+        Some(1) => (it.end() - after(seconds("out_time") + 0.6), it.end()),
+        Some(2) => (rest, rest + after(3.0)),
+        _ => (it.start, it.end()),
+    };
+    let rate = app.session.sequence_rate();
+    app.session.set_playhead(rate.snap_nearest(from.max(it.start)));
+    app.play(1.0);
+    app.playback.stop_at = Some(to.min(it.end()));
+    app.playback.rest_at = Some(rate.snap_nearest(rest));
 }
 
 fn run(app: &mut FilmcraftApp, command: &str, params: Value) -> Option<Value> {

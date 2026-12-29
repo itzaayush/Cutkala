@@ -810,7 +810,7 @@ fn all_heights(app: &mut FilmcraftApp, expand: bool) -> Value {
     json!({"videoTrackHeight": tv.video_track_h, "audioTrackHeight": tv.audio_track_h})
 }
 
-fn begin_text_editing(app: &mut FilmcraftApp) -> Result<Value, String> {
+pub(crate) fn begin_text_editing(app: &mut FilmcraftApp) -> Result<Value, String> {
     let list = app.session.execute("graphics.list", json!({})).map_err(|e| e.to_string())?;
     let layers = list["layers"].as_array().cloned().unwrap_or_default();
     let is_text = |l: &Value| l["kind"] == json!("text");

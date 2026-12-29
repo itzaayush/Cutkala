@@ -1,21 +1,24 @@
 //! The Colour tab: themes, a palette from the user's own colours, and the title's fill, outline,
 //! shadow and box.
 
-use craft::behavior::keyed;
+use craft::behavior::{EditEvent, keyed};
 use craft::color_ui::ui::{ColorPopover, PickedColor};
+use craft::font_catalog::Catalog;
+use craft::font_manager::picker::FontPicker;
 use craft::host::PickRequest;
-use craft::theme::ControlSize;
+use craft::theme::{ControlSize, Srgba};
 use craft::ui::buttons::Button;
 use craft::ui::choice::Segmented;
 use craft::ui::contract::{ActivateOn, Bind, CollectionEvent, Entry, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _};
+use craft::ui::display::{Shade, Text};
 use craft::ui::form::Field;
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::tile_grid::{CardText, ColumnRule, GridZoom, Tile, TileGrid};
 use filmcraft_engine::text_studio::{self as studio, theme_card};
-use filmcraft_project::ParamValue;
 use filmcraft_project::graphic::{SHAPE_LAYER, layer_indices};
-use filmcraft_project::text_theme::Ink;
+use filmcraft_project::text_theme::{Ink, TextTheme, contrast, rgba};
+use filmcraft_project::{HexColor, ParamValue};
 use serde_json::{Value, json};
 
 use super::previews::{Card, Picture, hash_of};
@@ -33,9 +36,14 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
         part(app, ui, "themes", tl!("Themes"), |app, ui| {
             themes(state, app, ui, title.as_ref());
         });
+        let used = title.as_ref().and_then(|t| studio::made_from(t.item.graphic.as_deref())).map(|(_, theme)| theme.to_string());
+        let shown = used.and_then(|id| state.library.themes.iter().find(|t| t.id == id)).or_else(|| state.library.theme()).cloned();
+        if let Some(theme) = shown {
+            part(app, ui, "own", tl!("Change This Theme"), |app, ui| own(state, app, ui, &theme, title.is_some()));
+        }
         part(app, ui, "mine", tl!("Make from My Colours"), |app, ui| mine(state, app, ui, title.is_some()));
         let Some(title) = &title else {
-            craft::ui::display::Text::new(tl!("Select a title to change its own colours.")).shade(craft::ui::display::Shade::Muted).show(ui);
+            Text::new(tl!("Select a title to change its own colours.")).shade(Shade::Muted).show(ui);
             return;
         };
         let Some(mut cx) = Ctx::of(app, title.clip, &title.item, title.layer) else { return };
@@ -176,7 +184,7 @@ fn app_shapes(title: &Title) -> Vec<(usize, String, [f32; 4])> {
 fn shapes(ui: &mut egui::Ui, shapes: Vec<(usize, String, [f32; 4])>, cx: &mut Ctx<'_>, title: &Title) {
     for (layer, name, [r, g, b, a]) in shapes {
         Field::new(name.clone()).show(ui, |ui, _| {
-            let now = craft::theme::Srgba::new(r, g, b, a);
+            let now = Srgba::new(r, g, b, a);
             let key = format!("textStudio.shape.{layer}");
             let picker = format!("{key}.picker");
             let out = ColorPopover::new(name.clone(), Bind::given(PickedColor::rgb(now)))
@@ -297,6 +305,88 @@ fn themes(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, tit
             });
         }
         None => {}
+    }
+}
+
+/// The colours and fonts of a theme, changed in place when it is the user's own.
+fn own(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, theme: &TextTheme, selected: bool) {
+    let scope = if selected { "selection" } else { "none" };
+    if !studio::is_mine(&theme.id) {
+        Text::new(tlf!("“{name}” came with Cutkala. Make a copy to change its colours and fonts.", name = crate::i18n::t(&theme.name)))
+            .shade(Shade::Muted)
+            .show(ui);
+        if Button::new(tl!("Make My Own Copy")).automation_key("textStudio.themeCopy").show(ui).clicked() {
+            let name = tlf!("My {name}", name = crate::i18n::t(&theme.name));
+            if let Some(done) = run(app, "text.saveTheme", json!({"theme": theme.id, "name": name})) {
+                run(app, "text.applyTheme", json!({"theme": done["theme"], "scope": scope}));
+            }
+        }
+        return;
+    }
+    let mut draft = state.draft.take().filter(|d| d.id == theme.id).unwrap_or_else(|| theme.clone());
+    let mut events: Vec<EditEvent<()>> = Vec::new();
+    type Pick = (&'static str, fn(&TextTheme) -> HexColor, fn(&mut TextTheme, HexColor));
+    let colours: [(&str, Pick); 5] = [
+        (tl!("Words"), ("words", |t| t.over_video(), |t, c| t.on_picture = Some(c))),
+        (tl!("Main Colour"), ("accent", |t| t.accent, |t, c| t.accent = c)),
+        (tl!("Second Colour"), ("second", |t| t.second, |t, c| t.second = c)),
+        (tl!("Box"), ("box", |t| t.surface, |t, c| t.surface = c)),
+        (tl!("Words in a Box"), ("boxWords", |t| t.on_surface, |t, c| t.on_surface = c)),
+    ];
+    for (name, (key, now, change)) in colours {
+        Field::new(name.to_string()).show(ui, |ui, _| {
+            let [r, g, b, _] = rgba(now(&draft));
+            let key = format!("textStudio.own.{key}");
+            let picker = format!("{key}.picker");
+            let out = ColorPopover::new(name, Bind::given(PickedColor::rgb(Srgba::rgb(r, g, b))))
+                .automation_key(key)
+                .picker(move |p| p.automation_key(picker.clone()))
+                .show(ui);
+            for event in out.events {
+                if let Some(picked) = event.value() {
+                    change(&mut draft, hex(picked.color));
+                }
+                events.push(event.map(|_| ()));
+            }
+        });
+    }
+    if contrast(draft.on_surface, draft.surface) < 3.0 {
+        Text::new(tl!("These words are hard to read on this box.")).shade(Shade::Muted).show(ui);
+    }
+    for (name, key, heading) in [(tl!("Title Font"), "titleFont", true), (tl!("Small Font"), "smallFont", false)] {
+        Field::new(name.to_string()).show(ui, |ui, _| {
+            let face = if heading { &mut draft.heading } else { &mut draft.body };
+            let out = FontPicker::new(name, Bind::given(face.family.clone()), Catalog::global()).automation_key(format!("textStudio.own.{key}")).show(ui);
+            for event in out.edit.events {
+                if let Some(family) = event.value() {
+                    face.family.clone_from(family);
+                    face.style = "Regular".into();
+                }
+                events.push(event.map(|_| ()));
+            }
+        });
+    }
+    for event in Knob::new("own.round", (0.0, 100.0), 30.0, " %").slide(ui, tl!("Round Corners"), draft.radius * 100.0) {
+        if let Some(v) = event.value() {
+            draft.radius = v / 100.0;
+        }
+        events.push(event.map(|_| ()));
+    }
+    for event in &events {
+        if let Err(error) = crate::value_edit::run(app, event, "text.applyTheme", json!({"theme": draft, "scope": scope}), "text-theme") {
+            app.ui.status = error;
+        }
+        match event {
+            EditEvent::Begin { .. } | EditEvent::Update { .. } => state.draft = Some(draft.clone()),
+            EditEvent::Commit { .. } | EditEvent::Set { .. } => {
+                run(app, "text.saveTheme", json!({"theme": draft, "replace": theme.id}));
+                state.draft = None;
+            }
+            _ => state.draft = None,
+        }
+    }
+    if events.is_empty() && draft != *theme {
+        state.draft = Some(draft);
     }
 }
 

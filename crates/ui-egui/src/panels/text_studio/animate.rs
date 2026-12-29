@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::colour::colour_row;
 use super::previews::{Card, Picture, dusk, hash_of};
-use super::{Knob, TextStudio, Title, nothing, page, part, run, styles, under};
+use super::{Knob, TextStudio, Title, nothing, page, part, play_once, run, styles, under};
 use crate::FilmcraftApp;
 use crate::panels::graphics::Ctx;
 
@@ -154,6 +154,9 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
         if let Some(kind) = picked {
             let props: serde_json::Map<String, Value> = preset(side, kind).iter().map(|(id, v)| (id.to_string(), to_json(v))).collect();
             title.set(app, Value::Object(props));
+            if kind > 0 {
+                play_once(app, Some(side));
+            }
         }
     });
 
@@ -164,9 +167,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
         run(app, "text.pasteAnimation", json!({}));
     }
     if preview {
-        app.session.set_playhead(title.item.start);
-        app.play(1.0);
-        app.playback.stop_at = Some(title.item.end());
+        play_once(app, None);
     }
 }
 
