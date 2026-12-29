@@ -246,6 +246,55 @@ fn section(
         command(app, "effects.reset", json!({"clip": clip.0, "index": index}));
     }
 }
+/// Steady and Remove Background, one press each, and what there is to say about them.
+fn picture_tools(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipId, it: &TrackItem) {
+    use craft::ui::choice::Segmented;
+    use craft::ui::contract::Entry;
+    use filmcraft_project::picture::{background_of, steady_of};
+
+    if !filmcraft_engine::picture::takes(&app.session.project, it) {
+        return;
+    }
+    let key = "props:Steady";
+    let mut open = !app.ui.collapsed_fx.iter().any(|k| k == key);
+    let (steady, background) = (steady_of(it).map_or(0, |s| s.0 as usize + 1), background_of(it).map_or(0, |b| b.1 as usize + 1));
+    let group = Group {
+        title: tl!("Steady and Background").to_owned(),
+        key: "properties.section.Steady".into(),
+        open: &mut open,
+        switch: None,
+        changed: steady + background > 0,
+        reset: Some("properties.reset.steady".into()),
+    };
+    let mut asked: Vec<(&str, Value)> = Vec::new();
+    let reset = inspector::group(ui, group, |ui| {
+        let steadies = [("off", tl!("Off")), ("light", tl!("Light")), ("normal", tl!("Normal")), ("strong", tl!("Strong")), ("locked", tl!("Locked"))];
+        let shows = [("off", tl!("Keep")), ("transparent", tl!("Remove")), ("blur", tl!("Blur")), ("color", tl!("Color"))];
+        for (label, key, param, names, now) in
+            [(tl!("Steady"), "picture.steady", "amount", &steadies[..], steady), (tl!("Background"), "picture.background", "show", &shows[..], background)]
+        {
+            let entries: Vec<_> = names.iter().enumerate().map(|(i, (id, name))| Entry::new(i, (*name).to_owned()).key(*id)).collect();
+            Field::new(label.to_owned()).show(ui, |ui, _| {
+                let strip = Segmented::new(label.to_owned(), Bind::given(now), &entries).automation_key(format!("properties.{key}"));
+                if let Some(at) = inspector::segmented(ui, strip).value().filter(|at| **at != now) {
+                    asked.push((key, json!({"clip": clip.0, (param): names[*at].0})));
+                }
+            });
+        }
+        crate::panels::picture::notices(app, ui, it);
+    });
+    if reset {
+        asked = vec![("picture.steady", json!({"clip": clip.0, "amount": "off"})), ("picture.background", json!({"clip": clip.0, "show": "off"}))];
+    }
+    app.ui.collapsed_fx.retain(|k| k != key);
+    if !open {
+        app.ui.collapsed_fx.push(key.to_owned());
+    }
+    for (name, params) in asked {
+        command(app, name, params);
+    }
+}
+
 /// The least width of the Properties label column, so the sliders start at one place whatever sections are open.
 const LABEL_COLUMN: f32 = 96.0;
 
@@ -303,6 +352,7 @@ pub fn properties_panel(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: egui::R
                                     };
                                     row(app, ui, clip, &it, mt, opacity, true);
                                 });
+                                picture_tools(app, ui, clip, &it);
                                 section(app, ui, "Crop", clip, &it, "crop", |app, ui| {
                                     for (label, param) in [(tl!("Left"), "left"), (tl!("Top"), "top"), (tl!("Right"), "right"), (tl!("Bottom"), "bottom")] {
                                         row(

@@ -780,13 +780,6 @@ fn match_controls(ui: &mut egui::Ui, app: &mut FilmcraftApp, clip: ClipId) {
 
     subheading(ui, tl!("Color Match"));
     let comparing = app.ui.program.display_mode() == Some(crate::state::DisplayMode::Comparison);
-    if ToggleButton::new(tl!("Comparison View"), Bind::given(comparing)).automation_key("lumetri.match.comparisonView").show(ui).value().is_some() {
-        // Comparison View on / off (a Program monitor display mode)
-        let display = if comparing { "composite" } else { "comparison" };
-        if let Some(Err(err)) = crate::panels::monitor_view::route(app, ui.ctx(), &format!("view.display.{display}"), &json!({"monitor": "program"})) {
-            app.ui.status = err;
-        }
-    }
     // While comparing, the field shows and edits the Program monitor's comparison reference.
     let shown = app.ui.program.compare_ref.filter(|_| comparing).map(Tick).unwrap_or(app.ui.lumetri.match_reference);
     let mut reference = shown;
@@ -810,7 +803,19 @@ fn match_controls(ui: &mut egui::Ui, app: &mut FilmcraftApp, clip: ClipId) {
         .label(tl!("Face Detection (protect skin tones)"))
         .automation_key("lumetri.match.faceDetection")
         .show(ui);
-    if Button::new(tl!("Apply Match")).automation_key("lumetri.match.apply").show(ui).clicked() {
+    let (mut apply, mut compare) = (false, false);
+    craft::ui::layout_components::Row::new().show(ui, |ui, _| {
+        apply = Button::new(tl!("Apply Match")).automation_key("lumetri.match.apply").show(ui).clicked();
+        compare = ToggleButton::new(tl!("Comparison View"), Bind::given(comparing)).automation_key("lumetri.match.comparisonView").show(ui).value().is_some();
+    });
+    if compare {
+        // Comparison View on / off (a Program monitor display mode)
+        let display = if comparing { "composite" } else { "comparison" };
+        if let Some(Err(err)) = crate::panels::monitor_view::route(app, ui.ctx(), &format!("view.display.{display}"), &json!({"monitor": "program"})) {
+            app.ui.status = err;
+        }
+    }
+    if apply {
         let params = json!({"referenceTime": reference.0, "faceDetection": app.ui.lumetri.face_detection, "clip": clip.0});
         if let Err(err) = app.session.execute("lumetri.applyMatch", params) {
             app.ui.status = err.to_string();

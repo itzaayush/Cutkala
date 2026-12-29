@@ -622,52 +622,6 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     // a Type-tool selection in this layer: character properties apply to the selected characters
                     let range = session::selection(app, clip.0, l);
                     let mut cx = Ctx { clip, layer: l, eidx: idx[l], e, mt, actions: Vec::new(), edits: Vec::new(), range, picker_open: false };
-                    crate::panels::graphics_templates::responsive_position(app, ui, clip, &it, l);
-                    // ---- align and transform
-                    show_section(ui, app, "Align and Transform", |ui| {
-                        Row::new().show(ui, |ui, _| {
-                            for (how, glyph, tip) in [
-                                ("left", "align_edge_left", tl!("Align Left")),
-                                ("hcenter", "align_edge_hcenter", tl!("Align Center Horizontally")),
-                                ("right", "align_edge_right", tl!("Align Right")),
-                                ("top", "align_edge_top", tl!("Align Top")),
-                                ("vcenter", "align_edge_vcenter", tl!("Align Center Vertically")),
-                                ("bottom", "align_edge_bottom", tl!("Align Bottom")),
-                            ] {
-                                if IconButton::new(IconSpec::svg(IconId::new(glyph)))
-                                    .label(tip.to_owned())
-                                    .glyphs(GlyphRole::Tool)
-                                    .automation_key(format!("graphics.align.{how}"))
-                                    .show(ui)
-                                    .clicked()
-                                {
-                                    cx.actions.push(("graphics.align".into(), json!({"clip": clip.0, "align": how})));
-                                }
-                            }
-                            for (glyph, axis, tip) in [
-                                ("distribute_horizontal", "horizontal", tl!("Distribute Horizontally")),
-                                ("distribute_vertical", "vertical", tl!("Distribute Vertically")),
-                            ] {
-                                if IconButton::new(IconSpec::svg(IconId::new(glyph)))
-                                    .label(tip.to_owned())
-                                    .glyphs(GlyphRole::Tool)
-                                    .automation_key(format!("graphics.distribute.{axis}"))
-                                    .show(ui)
-                                    .clicked()
-                                {
-                                    cx.actions.push((
-                                        "graphics.distribute".into(),
-                                        json!({"clip": clip.0, "axis": axis, "layers": (0..idx.len()).collect::<Vec<_>>()}),
-                                    ));
-                                }
-                            }
-                        });
-                        cx.point(ui, tl!("Position"), "position");
-                        cx.point(ui, tl!("Anchor point"), "anchor");
-                        cx.number(ui, tl!("Scale"), NumericSpec { id: "scale", speed: 0.5, range: (0.0, 100_000.0), decimals: 0, unit: " %" });
-                        cx.number(ui, tl!("Rotation"), NumericSpec { id: "rotation", speed: 0.5, range: (-36_000.0, 36_000.0), decimals: 1, unit: " °" });
-                        cx.number(ui, tl!("Opacity"), NumericSpec { id: "opacity", speed: 0.5, range: (0.0, 100.0), decimals: 0, unit: " %" });
-                    });
                     // ---- text
                     if e.effect == graphic::TEXT_LAYER {
                         let key = "gfx:Text".to_owned();
@@ -687,7 +641,7 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             })
                             // the rows under the title, past the disclosure, as the other sections' (show_section)
                             .show(ui, |ui, _| {
-                                Stack::new().indent(2).fill_width().show(ui, |ui, _| {
+                                Stack::new().fill_width().show(ui, |ui, _| {
                                     // source text (multi-line), committed as it is typed; it spans the section and grows
                                     // with its text, as production's
                                     let s = match pv(e, "text", mt) {
@@ -746,6 +700,33 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                                         }
                                     });
                                     cx.number(ui, tl!("Font Size"), NumericSpec { id: "size", speed: 0.5, range: (1.0, 2000.0), decimals: 0, unit: "" });
+                                    let caps = cx.caps();
+                                    Field::new(tl!("Style")).show(ui, |ui, _| {
+                                        Row::new().show(ui, |ui, _| {
+                                            for (id, node, glyph, label, on, cap) in [
+                                                ("faux_bold", "faux_bold", "text_bold", tl!("Faux Bold"), cx.flag("faux_bold"), 0),
+                                                ("faux_italic", "faux_italic", "text_italic", tl!("Faux Italic"), cx.flag("faux_italic"), 0),
+                                                ("caps", "all_caps", "text_all_caps", tl!("All Caps"), caps == 1, 1),
+                                                ("caps", "small_caps", "text_small_caps", tl!("Small Caps"), caps == 2, 2),
+                                                ("underline", "underline", "text_underline", tl!("Underline"), cx.flag("underline"), 0),
+                                                ("strikethrough", "strikethrough", "text_strikethrough", tl!("Strikethrough"), cx.flag("strikethrough"), 0),
+                                            ] {
+                                                let out = ToggleButton::new(label, Bind::given(on))
+                                                    .icon(IconSpec::svg(IconId::new(glyph)))
+                                                    .icon_only()
+                                                    .glyphs(GlyphRole::Tool)
+                                                    .automation_key(format!("graphics.prop.{node}"))
+                                                    .show(ui);
+                                                for event in out.edit.events {
+                                                    if cap == 0 {
+                                                        cx.edit(id, event.map(Value::from), json!(on));
+                                                    } else {
+                                                        cx.edit(id, event.map(|value| json!(if value { cap } else { 0 })), json!(caps));
+                                                    }
+                                                }
+                                            }
+                                        });
+                                    });
                                     let align = match pv(e, "align", mt) {
                                         ParamValue::Choice(c) => c,
                                         _ => 0,
@@ -757,10 +738,8 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                                         Entry::new(3_u32, tl!("Justify")).icon(IconId::new("align_justify")).key("3"),
                                     ];
                                     Field::new(tl!("Alignment")).show(ui, |ui, _| {
-                                        let out = Segmented::new(tl!("Alignment"), Bind::given(align), &alignments)
-                                            .size(ControlSize::Sm)
-                                            .automation_key("graphics.prop.align")
-                                            .show(ui);
+                                        let strip = Segmented::new(tl!("Alignment"), Bind::given(align), &alignments).size(ControlSize::Sm);
+                                        let out = crate::inspector::segmented(ui, strip.automation_key("graphics.prop.align"));
                                         for event in out.events {
                                             cx.edit("align", event.map(Value::from), json!(align));
                                         }
@@ -789,33 +768,6 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                                         tl!("Text Box Height"),
                                         NumericSpec { id: "box_height", speed: 2.0, range: (0.0, 100_000.0), decimals: 0, unit: "" },
                                     );
-                                    let caps = cx.caps();
-                                    Field::new(tl!("Style")).show(ui, |ui, _| {
-                                        Row::new().show(ui, |ui, _| {
-                                            for (id, node, glyph, label, on, cap) in [
-                                                ("faux_bold", "faux_bold", "text_bold", tl!("Faux Bold"), cx.flag("faux_bold"), 0),
-                                                ("faux_italic", "faux_italic", "text_italic", tl!("Faux Italic"), cx.flag("faux_italic"), 0),
-                                                ("caps", "all_caps", "text_all_caps", tl!("All Caps"), caps == 1, 1),
-                                                ("caps", "small_caps", "text_small_caps", tl!("Small Caps"), caps == 2, 2),
-                                                ("underline", "underline", "text_underline", tl!("Underline"), cx.flag("underline"), 0),
-                                                ("strikethrough", "strikethrough", "text_strikethrough", tl!("Strikethrough"), cx.flag("strikethrough"), 0),
-                                            ] {
-                                                let out = ToggleButton::new(label, Bind::given(on))
-                                                    .icon(IconSpec::svg(IconId::new(glyph)))
-                                                    .icon_only()
-                                                    .glyphs(GlyphRole::Tool)
-                                                    .automation_key(format!("graphics.prop.{node}"))
-                                                    .show(ui);
-                                                for event in out.edit.events {
-                                                    if cap == 0 {
-                                                        cx.edit(id, event.map(Value::from), json!(on));
-                                                    } else {
-                                                        cx.edit(id, event.map(|value| json!(if value { cap } else { 0 })), json!(caps));
-                                                    }
-                                                }
-                                            }
-                                        });
-                                    });
                                     Field::new(tl!("OpenType")).show(ui, |ui, _| {
                                         Row::new().show(ui, |ui, _| {
                                             cx.check(ui, "kerning", tl!("Kerning"));
@@ -936,6 +888,52 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             });
                         }
                     });
+                    // ---- align and transform
+                    show_section(ui, app, "Align and Transform", |ui| {
+                        Row::new().show(ui, |ui, _| {
+                            for (how, glyph, tip) in [
+                                ("left", "align_edge_left", tl!("Align Left")),
+                                ("hcenter", "align_edge_hcenter", tl!("Align Center Horizontally")),
+                                ("right", "align_edge_right", tl!("Align Right")),
+                                ("top", "align_edge_top", tl!("Align Top")),
+                                ("vcenter", "align_edge_vcenter", tl!("Align Center Vertically")),
+                                ("bottom", "align_edge_bottom", tl!("Align Bottom")),
+                            ] {
+                                if IconButton::new(IconSpec::svg(IconId::new(glyph)))
+                                    .label(tip.to_owned())
+                                    .glyphs(GlyphRole::Tool)
+                                    .automation_key(format!("graphics.align.{how}"))
+                                    .show(ui)
+                                    .clicked()
+                                {
+                                    cx.actions.push(("graphics.align".into(), json!({"clip": clip.0, "align": how})));
+                                }
+                            }
+                            for (glyph, axis, tip) in [
+                                ("distribute_horizontal", "horizontal", tl!("Distribute Horizontally")),
+                                ("distribute_vertical", "vertical", tl!("Distribute Vertically")),
+                            ] {
+                                if IconButton::new(IconSpec::svg(IconId::new(glyph)))
+                                    .label(tip.to_owned())
+                                    .glyphs(GlyphRole::Tool)
+                                    .automation_key(format!("graphics.distribute.{axis}"))
+                                    .show(ui)
+                                    .clicked()
+                                {
+                                    cx.actions.push((
+                                        "graphics.distribute".into(),
+                                        json!({"clip": clip.0, "axis": axis, "layers": (0..idx.len()).collect::<Vec<_>>()}),
+                                    ));
+                                }
+                            }
+                        });
+                        cx.point(ui, tl!("Position"), "position");
+                        cx.point(ui, tl!("Anchor point"), "anchor");
+                        cx.number(ui, tl!("Scale"), NumericSpec { id: "scale", speed: 0.5, range: (0.0, 100_000.0), decimals: 0, unit: " %" });
+                        cx.number(ui, tl!("Rotation"), NumericSpec { id: "rotation", speed: 0.5, range: (-36_000.0, 36_000.0), decimals: 1, unit: " °" });
+                        cx.number(ui, tl!("Opacity"), NumericSpec { id: "opacity", speed: 0.5, range: (0.0, 100.0), decimals: 0, unit: " %" });
+                    });
+                    crate::panels::graphics_templates::responsive_position(app, ui, clip, &it, l);
                     actions.append(&mut cx.actions);
                     cx.run(app, &group);
                 });

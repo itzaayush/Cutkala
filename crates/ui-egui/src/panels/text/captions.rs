@@ -402,7 +402,7 @@ fn style_strip(ui: &mut egui::Ui, tr: &filmcraft_project::CaptionTrack, menu: &S
         // Each caption is its buttons' field, so the bar wraps the two as one member: a caption never ends a line
         // whose next line starts with its buttons. No output when the bar has not shown the field this frame.
         let align = craft::ui::form::Field::new(tl!("Align"))
-            .show(ui, |ui, _| craft::ui::choice::Segmented::new(tl!("Align"), Bind::given(st.align), &aligns).show(ui))
+            .show(ui, |ui, _| crate::inspector::segmented(ui, craft::ui::choice::Segmented::new(tl!("Align"), Bind::given(st.align), &aligns)))
             .inner;
         for event in align.iter().flat_map(|out| &out.events) {
             if let EditEvent::Commit { after, .. } | EditEvent::Set { after, .. } = event {
@@ -420,7 +420,7 @@ fn style_strip(ui: &mut egui::Ui, tr: &filmcraft_project::CaptionTrack, menu: &S
             Entry::new(CaptionAnchor::Bottom, tl!("B")).description(tl!("Position: bottom")).full_key("text.captions.style.anchor.bottom"),
         ];
         let anchor = craft::ui::form::Field::new(tl!("Position"))
-            .show(ui, |ui, _| craft::ui::choice::Segmented::new(tl!("Position"), Bind::given(st.anchor), &anchors).show(ui))
+            .show(ui, |ui, _| crate::inspector::segmented(ui, craft::ui::choice::Segmented::new(tl!("Position"), Bind::given(st.anchor), &anchors)))
             .inner;
         for event in anchor.iter().flat_map(|out| &out.events) {
             if let EditEvent::Commit { after, .. } | EditEvent::Set { after, .. } = event {

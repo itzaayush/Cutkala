@@ -166,7 +166,8 @@ fn pick(ui: &mut egui::Ui, actions: &Actions, key: &str, value: &str, names: &[&
 
 fn choice(ui: &mut egui::Ui, actions: &Actions, key: &str, value: u32, entries: &[Entry<u32>], enabled: bool) {
     // The segments are as wide as their words, as production's two-segment choices.
-    let out = Segmented::new(key.to_string(), Bind::given(value), entries).enabled(enabled).automation_key(format!("essentialSound.{key}")).show(ui);
+    let strip = Segmented::new(key.to_string(), Bind::given(value), entries).enabled(enabled).automation_key(format!("essentialSound.{key}"));
+    let out = crate::inspector::segmented(ui, strip);
     edits(actions, key, out.events, 1.0);
 }
 
@@ -421,7 +422,7 @@ fn beats(ui: &mut egui::Ui, actions: &Actions, items: &[TrackItem], progress: Op
                 Entry::new(2, tl!("Every 2nd")).full_key("beats.every.2"),
                 Entry::new(4, tl!("Every Bar")).full_key("beats.every.4"),
             ];
-            let out = Segmented::new(tl!("Marked beats"), Bind::given(u32::from(b.every)), &entries).automation_key("beats.every").show(ui);
+            let out = crate::inspector::segmented(ui, Segmented::new(tl!("Marked beats"), Bind::given(u32::from(b.every)), &entries).automation_key("beats.every"));
             for event in out.events {
                 if let Some(n) = event.value().copied() {
                     actions.borrow_mut().push(Action::Beats(event.map(|n| json!(n)), json!({"every": n})));
