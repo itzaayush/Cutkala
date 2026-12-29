@@ -1,25 +1,27 @@
-//! Export mode (header "Export"), laid out like Premiere 26: Destinations and the export queue on
-//! the left; the Media File settings in the middle (File Name, Location, Preset, Format, then the
-//! Video, Audio, Multiplexer, Captions, Effects and Metadata sections); the preview, Range,
-//! Scaling, the Summary with the estimated file size, and Send to Queue / Export on the right.
+//! The Export page: a card for each place a video goes to ([`cards`]), the file's name and folder, the picture as it will
+//! be beside them, and one Export button that is always in sight ([`commit`]). Everything else about the file is folded
+//! away under More settings; the queue shows over it while there are files in it.
 //!
 //! Every setting lives in [`ExportUi`] (serde, `ui.inspect` / `ui.set {"export": {…}}`) and every
 //! action runs an engine command (`file.exportMedia`, `export.queue.*`, `export.presets.*`,
 //! `export.quick`).
 //!
-//! Automation ids: `export.fileName`, `export.location`, `export.preset`, `export.preset.more`,
-//! `export.format`, `export.colour`, `export.colour.advice`, `export.section.<video|audio|multiplexer|captions|effects|metadata>`,
+//! Automation ids: `export.instagram.reel|reelMax|story`, `export.choice.youtube|custom` (the cards), `export.section.more`
+//! (More settings), `export.section.queue`, `export.progress`, `export.finished`, `export.failed`, `export.reveal`, `export.fileName`, `export.location`, `export.preset`, `export.preset.more`,
+//! `export.format`, `export.hdr.off|on` (Standard / HDR, where there is HDR), `export.colour` (with HDR10), `export.colour.advice`,
+//! `export.section.<video|audio|multiplexer|captions|effects|metadata>`,
 //! `export.video.*`, `export.audio.*`, `export.effects.*`, `export.metadata.*`, `export.range`,
 //! `export.captions.warning` and `export.captions.burn` when the selected range would omit captions,
 //! `export.preview.seek` (integer `frame`), `export.preview.toggle|first|last|stepBack|stepForward`,
-//! `export.instagram.reel|reelMax|story` (the preset buttons), `export.instagram.trim|split` (a Story over 60 seconds),
+//! `export.instagram.trim|split` (a Story over 60 seconds),
 //! `export.instagram.problem|warning`, `export.instagram.check.<job>[.<item>]` (the finished file's check),
 //! `export.preview.scrub`, `export.preview.timecode`, `export.scaling`, `export.summary`, `export.estimate`, `export.sendToQueue`, `export.button`.
 use filmcraft_engine::export::presets::{DEFAULT_PRESET, preset_key};
 use filmcraft_engine::export::{
     AudioCodec, BitrateMode, ExportSettings, ExrCompression, FieldOrder, Format, GpuRendering, H264Profile, HardwareEncoding, Multiplexer, MxfVideoCodec,
-    HdrSignal, Placement, SampleFormat, Scaling, TextOverlay, UncompressedPixelFormat, builtin_presets, format_bytes,
+    HdrSignal, Placement, SampleFormat, Scaling, TextOverlay, UncompressedPixelFormat, builtin_presets,
 };
+use filmcraft_engine::hdr::Advice;
 use filmcraft_engine::time::{FrameRate, Tick};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -27,6 +29,8 @@ use serde_json::{Value, json};
 use crate::FilmcraftApp;
 use crate::frames::{FrameKey, Target};
 
+mod cards;
+mod commit;
 pub(crate) mod instagram;
 pub(crate) mod presets;
 mod preview;
@@ -93,6 +97,15 @@ pub struct ExportUi {
     /// The export started here whose end the status line still has to tell.
     #[serde(skip)]
     pub(crate) started: Option<u64>,
+    /// When that export started and the pixels it makes, to tell how fast this computer is.
+    #[serde(skip)]
+    pub(crate) measured: Option<(web_time::Instant, f64)>,
+    /// Pixels a second of the last export, for the times on the page.
+    #[serde(skip)]
+    pub(crate) speed: Option<f64>,
+    /// How the last export started here ended.
+    #[serde(skip)]
+    pub(crate) finished: Option<commit::Finished>,
     /// The Instagram checks opened or closed by hand, by job.
     #[serde(skip)]
     pub(crate) toggled_checks: Vec<u64>,
@@ -156,6 +169,15 @@ impl ExportUi {
         }
     }
 
+    /// [`Self::choose_hdr`] for a sequence that is `seq_hdr` by itself: standard has to be asked for there, also of
+    /// the settings that come back from before HDR.
+    pub(crate) fn choose_colour(&mut self, hdr: Option<HdrSignal>, seq_hdr: Option<HdrSignal>) {
+        self.choose_hdr(hdr);
+        if hdr.is_none() && seq_hdr.is_some() {
+            self.settings.sdr = true;
+        }
+    }
+
     /// Takes over the state of `old` that is not serialized (the queue selection, the open Preset Manager, the preset
     /// picker): a `ui.set` patch replaces the state through JSON, which leaves these out.
     pub(crate) fn keep_unserialized(&mut self, old: ExportUi) {
@@ -163,6 +185,7 @@ impl ExportUi {
         self.hdr_for = old.hdr_for;
         self.before_hdr = old.before_hdr;
         self.started = old.started;
+        (self.measured, self.speed, self.finished) = (old.measured, old.speed, old.finished);
         self.toggled_checks = old.toggled_checks;
         self.manager_dialog = old.manager_dialog;
         self.picker = old.picker;
@@ -194,6 +217,9 @@ impl Default for ExportUi {
             hdr_for: None,
             before_hdr: None,
             started: None,
+            measured: None,
+            speed: None,
+            finished: None,
             toggled_checks: Vec::new(),
             manager_dialog: None,
             picker: Default::default(),
@@ -202,9 +228,40 @@ impl Default for ExportUi {
 }
 
 pub const CUSTOM: &str = "Custom";
+/// The preset for long videos.
+pub(crate) const YOUTUBE: &str = "YouTube 2160p 4K Ultra HD";
 
 fn settings_json(s: &ExportSettings) -> Value {
     serde_json::to_value(s).unwrap_or_default()
+}
+
+/// The HDR the exports of `q` have by themselves: its working space's.
+fn hdr_of(q: &filmcraft_engine::project::Sequence) -> Option<HdrSignal> {
+    match q.settings.color.working {
+        filmcraft_color::WorkingSpace::Rec2100Pq => Some(HdrSignal::Pq),
+        filmcraft_color::WorkingSpace::Rec2100Hlg => Some(HdrSignal::Hlg),
+        filmcraft_color::WorkingSpace::Rec709 => None,
+    }
+}
+
+/// Whether `settings` are still those of the preset `name`: as they are in the library, or, for the page's choices,
+/// the same in HDR.
+fn is_preset(app: &FilmcraftApp, name: &str, settings: &ExportSettings) -> bool {
+    let Some(mut preset) = app.session.export_presets.find(name) else { return false };
+    let now = settings_json(settings);
+    if settings_json(&preset.settings) == now {
+        return true;
+    }
+    if cards::choice_name(name).is_none() {
+        return false;
+    }
+    if settings.hdr.is_some() {
+        preset.settings.choose_hdr(settings.hdr);
+    } else {
+        // standard colour asked for on an HDR timeline
+        preset.settings.sdr = settings.sdr;
+    }
+    settings_json(&preset.settings) == now
 }
 
 /// Apply a preset by name (from the engine's library).
@@ -307,11 +364,13 @@ pub(super) fn are_settings_locked(app: &FilmcraftApp) -> bool {
     crate::jobs::running_export(app).is_some()
 }
 
+/// The key of More settings among the open sections.
+const MORE: &str = "more";
+
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     use craft::behavior::ColumnWidth;
-    use craft::ui::contract::{Gap, Pad, Props as _, Show as _, ShowContainer as _};
+    use craft::ui::contract::{Gap, Pad, Props as _, Scroll, Show as _, ShowContainer as _};
     use craft::ui::layout_components::{Grid, Stack};
-    use craft::ui::sections::Panel;
     use craft::ui::style::SurfaceKind;
 
     let sequence = app.session.state.active_sequence;
@@ -320,42 +379,139 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     }
     let before = settings_json(&app.ui.export.settings);
     let locked = are_settings_locked(app);
-    // Production's shares at a desktop window: a narrow Destinations sidebar, the preview column two fifths of the page.
-    // In a narrow window the sidebar stays a dock column wide, as production's fixed sidebar did, so its queue
-    // buttons keep their labels.
-    let sidebar = {
-        let env = craft::ui::runtime::env::Env::of(ui);
-        craft::ui::contract::LeastWidth::DockColumn.points(craft::ui::style::StyleCx::of_env(ui.ctx(), &env).tokens)
+    let q = app.session.active_sequence().cloned();
+    // the page's cards stand apart as the editor's do, and as far from the window's edges
+    let gap = craft::ui::runtime::env::Env::of(ui).tokens.tokens().size.pane.gap;
+    let room = ui.available_rect_before_wrap();
+    let room = egui::Rect::from_min_max(room.min + egui::vec2(gap, 0.0), room.max - egui::vec2(gap, if app.status_bar_shown { 0.0 } else { gap }));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("export-page"));
+    let Some((q, seq_id)) = q.zip(sequence) else {
+        let page = Stack::new().surface(SurfaceKind::Panel).pad(Pad::Regular).fill().show(&mut child, |ui, _| {
+            super::empty_state(tl!("Open a sequence to export")).show(ui);
+        });
+        crate::look::round_card(&child, page.output.rect);
+        return;
     };
-    // In a narrow window the settings form gives way, cut at its pane's edge, and the preview keeps its column, as
-    // production's did.
-    let columns = vec![ColumnWidth::fill_at_least(2.0, sidebar), ColumnWidth::fill(3.8).giving_way(), ColumnWidth::fill(4.0)];
-    // The three panes stand apart as the edit page's docked panels do, a pane gap of the window's background between them.
-    Grid::of_columns(columns).gap(Gap::Pane).fill().show(ui, |ui, _| {
-        // The sidebar holds still, as production's: only the queue's list scrolls, and its Start Queue, Stop and Clear
-        // Finished stand at the sidebar's foot.
-        Stack::new().label(tl!("Destinations")).surface(SurfaceKind::Panel).pad(Pad::Regular).fill().show(ui, |ui, _| queue_column(app, ui));
-        // The settings and the preview stand off their panes' edges as production's did (14 px): the control pad
-        // inside the panel's own.
-        Panel::new(tl!("Media File")).enabled(!locked).show(ui, |ui, _| {
-            if sequence.is_some() {
-                Stack::new().pad(Pad::Control).fill_width().show(ui, |ui, _| settings_column(app, ui));
-            } else {
-                super::empty_state(tl!("Open a sequence to export")).show(ui);
-            }
+    // an upright picture needs less of the width than a wide one
+    let beside = if q.settings.height > q.settings.width { 0.42 } else { 0.72 };
+    let cards = std::cell::RefCell::new(Vec::new());
+    let app_cell = std::cell::RefCell::new(&mut *app);
+    Stack::new()
+        .fill()
+        .footer(|ui, _| {
+            let from = ui.cursor().min;
+            commit::show(&mut app_cell.borrow_mut(), ui, &q);
+            cards.borrow_mut().push(egui::Rect::from_min_max(from, egui::pos2(ui.max_rect().right(), ui.min_rect().bottom())));
+        })
+        .footer_gap(Gap::Pane)
+        .show(&mut child, |ui, _| {
+            Grid::of_columns(vec![ColumnWidth::fill(1.0), ColumnWidth::fill(beside)]).gap(Gap::Pane).fill().show(ui, |ui, _| {
+                let app = &mut **app_cell.borrow_mut();
+                let left = Stack::new().label(tl!("Export")).surface(SurfaceKind::Panel).pad(Pad::Roomy).gap(Gap::Section).fill().scroll(Scroll::vertical()).show(
+                    ui,
+                    |ui, _| choices_column(app, ui, &q, locked),
+                );
+                let right = Stack::new()
+                    .label(tl!("Preview"))
+                    .surface(SurfaceKind::Panel)
+                    .pad(Pad::Regular)
+                    .fill()
+                    .show(ui, |ui, _| preview_column(app, ui, seq_id));
+                cards.borrow_mut().extend([left.output.rect, right.output.rect]);
+            });
         });
-        Panel::new(tl!("Preview")).show(ui, |ui, _| {
-            if let Some(seq_id) = sequence {
-                Stack::new().pad(Pad::Control).fill().show(ui, |ui, _| preview_column(app, ui, seq_id));
-            }
-        });
-    });
+    for card in cards.into_inner() {
+        crate::look::round_card(&child, card);
+    }
     if sequence.is_some()
         && settings_json(&app.ui.export.settings) != before
         && app.ui.export.preset != CUSTOM
-        && app.session.export_presets.find(&app.ui.export.preset).is_none_or(|p| settings_json(&p.settings) != settings_json(&app.ui.export.settings))
+        && !is_preset(app, &app.ui.export.preset, &app.ui.export.settings)
     {
         app.ui.export.preset = CUSTOM.into();
+    }
+}
+
+/// In plain words whether HDR is worth it here, where the choice made is not the better one.
+fn advice_line(ui: &mut egui::Ui, advice: Advice, hdr: bool) {
+    use craft::ui::contract::{Props as _, Show as _};
+    use craft::ui::display::{Shade, Text};
+
+    let said = match (advice, hdr) {
+        (Advice::NoHdrClips | Advice::NotBright, true) | (Advice::Useful, false) => true,
+        (Advice::Looking, _) => {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+            false
+        }
+        _ => false,
+    };
+    if said {
+        let text = crate::i18n::t(advice.text()).to_owned();
+        Text::new(text).role(craft::ui::style::TypeRole::Caption).shade(Shade::Muted).automation_key("export.colour.advice").show(ui);
+    }
+}
+
+/// The cards, the file, the check of what was exported, and the folded rest.
+fn choices_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, q: &filmcraft_engine::project::Sequence, locked: bool) {
+    use craft::ui::choice::Segmented;
+    use craft::ui::contract::{Bind, Entry, Gap, Props as _, Show as _, ShowContainer as _, Sizing};
+    use craft::ui::display::{Shade, Text};
+    use craft::ui::layout_components::{Row, Stack};
+    use craft::ui::sections::Section;
+    use craft::ui::style::TypeRole;
+
+    let (start, end) = preview::range_ticks(&app.ui.export, q);
+    let hdr = app.ui.export.hdr(hdr_of(q));
+    let advice = filmcraft_engine::hdr::advice(&app.session, q);
+    // HDR is offered where there is any, and where this computer can make it; More settings has it always
+    let there_is_some = filmcraft_engine::hdr::is_hdr(q) || (advice != Advice::NoHdrClips && filmcraft_engine::export::hdr_available(Format::Hevc));
+    let offered = app.ui.export.settings.has_video() && (hdr.is_some() || there_is_some);
+    Row::new().fill_width().show(ui, |ui, _| {
+        Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
+            Text::new(tl!("Export")).role(TypeRole::PageTitle).show(ui);
+            Text::new(tl!("Where will it be seen?")).shade(Shade::Muted).show(ui);
+        });
+        if offered {
+            crate::kit::Room::new(egui::vec2(8.0, 20.0)).sizing(Sizing::FillWidth).show(ui);
+            let on = if hdr == Some(HdrSignal::Pq) { tl!("HDR10") } else { tl!("HDR") };
+            let choices = [Entry::new(false, tl!("Standard")).full_key("export.hdr.off"), Entry::new(true, on).full_key("export.hdr.on")];
+            let picked = Segmented::new(tl!("Color"), Bind::given(hdr.is_some()), &choices).enabled(!locked).show(ui).value().copied();
+            if let Some(on) = picked.filter(|on| *on != hdr.is_some()) {
+                app.ui.export.choose_colour(on.then_some(HdrSignal::Hlg), hdr_of(q));
+            }
+        }
+    });
+    if let Some(choice) = cards::show(app, ui, q, end - start, !locked) {
+        app.ui.export.finished = None;
+        if choice == CUSTOM {
+            // its settings are the ones there are; the rest of them opens to change them
+            app.ui.export.preset = CUSTOM.into();
+            if !app.ui.export.open_sections.iter().any(|s| s == MORE) {
+                app.ui.export.open_sections.push(MORE.into());
+            }
+        } else {
+            apply_preset(app, choice);
+            cards::keep_hdr(&mut app.ui.export, hdr);
+        }
+    }
+    if offered {
+        advice_line(ui, advice, app.ui.export.hdr(hdr_of(q)).is_some());
+    }
+    instagram::results(app, ui);
+    craft::ui::runtime::env::with_env(ui, |overrides| overrides.enabled = Some(!locked), |ui| settings::file_rows(app, ui, q, locked));
+    // the files that wait stand before the settings: they are what the user just did
+    queue_column(app, ui);
+    let mut open = app.ui.export.open_sections.iter().any(|s| s == MORE);
+    let was = open;
+    Section::new(tl!("More settings")).quiet_header().open(Bind::bound(&mut open)).automation_key("export.section.more").show(ui, |ui, _| {
+        craft::ui::runtime::env::with_env(ui, |overrides| overrides.enabled = Some(!locked), |ui| settings_column(app, ui));
+        preview::summary(app, ui, q);
+    });
+    if open != was {
+        app.ui.export.open_sections.retain(|s| s != MORE);
+        if open {
+            app.ui.export.open_sections.push(MORE.into());
+        }
     }
 }
 
@@ -397,6 +553,20 @@ mod mkv_ui_tests {
         assert_eq!((ex.preset.as_str(), settings_json(&ex.settings)), ("Instagram Reel", settings_json(&named("Instagram Reel").settings)));
         ex.choose_hdr(Some(HdrSignal::Hlg));
         assert_eq!(ex.preset, "Instagram Reel HDR");
+    }
+
+    #[test]
+    fn a_choice_card_keeps_hdr_and_goes_back_to_standard() {
+        let named = |name: &str| filmcraft_engine::export::presets::find_builtin(name).unwrap();
+        for (choice, in_hdr) in [("Instagram Story", "Instagram Story HDR"), (YOUTUBE, YOUTUBE)] {
+            let preset = named(choice);
+            let mut ex = ExportUi { preset: preset.name, settings: preset.settings, ..Default::default() };
+            ex.choose_hdr(Some(HdrSignal::Hlg));
+            assert_eq!((ex.preset.as_str(), ex.hdr(None), ex.settings.format), (in_hdr, Some(HdrSignal::Hlg), Format::Hevc), "{choice}");
+            assert_eq!(cards::choice_name(&ex.preset), cards::choice_name(choice), "its card stays the chosen one");
+            ex.choose_hdr(None);
+            assert_eq!((ex.preset.as_str(), settings_json(&ex.settings)), (choice, settings_json(&named(choice).settings)));
+        }
     }
 
     #[test]

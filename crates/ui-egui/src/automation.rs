@@ -102,9 +102,14 @@ impl Registry {
 /// An automation id over `rect` with no widget of its own (a painted mark, a region of a component): an access node
 /// that `ui.click {id}` and `ui.elements` find, as they find a widget's automation key.
 pub(crate) fn access_region(ui: &egui::Ui, id: &str, rect: Rect, label: &str) {
+    access_node(ui, id, rect, label, egui::accesskit::Role::GenericContainer);
+}
+
+/// [`access_region`] of the kind `role`: a painted picture or line of text.
+pub(crate) fn access_node(ui: &egui::Ui, id: &str, rect: Rect, label: &str, role: egui::accesskit::Role) {
     let node = ui.scope_id().with(("access-region", id));
     ui.ctx().accesskit_node_builder(node, |builder| {
-        builder.set_role(egui::accesskit::Role::GenericContainer);
+        builder.set_role(role);
         builder.set_author_id(id.to_owned());
         builder.set_label(label.to_owned());
         builder.set_bounds(egui::accesskit::Rect {

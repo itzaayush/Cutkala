@@ -90,7 +90,12 @@ impl FilmcraftApp {
             std::mem::take(&mut self.window_files).into_iter().partition(|file| file.path.is_none() && file.bytes.is_none() && file.handle.is_some());
         let paths: Vec<String> = with_path.into_iter().filter_map(|file| file.path).map(|path| path.to_string_lossy().to_string()).collect();
         if !paths.is_empty() {
-            self.import_paths(ctx, paths);
+            // the start page makes a Reel of what is dropped on it; a project opens
+            if self.ui.mode == Mode::Home && !paths.iter().any(|path| is_project_file(path)) {
+                self.start_reel_with(ctx, paths);
+            } else {
+                self.import_paths(ctx, paths);
+            }
         }
         if let Some(intake) = &self.intake {
             intake.dropped(

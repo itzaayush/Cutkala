@@ -444,7 +444,13 @@ fn home_s_demo_card_asks_to_save_first() {
     let (dir, current, _) = projects(&mut d, "homeDemo");
     let clip = d.edit();
     let epoch = d.app().session.document_epoch;
-    d.click("header.home");
+    // The card is on the page while there are no recent projects.
+    let go_home = |d: &mut Driver| {
+        d.app().session.prefs.general.recent_projects.clear();
+        d.click("header.home");
+        d.frames(2);
+    };
+    go_home(&mut d);
     // Cancel keeps the project and the page.
     d.click(card);
     assert!(d.prompt_keyed("openDemoProject"), "the card asks");
@@ -465,7 +471,7 @@ fn home_s_demo_card_asks_to_save_first() {
     // Don't Save drops it.
     d.exec("file.newBin", json!({"name": "Dropped"}));
     let saved = std::fs::read(&current).unwrap();
-    d.click("header.home");
+    go_home(&mut d);
     d.click(card);
     d.confirm("dontSave");
     assert_eq!((d.app().ui.mode, d.path()), (Mode::Edit, None));
@@ -475,7 +481,7 @@ fn home_s_demo_card_asks_to_save_first() {
     // With nothing to save, nothing asks.
     d.exec("file.open", json!({"path": current}));
     let epoch = d.app().session.document_epoch;
-    d.click("header.home");
+    go_home(&mut d);
     d.click(card);
     assert!(!d.prompt_keyed("openDemoProject"));
     assert_ne!(d.app().session.document_epoch, epoch);

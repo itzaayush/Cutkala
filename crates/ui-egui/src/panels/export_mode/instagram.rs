@@ -1,52 +1,31 @@
-//! The Instagram part of the Export page: the preset buttons, what a Reel or a Story of the chosen
-//! length needs before it can start, and the check of the finished files.
-use craft::behavior::ColumnWidth;
+//! The Instagram part of the Export page: what a Reel or a Story of the chosen length needs before it can start, and the
+//! check of the finished files.
+use craft::theme::TypeRole;
 use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
-use craft::ui::contract::{Bind, Gap, Props as _, Show as _, ShowContainer as _, clicked};
-use craft::ui::display::{Shade, Text};
-use craft::ui::layout_components::{Grid, Row};
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing, clicked};
+use craft::ui::layout_components::Row;
 use craft::ui::notices::{Notice, NoticeLayout};
 use craft::ui::sections::Section;
 use craft::ui::style::Variant;
-use filmcraft_engine::export::instagram::{self, Check, Problem};
+use egui::{Align2, Rect, Vec2, pos2, vec2};
+use filmcraft_engine::export::instagram::{self, Check, CheckItem, Problem};
 use filmcraft_engine::export::{ExportSettings, InstagramKind};
 use filmcraft_engine::project::Sequence;
 use filmcraft_engine::time::TimeRange;
 
 use super::FilmcraftApp;
-
-/// The Instagram presets and their button labels.
-const PRESETS: [(&str, &str, &str); 3] =
-    [("Instagram Reel", "Reel", "reel"), ("Instagram Reel Max", "Reel Max", "reelMax"), ("Instagram Story", "Story", "story")];
+use crate::kit::{Brush, Room, Weight};
 
 /// What the name of a preset ends with when it is the HDR one.
 pub(super) const HDR: &str = " HDR";
 
 pub(super) fn is_preset(name: &str) -> bool {
-    PRESETS.iter().any(|(preset, _, _)| *preset == name)
+    ["Instagram Reel", "Instagram Reel Max", "Instagram Story"].contains(&name)
 }
 
 /// How many finished files the page lists the checks of.
 const SHOWN_CHECKS: usize = 10;
-
-/// One button per Instagram preset; returns the one clicked, in HDR when the export is.
-pub(super) fn preset_buttons(ui: &mut egui::Ui, current: &str, hdr: bool) -> Option<String> {
-    let current = current.strip_suffix(HDR).unwrap_or(current);
-    let mut chosen = None;
-    Row::new().wrap(true).show(ui, |ui, _| {
-        for (preset, label, key) in PRESETS {
-            let mut button = Button::new(crate::i18n::t(label).to_owned()).automation_key(format!("export.instagram.{key}"));
-            if preset == current {
-                button = button.variant(Variant::PRIMARY);
-            }
-            if clicked(&button.show(ui)) {
-                chosen = Some(if hdr { format!("{preset}{HDR}") } else { preset.to_owned() });
-            }
-        }
-    });
-    chosen
-}
 
 /// What an Instagram export of a range needs before it starts.
 pub(super) struct Need {
@@ -164,25 +143,75 @@ pub(super) fn results(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     }
 }
 
+/// What was checked: what is wrong first, on lines of its own, then what is right, side by side.
 fn items(ui: &mut egui::Ui, check: &Check, key: &str) {
-    const COLUMNS: &[ColumnWidth] = &[ColumnWidth::Content, ColumnWidth::Content, ColumnWidth::fill(1.0)];
-    Grid::new(COLUMNS).cells(craft::ui::layout::CellAlign::Top).gap(Gap::Item).fill_width().show(ui, |ui, _| {
-        for item in &check.items {
-            let (word, tone) = if item.pass { (tl!("Pass"), Tone::Good) } else { (tl!("Fail"), Tone::Bad) };
-            Text::new(word).tone(tone).show(ui);
-            Text::new(crate::i18n::t(item.label).to_owned()).shade(Shade::Muted).show(ui);
-            let text = match (&item.note, item.pass) {
-                (Some(note), true) => format!("{}. {}", item.value, crate::i18n::t(note)),
-                (Some(note), false) => tlf!("{value}. Needed: {needed}", value = item.value, needed = crate::i18n::t(note)),
-                (None, _) => item.value.clone(),
-            };
-            Text::new(text).automation_key(format!("{key}.{}", item.id)).show(ui);
-        }
-    });
+    const LINE: f32 = 26.0;
+    let (right, wrong): (Vec<_>, Vec<_>) = check.items.iter().partition(|item| item.pass);
+    let across = ui.available_width();
+    let columns = ((across / 280.0) as usize).clamp(1, 4);
+    let rows = wrong.len() + right.len().div_ceil(columns);
+    let room = Room::new(vec2(200.0, rows as f32 * LINE)).sizing(Sizing::FillWidth).show(ui).rect;
+    let brush = Brush::new(ui);
+    let c = brush.tokens().color;
+    let font = brush.font(TypeRole::Caption, Weight::Regular);
+    let line = |rect: Rect, item: &CheckItem| {
+        let (icon, ink) = if item.pass { ("check", c.status.good.fg) } else { ("warning", c.status.bad.fg) };
+        brush.icon(Rect::from_center_size(rect.left_center() + vec2(8.0, 0.0), Vec2::splat(14.0)), icon, ink);
+        let label = crate::i18n::t(item.label);
+        let text = match (&item.note, item.pass) {
+            (Some(note), true) => format!("{}. {}", item.value, crate::i18n::t(note)),
+            (Some(note), false) => tlf!("{value}. Needed: {needed}", value = item.value, needed = crate::i18n::t(note)),
+            (None, _) => item.value.clone(),
+        };
+        let at = rect.left_center() + vec2(24.0, 0.0);
+        let name = brush.text(at, Align2::LEFT_CENTER, label, font.clone(), c.text.muted, rect.width() - 24.0);
+        let left = name.right() + 8.0;
+        brush.text(pos2(left, at.y), Align2::LEFT_CENTER, &text, font.clone(), c.text.normal, rect.right() - left - 8.0);
+        let word = if item.pass { tl!("Pass") } else { tl!("Fail") };
+        crate::automation::access_region(ui, &format!("{key}.{}", item.id), rect, &format!("{word}: {label}, {text}"));
+    };
+    for (n, item) in wrong.iter().enumerate() {
+        line(Rect::from_min_size(room.min + vec2(0.0, n as f32 * LINE), vec2(room.width(), LINE)), item);
+    }
+    let wide = room.width() / columns as f32;
+    let deep = right.len().div_ceil(columns).max(1);
+    for (n, item) in right.iter().enumerate() {
+        let at = vec2((n / deep) as f32 * wide, (wrong.len() + n % deep) as f32 * LINE);
+        line(Rect::from_min_size(room.min + at, vec2(wide, LINE)), item);
+    }
 }
 
 fn file_name(path: &str) -> String {
     std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Keeps how the export ended for the page's foot, and how fast this computer exported.
+fn note_end(app: &mut FilmcraftApp, result: &Result<filmcraft_export::Report, String>) {
+    let ex = &mut app.ui.export;
+    let measured = ex.measured.take();
+    ex.finished = match result {
+        Ok(report) => {
+            if let Some((since, pixels)) = measured {
+                ex.speed = Some(pixels / since.elapsed().as_secs_f64().max(0.05)).filter(|speed| *speed > 0.0);
+            }
+            let instagram = report.instagram.as_ref().map(|check| check.passed);
+            Some(super::commit::Finished { path: report.path.clone(), instagram, error: None, since: None })
+        }
+        Err(e) if e == crate::jobs::CANCELLED => None,
+        Err(e) => Some(super::commit::Finished { path: super::output_path(ex), instagram: None, error: Some(e.clone()), since: None }),
+    };
+}
+
+/// Tells the end of an export away from the Export page.
+fn toast_end(app: &mut FilmcraftApp) {
+    use crate::toasts::{Mood, Offer, Toast};
+    let Some(finished) = &app.ui.export.finished else { return };
+    let name = std::path::Path::new(&finished.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let toast = match &finished.error {
+        Some(error) => Toast::new(Mood::Bad, tlf!("{name} was not exported", name)).detail(error.clone()).offer(Offer::Export),
+        None => Toast::new(Mood::Good, tlf!("{name} is ready", name)).offer(Offer::Reveal(finished.path.clone())),
+    };
+    app.toasts.push(toast);
 }
 
 /// Replace the "Exporting" status once the export started here is over. Its result comes a moment
@@ -196,6 +225,10 @@ pub(crate) fn settle(app: &mut FilmcraftApp, ctx: &egui::Context) {
             None => waiting = true,
             Some(result) => {
                 app.ui.export.started = None;
+                note_end(app, &result);
+                if app.ui.mode != crate::state::Mode::Export {
+                    toast_end(app);
+                }
                 app.ui.status = match result {
                     Ok(report) => match report.instagram.map(|c| c.passed) {
                         Some(true) => tlf!("Exported and ready for Instagram: {path}", path = report.path),
@@ -205,6 +238,8 @@ pub(crate) fn settle(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     Err(e) if e == crate::jobs::CANCELLED => tl!("Export cancelled").into(),
                     Err(e) => tlf!("Export failed: {e}", e),
                 };
+                // the page or the toast has said it
+                app.status_told.clone_from(&app.ui.status);
             }
         }
     }

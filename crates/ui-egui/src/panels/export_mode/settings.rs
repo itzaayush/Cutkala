@@ -18,7 +18,6 @@ use craft::ui::runtime::env::Env;
 use craft::ui::sections::Section;
 use craft::ui::style::TypeRole;
 use craft::ui::text::{NumberField, TextField};
-use filmcraft_engine::hdr::Advice;
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------------------------
@@ -222,43 +221,22 @@ fn preset_rows(inputs: &PresetInputs, _: &Env) -> Vec<PresetRow<PresetKey<Preset
     rows
 }
 
-pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
-    let mut open_manager = false;
-    let mut chosen_preset: Option<String> = None;
-    let (seq_w, seq_h, seq_sr) =
-        app.session.active_sequence().map(|q| (q.settings.width, q.settings.height, q.settings.sample_rate)).unwrap_or((1920, 1080, 48_000));
-    let has_captions = app.session.active_sequence().is_some_and(|q| !q.caption_tracks.is_empty());
-    // an HDR sequence exports HDR (H.265 Main 10 where the hardware encoder has it) unless SDR is asked for
-    let seq_hdr = app.session.active_sequence().is_some_and(|q| q.settings.color.working.is_hdr());
-    let follows = app.session.active_sequence().and_then(|q| match q.settings.color.working {
-        filmcraft_color::WorkingSpace::Rec2100Pq => Some(HdrSignal::Pq),
-        filmcraft_color::WorkingSpace::Rec2100Hlg => Some(HdrSignal::Hlg),
-        filmcraft_color::WorkingSpace::Rec709 => None,
-    });
-    let hdr = app.ui.export.hdr(follows);
-    let advice = app.session.active_sequence().map(|q| filmcraft_engine::hdr::advice(&app.session, q));
-    let all_presets = app.session.export_presets.all();
-    let inputs =
-        PresetInputs { entries: all_presets.iter().map(|p| (p.name.clone(), p.category.clone(), app.session.export_presets.is_favorite(&p.name))).collect() };
-    let source = PresetSource::new(inputs, PresetFns::new(preset_rows));
-    let ex = &mut app.ui.export;
-    Text::new(tl!("Media File")).role(TypeRole::Title).show(ui);
-    // One label column down the page, through every section, as production's settings grid had. Its check boxes and
-    // uncaptioned rows (More presets…, Render at Maximum Depth, Export Audio) stand in the control column, under the
-    // controls, as production's did, apart from the app's dialogs, whose rows start under their captions.
-    // Production wrote the captions bare ("Format"), centred in their column.
+/// Runs `body` with one label column down the page, through every section. Check boxes and uncaptioned rows (More
+/// presets…, Render at Maximum Depth, Export Audio) stand in the control column, under the controls.
+fn with_columns<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let column = |overrides: &mut craft::ui::runtime::env::Overrides| {
         overrides.values.set(UncaptionedRows::ControlColumn);
-        overrides.values.set(craft::ui::contract::CaptionAlign::Centre);
         overrides.values.set(craft::ui::contract::CaptionColon::Bare);
-        // Production's caption column stood about 140 points wide, its values well clear of the longest caption.
         overrides.values.set(craft::ui::contract::FormLabelColumn::at_least(EXPORT_CAPTIONS));
     };
-    craft::ui::runtime::env::with_env(ui, column, |ui| {
-        FieldGroup::new(tl!("Media File")).show(ui, |ui, _| {
-            Field::new(tl!("Instagram")).show(ui, |ui, _| {
-                chosen_preset = super::instagram::preset_buttons(ui, &ex.preset, hdr.is_some());
-            });
+    craft::ui::runtime::env::with_env(ui, column, body)
+}
+
+/// The file's name, its folder and the part of the sequence that is exported.
+pub(super) fn file_rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, q: &filmcraft_engine::project::Sequence, locked: bool) {
+    with_columns(ui, |ui| {
+        FieldGroup::new(tl!("File")).show(ui, |ui, _| {
+            let ex = &mut app.ui.export;
             Field::new(tl!("File Name")).show(ui, |ui, _| {
                 TextField::with_codec(tl!("File Name"), Bind::bound(&mut ex.file_name), super::NonBlank)
                     .placeholder(tl!("Sequence name"))
@@ -287,6 +265,28 @@ pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                     ex.location_uses_default = false;
                 }
             });
+            Field::new(tl!("Range")).show(ui, |ui, _| super::preview::range_row(app, ui, q, locked));
+        });
+    });
+}
+
+/// Every other setting of the file.
+pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
+    let mut open_manager = false;
+    let mut chosen_preset: Option<String> = None;
+    let (seq_w, seq_h, seq_sr) =
+        app.session.active_sequence().map(|q| (q.settings.width, q.settings.height, q.settings.sample_rate)).unwrap_or((1920, 1080, 48_000));
+    let has_captions = app.session.active_sequence().is_some_and(|q| !q.caption_tracks.is_empty());
+    // an HDR sequence exports HDR (H.265 Main 10 where the hardware encoder has it) unless SDR is asked for
+    let seq_hdr = app.session.active_sequence().is_some_and(|q| q.settings.color.working.is_hdr());
+    let follows = app.session.active_sequence().and_then(super::hdr_of);
+    let all_presets = app.session.export_presets.all();
+    let inputs =
+        PresetInputs { entries: all_presets.iter().map(|p| (p.name.clone(), p.category.clone(), app.session.export_presets.is_favorite(&p.name))).collect() };
+    let source = PresetSource::new(inputs, PresetFns::new(preset_rows));
+    let ex = &mut app.ui.export;
+    with_columns(ui, |ui| {
+        FieldGroup::new(tl!("Media File")).show(ui, |ui, _| {
             Field::new(tl!("Preset")).show(ui, |ui, _| {
                 let current = (ex.preset != super::CUSTOM).then(|| PresetKey::item(PresetCopy::Listed(ex.preset.clone())));
                 let result = PresetPicker::new(tl!("Preset"), Bind::given(current), &source, Bind::bound(&mut ex.picker))
@@ -326,7 +326,8 @@ pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                 Text::new(why).role(TypeRole::Caption).tone(Tone::Bad).automation_key("export.format.unavailable").show(ui);
             }
             if ex.settings.has_video() {
-                colour_field(ui, ex, hdr, advice);
+                super::preview::scaling_row(ex, ui, false);
+                colour_field(ui, ex, follows);
             }
             let s = &mut ex.settings;
             if s.has_video() {
@@ -443,8 +444,9 @@ pub(super) fn settings_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     }
 }
 
-/// Standard colour or HDR, and in plain words whether HDR is worth it here.
-fn colour_field(ui: &mut egui::Ui, ex: &mut super::ExportUi, hdr: Option<HdrSignal>, advice: Option<Advice>) {
+/// Standard colour or HDR, HDR10 too. The page's title line has the two that matter, and the advice.
+fn colour_field(ui: &mut egui::Ui, ex: &mut super::ExportUi, follows: Option<HdrSignal>) {
+    let hdr = ex.hdr(follows);
     let choices = [(None, tl!("Standard")), (Some(HdrSignal::Hlg), tl!("HDR (HLG)")), (Some(HdrSignal::Pq), tl!("HDR10 (PQ), for experts"))];
     Field::new(tl!("Color")).show(ui, |ui, _| {
         let why = (!filmcraft_engine::export::hdr_available(Format::Hevc)).then(|| tl!("This computer has no encoder for HDR video"));
@@ -459,21 +461,8 @@ fn colour_field(ui: &mut egui::Ui, ex: &mut super::ExportUi, hdr: Option<HdrSign
             && let Some((choice, _)) = choices.get(i)
             && *choice != hdr
         {
-            ex.choose_hdr(*choice);
+            ex.choose_colour(*choice, follows);
         }
-    });
-    let Some(advice) = advice else { return };
-    let tone = match (advice, hdr.is_some()) {
-        (Advice::NoHdrClips | Advice::NotBright, true) => Tone::Warn,
-        (Advice::Useful, false) => Tone::Neutral,
-        (Advice::Looking, _) => {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
-            return;
-        }
-        _ => return,
-    };
-    unlabelled(tl!("Color")).show(ui, |ui, _| {
-        Text::new(crate::i18n::t(advice.text()).to_owned()).role(TypeRole::Caption).tone(tone).automation_key("export.colour.advice").show(ui);
     });
 }
 

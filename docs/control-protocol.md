@@ -347,7 +347,8 @@ useful|noHdrClips|notBright|looking, message, canExport}`: whether some clip is 
 (looked up in the background, so ask again after `looking`). `file.exportMedia {hdr: hlg|pq|off}` chooses the colour of
 one export whatever the timeline is (H.264 then becomes H.265 Main 10): SDR clips, titles and LUTs keep their look with white
 at 203 cd/m², and `pq` files carry the MaxCLL and MaxFALL measured on their pictures. Presets: `Instagram Reel HDR`,
-`Instagram Reel Max HDR`, `Instagram Story HDR`, `Match Source – HDR`. In the Export page: `export.colour`,
+`Instagram Reel Max HDR`, `Instagram Story HDR`, `Match Source – HDR`. In the Export page: `export.hdr.off|on` beside the title where there is
+HDR, and under More settings `export.colour`,
 `export.colour.advice`.
 
 **Keyboard shortcuts** (`crates/engine/src/shortcuts.rs`): `shortcuts.list {query?, panel?}`,
@@ -360,6 +361,26 @@ shortcut in a saved or imported set gives way to another command's `Cmd` one the
 answers with those it took out, `dropped: [{set, command, keys, panel, runs}]`. The dialog (Edit ▸
 Keyboard Shortcuts…, ⌥⌘K) uses ids
 `shortcuts.*` engine commands remain available. Set the shortcuts dialog through `ui.dialog.set` fields `search`, `command`, `pressed`, and `assign`.
+
+## The app's own pages
+
+The start page, the header, the Import page and the Export page are driven by element ids with `ui.click` and found with
+`ui.elements`; each new-video card runs the command its id names.
+
+- **Commands.** `file.newReel` and `file.newStory` start an upright 1080 x 1920 project, `file.newYoutube` a wide one of
+  3840 x 2160 at 30 frames a second. In the open window they also show the workspace and choose the export preset for it.
+- **Start page.** `home.file.newReel|newStory|newYoutube|newProject|open|recover|openDemoProject`, `home.chooseClips`,
+  `home.search` (from seven projects on), `home.recent.<n>`, `home.recent.close`, `home.recentRemove.<n>`,
+  `home.recentMenu.open|close|reveal|remove|clear`.
+- **Header.** `header.home`, `header.mode.import|edit|export`, `header.project` (the name; a click saves when edited),
+  `header.workspaceName`.
+- **Import page.** `import.file.import`, `import.place|drive|favorite|recent.<n>`, `import.folder.<n>`, `import.kind.all|video|image|audio`,
+  `import.up`, `import.path`, `import.count`, `import.thumbnailSize`, `import.selected` (imports what is chosen).
+- **Export page.** `export.instagram.reel|reelMax|story`, `export.choice.youtube|custom`, `export.section.more` (or
+  `more` in `ui.set {"export": {"openSections": [...]}}`: every other setting is under it), `export.button`,
+  `export.sendToQueue`; `export.progress` while it runs, then `export.finished` or `export.failed`, and `export.reveal`.
+- **Short messages.** `toast.action` and `toast.close`, on every message at the bottom right. Outside the editor the
+  status messages are shown there; `ui.inspect` still has the last one as `status`.
 
 ## Agents in the open window
 

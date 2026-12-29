@@ -126,7 +126,8 @@ pub(crate) fn open_audio_gain(app: &mut FilmcraftApp, ctx: &egui::Context) -> Re
 pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     dialog_looks(ctx);
     crate::appearance::follow_mode_pref(app, ctx);
-    if std::mem::take(&mut app.offer_recovery) {
+    // the start page tells of unsaved work in its own banner, with no question in the way
+    if std::mem::take(&mut app.offer_recovery) && app.ui.mode != crate::state::Mode::Home {
         super::recovery::offer(app, ctx);
     }
     command_forms::pump(app, ctx);

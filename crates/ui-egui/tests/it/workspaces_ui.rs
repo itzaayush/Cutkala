@@ -171,13 +171,13 @@ fn a_custom_workspace_already_named_lined_script_keeps_its_layout_under_a_distin
 fn built_in_keeps_saved_changes_and_restores(d: &mut Driver) {
     // Save Changes to this Workspace on a built-in; it can't be deleted, only restored
     d.ok("ui.set", json!({"workspace": "Assembly"}));
-    d.ok("ui.panel.close", json!({"panel": "History"}));
+    d.ok("ui.panel.close", json!({"panel": "Markers"}));
     d.menu("window.workspace.saveChanges", json!({}));
     d.ok("ui.set", json!({"workspace": "Cutting"}));
     d.ok("ui.set", json!({"workspace": "Assembly"}));
-    assert!(!d.shows(PanelKind::History), "the built-in keeps its saved changes");
+    assert!(!d.shows(PanelKind::Markers), "the built-in keeps its saved changes");
     assert_eq!(d.menu("window.workspace.delete", json!({"name": "Assembly"}))["restored"], "Assembly");
-    assert!(d.shows(PanelKind::History), "restoring the current built-in shows its original layout");
+    assert!(d.shows(PanelKind::Markers), "restoring the current built-in shows its original layout");
     assert!(d.menu_err("window.workspace.delete", json!({"name": "Assembly"})).contains("can't be deleted"));
     assert!(d.menu_err("window.workspace.rename", json!({"from": "Assembly", "to": "Mine"})).contains("keeps its name"));
 }
@@ -189,10 +189,10 @@ fn save_switch_reset_rename_delete_and_restart() {
     let data = data_dir("cycle");
     let mut d = Driver::launch(&data);
     assert_eq!(d.workspace(), "Editing");
-    assert!(d.shows(PanelKind::Metadata));
+    assert!(d.shows(PanelKind::AudioClipMixer));
 
     // Save as New Workspace: the current layout under a new name, now the current workspace
-    d.ok("ui.panel.close", json!({"panel": "Metadata"}));
+    d.ok("ui.panel.close", json!({"panel": "AudioClipMixer"}));
     assert_eq!(d.menu("window.workspace.saveAs", json!({"name": "Cutting"}))["workspace"], "Cutting");
     assert_eq!(d.workspace(), "Cutting");
     assert_eq!(saved_file(&data)["saved"][0]["name"], "Cutting");
@@ -232,16 +232,16 @@ fn save_switch_reset_rename_delete_and_restart() {
     // switch away and back (by menu and by ui.set): the saved layout comes back
     d.menu("window.workspace.color", json!({}));
     assert_eq!(d.workspace(), "Color");
-    assert!(d.shows(PanelKind::LumetriColor));
+    assert!(d.shows(PanelKind::LumetriScopes));
     d.ok("ui.set", json!({"workspace": "cutting"}));
     assert_eq!(d.workspace(), "Cutting");
-    assert!(!d.shows(PanelKind::Metadata) && !d.shows(PanelKind::LumetriColor));
+    assert!(!d.shows(PanelKind::AudioClipMixer) && !d.shows(PanelKind::LumetriScopes));
 
     // Reset to Saved Layout undoes changes made since the save
     d.ok("ui.panel.close", json!({"panel": "Project"}));
     assert!(!d.shows(PanelKind::Project));
     d.menu("window.workspace.reset", json!({}));
-    assert!(d.shows(PanelKind::Project) && !d.shows(PanelKind::Metadata));
+    assert!(d.shows(PanelKind::Project) && !d.shows(PanelKind::AudioClipMixer));
 
     built_in_keeps_saved_changes_and_restores(&mut d);
 
@@ -255,7 +255,7 @@ fn save_switch_reset_rename_delete_and_restart() {
     // restart: the saved workspaces and the one in use come back
     let mut d = Driver::launch(&data);
     assert_eq!(d.workspace(), "Fine Cut");
-    assert!(!d.shows(PanelKind::Metadata));
+    assert!(!d.shows(PanelKind::AudioClipMixer));
     assert!(d.workspaces_menu().iter().any(|(l, c)| l == "Fine Cut" && *c));
 
     // delete the current user workspace: back to Editing, gone from the menu and the file
@@ -274,8 +274,8 @@ fn the_layout_in_use_at_close_comes_back_without_saving() {
     let data = data_dir("remember");
     let mut d = Driver::launch(&data);
     assert_eq!(d.workspace(), "Editing");
-    assert!(d.shows(PanelKind::Metadata));
-    d.ok("ui.panel.close", json!({"panel": "Metadata"}));
+    assert!(d.shows(PanelKind::AudioClipMixer));
+    d.ok("ui.panel.close", json!({"panel": "AudioClipMixer"}));
     // the exit path is what remembers it
     eframe::App::on_exit(d.app());
     assert_eq!(saved_file(&data)["last"]["name"], "Editing");
@@ -284,9 +284,9 @@ fn the_layout_in_use_at_close_comes_back_without_saving() {
 
     let mut d = Driver::launch(&data);
     assert_eq!(d.workspace(), "Editing");
-    assert!(!d.shows(PanelKind::Metadata), "the layout in use at close comes back");
+    assert!(!d.shows(PanelKind::AudioClipMixer), "the layout in use at close comes back");
     d.menu("window.workspace.reset", json!({}));
-    assert!(d.shows(PanelKind::Metadata), "Reset to Saved Layout returns to the saved layout");
+    assert!(d.shows(PanelKind::AudioClipMixer), "Reset to Saved Layout returns to the saved layout");
 
     // closed in Color: Color comes back as it was, Editing opens its saved layout
     d.ok("ui.set", json!({"workspace": "Color"}));
@@ -298,7 +298,7 @@ fn the_layout_in_use_at_close_comes_back_without_saving() {
     assert_eq!(d.workspace(), "Color");
     assert!(!d.shows(PanelKind::LumetriScopes));
     d.ok("ui.set", json!({"workspace": "Editing"}));
-    assert!(d.shows(PanelKind::Metadata), "another workspace's remembered layout does not apply");
+    assert!(d.shows(PanelKind::AudioClipMixer), "another workspace's remembered layout does not apply");
     let _ = std::fs::remove_dir_all(&data);
 }
 
@@ -442,33 +442,33 @@ fn a_current_workspace_that_names_none_keeps_the_remembered_layout() {
 fn a_saved_layout_wins_over_an_older_remembered_one() {
     let data = data_dir("remember-saved");
     let mut d = Driver::launch(&data);
-    d.ok("ui.panel.close", json!({"panel": "Metadata"}));
+    d.ok("ui.panel.close", json!({"panel": "AudioClipMixer"}));
     d.app().remember_layout();
     assert!(saved_file(&data)["last"].is_object());
     drop(d);
 
     // save a different layout, then end without remembering (a crash): the saved layout comes back
     let mut d = Driver::launch(&data);
-    assert!(!d.shows(PanelKind::Metadata));
-    d.ok("ui.panel.close", json!({"panel": "Info"}));
-    d.ok("ui.panel.show", json!({"panel": "Metadata"}));
+    assert!(!d.shows(PanelKind::AudioClipMixer));
+    d.ok("ui.panel.close", json!({"panel": "MediaBrowser"}));
+    d.ok("ui.panel.show", json!({"panel": "AudioClipMixer"}));
     d.menu("window.workspace.saveChanges", json!({}));
     assert!(saved_file(&data)["last"].is_null(), "Save Changes drops the remembered layout");
     drop(d);
     let mut d = Driver::launch(&data);
-    assert!(d.shows(PanelKind::Metadata) && !d.shows(PanelKind::Info), "the saved layout, not the remembered one");
+    assert!(d.shows(PanelKind::AudioClipMixer) && !d.shows(PanelKind::MediaBrowser), "the saved layout, not the remembered one");
 
     // Reset to Saved Layout drops it too
-    d.ok("ui.panel.close", json!({"panel": "Metadata"}));
+    d.ok("ui.panel.close", json!({"panel": "AudioClipMixer"}));
     d.app().remember_layout();
     assert!(saved_file(&data)["last"].is_object());
     d.menu("window.workspace.reset", json!({}));
-    assert!(d.shows(PanelKind::Metadata));
+    assert!(d.shows(PanelKind::AudioClipMixer));
     assert!(saved_file(&data)["last"].is_null(), "Reset to Saved Layout drops the remembered layout");
 
     // a rename keeps the remembered layout with its workspace; deleting the workspace drops it
     d.menu("window.workspace.saveAs", json!({"name": "Mine"}));
-    d.ok("ui.panel.close", json!({"panel": "Metadata"}));
+    d.ok("ui.panel.close", json!({"panel": "AudioClipMixer"}));
     d.app().remember_layout();
     assert_eq!(saved_file(&data)["last"]["name"], "Mine");
     d.menu("window.workspace.rename", json!({"from": "Mine", "to": "Ours"}));
@@ -485,7 +485,7 @@ fn the_header_workspace_menu_saves_resets_and_opens_the_dialogs() {
     let data = data_dir("header");
     let mut d = Driver::launch(&data);
     let ws = d.workspace();
-    d.ok("ui.panel.close", json!({"panel": "Metadata"}));
+    d.ok("ui.panel.close", json!({"panel": "AudioClipMixer"}));
 
     d.click("header.workspaceName");
     d.snapshot("header-menu");
@@ -493,12 +493,12 @@ fn the_header_workspace_menu_saves_resets_and_opens_the_dialogs() {
     assert!(!d.has("header.workspaces.saveChanges"), "the menu closes");
     assert_eq!(saved_file(&data)["saved"][0]["name"], json!(ws), "the layout is saved to the workspace in use");
 
-    d.ok("ui.panel.show", json!({"panel": "Metadata"}));
+    d.ok("ui.panel.show", json!({"panel": "AudioClipMixer"}));
     d.frames(2);
-    assert!(d.shows(PanelKind::Metadata));
+    assert!(d.shows(PanelKind::AudioClipMixer));
     d.click("header.workspaceName");
     d.click("header.workspaces.reset");
-    assert!(!d.shows(PanelKind::Metadata), "Reset to Saved Layout brings back the saved layout");
+    assert!(!d.shows(PanelKind::AudioClipMixer), "Reset to Saved Layout brings back the saved layout");
     assert_eq!(d.workspace(), ws);
 
     d.click("header.workspaceName");
@@ -523,16 +523,16 @@ fn an_until_saved_edit_survives_a_switch_only_when_saved() {
     use filmcraft_ui_egui::dock::{WorkspacePrefs, builtin_set};
     let data = data_dir("until-saved");
     let mut d = Driver::launch(&data);
-    d.ok("ui.panel.close", json!({"panel": "Metadata"}));
+    d.ok("ui.panel.close", json!({"panel": "AudioClipMixer"}));
     d.ok("ui.set", json!({"workspace": "Color"}));
     d.ok("ui.set", json!({"workspace": "Editing"}));
-    assert!(d.shows(PanelKind::Metadata), "an edit that was not saved is gone after a switch");
+    assert!(d.shows(PanelKind::AudioClipMixer), "an edit that was not saved is gone after a switch");
 
-    d.ok("ui.panel.close", json!({"panel": "Metadata"}));
+    d.ok("ui.panel.close", json!({"panel": "AudioClipMixer"}));
     d.menu("window.workspace.saveChanges", json!({}));
     d.ok("ui.set", json!({"workspace": "Color"}));
     d.ok("ui.set", json!({"workspace": "Editing"}));
-    assert!(!d.shows(PanelKind::Metadata), "a saved edit stays");
+    assert!(!d.shows(PanelKind::AudioClipMixer), "a saved edit stays");
     drop(d);
 
     let file = data.join("workspaces.json");
@@ -559,7 +559,7 @@ fn an_unreadable_saved_workspace_survives_the_app_saving() {
 
     let mut d = Driver::launch(&data);
     assert_eq!(d.workspace(), "Valid");
-    d.ok("ui.panel.close", json!({"panel": "Metadata"}));
+    d.ok("ui.panel.close", json!({"panel": "AudioClipMixer"}));
     eframe::App::on_exit(d.app());
     d.menu("window.workspace.saveAs", json!({"name": "Other"}));
     drop(d);
@@ -643,10 +643,10 @@ fn new_workspace_does_not_replace_a_workspace_saved_after_it_opened() {
     d.menu("window.workspace.saveAs", json!({}));
     d.frames(2);
     assert!(d.has("workspaces.save.name"));
-    d.ok("ui.panel.close", json!({"panel": "Metadata"}));
+    d.ok("ui.panel.close", json!({"panel": "AudioClipMixer"}));
     d.menu("window.workspace.saveAs", json!({"name": "Review Desk"}));
     let before = saved_file(&data)["saved"].clone();
-    d.ok("ui.panel.show", json!({"panel": "Metadata"}));
+    d.ok("ui.panel.show", json!({"panel": "AudioClipMixer"}));
     d.ok("ui.dialog.set", json!({"dialog": "top", "field": "name", "value": "Review Desk"}));
     d.ok("ui.dialog.confirm", json!({"dialog": "top"}));
     d.frames(3);

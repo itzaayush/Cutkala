@@ -67,7 +67,12 @@ impl PanelSpecs<PanelKind> for FilmSpecs {
             (PanelKind::Bin(n), _) if let Some(title) = bin_title(*n) => title,
             // its narrow panel has no room for "Audio Meters"
             (PanelKind::AudioMeters, _) => tl!("Meters").to_owned(),
-            _ => crate::i18n::I18N.t(crate::i18n::lang(), panel.title()).to_string(),
+            _ => {
+                let (name, whole) = (panel.tab_name(), crate::i18n::t(panel.title()));
+                let short = crate::i18n::t(name);
+                // a language that has no word yet for the short name keeps its whole one
+                if short == name && whole != panel.title() { whole.to_string() } else { short.to_string() }
+            }
         };
         // The video viewers float as document windows, say on a second display; the other panels
         // are tool windows.
@@ -355,15 +360,14 @@ impl FilmcraftApp {
         let maximized = self.ui.keys.maximized.filter(|panel| self.ui.dock.is_docked(*panel));
         let workspace = Arc::clone(&self.dock_live);
         let specs = std::mem::replace(&mut self.dock_specs, Tracked::new(FilmSpecs::default()));
-        // FilmCraft's window is all groups: drops on all four window edges, Ctrl/Cmd-drag undocks,
+        // The window is all groups: drops on all four window edges, Ctrl/Cmd-drag undocks,
         // a release over no target cancels, and a floating window's title bar only moves it. The
         // groups' tabs are FilmCraft's: labels on the panel surface, the shown one underlined, and
         // the panel menu button is production's ≡. The focused panel's group is outlined, as
         // production framed it.
         let config = DockConfig::default()
             .tab_look(PanelTabLook::Pill)
-            .panel_menu_icon(craft::behavior::IconId::new("menu"))
-            // The three-line mark at the icon size, as production's 12 × 9 hamburger beside the tabs.
+            .panel_menu_icon(craft::behavior::IconId::new("more"))
             .panel_menu_glyphs(craft::ui::style::GlyphRole::Tool)
             .current_outline(false)
             // Production's panel menus opened with Close Panel, Undock Panel and Maximize Frame, then the panel's rows.

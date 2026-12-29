@@ -1,32 +1,19 @@
 use super::{CUSTOM, FilmcraftApp, Value, json};
-use craft::behavior::{DisplayOrder, EditEvent, ItemSource, Mixed, Selection};
+use craft::behavior::{EditEvent, Mixed};
 use craft::theme::TypeRole;
 use craft::timeline::ui::{RenderItemId, RenderQueueEvent, RenderQueueItem, RenderQueueList, RenderStatus};
-use craft::ui::contract::{Bind, Props as _, SelectMode, Show as _, ShowCollection as _};
+use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::display::Text;
-use craft::ui::list::{List, ListRow};
 
-struct Destination;
-impl DisplayOrder<u8> for Destination {
-    fn len(&self) -> usize {
-        1
-    }
-    fn key(&self, _: usize) -> u8 {
-        0
-    }
-}
-impl ItemSource<u8> for Destination {}
+use crate::kit::Room;
 
+/// The height of a file's row and of the buttons under them, and how many files show before the list scrolls.
+const ROW: f32 = 38.0;
+const BUTTONS: f32 = 52.0;
+const ROWS: usize = 6;
+
+/// The render queue, folded away while it is empty.
 pub(super) fn queue_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
-    Text::new(tl!("Destinations")).role(TypeRole::BodyStrong).show(ui);
-    let mut selected = Selection::single(0u8);
-    List::new(tl!("Destinations"))
-        .natural_height(true)
-        .select(SelectMode::Single)
-        .selection(Bind::bound(&mut selected))
-        .automation_key("export.destination")
-        .show_items(ui, &Destination, &mut |_, _| ListRow::new(tl!("Media File")).automation_key("export.destination.mediaFile"));
-
     let values: Vec<Value> = app.session.execute("export.queue.list", json!({})).ok().and_then(|v| v["items"].as_array().cloned()).unwrap_or_default();
     let now = app.now();
     let items: Vec<_> = values
@@ -54,11 +41,18 @@ pub(super) fn queue_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         .collect();
     let n = items.len();
     let label = tlf!("Queue ({n})", n);
+    if n == 0 {
+        return;
+    }
     Text::new(label.clone()).role(TypeRole::BodyStrong).show(ui);
+    // The list fills the room it is given and scrolls: here it gets what its rows need, up to a few of them.
+    let height = n.min(ROWS) as f32 * ROW + BUTTONS;
+    let room = Room::new(egui::vec2(160.0, height)).sizing(Sizing::FillWidth).show(ui).rect;
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("export-queue"));
     let events = RenderQueueList::new(label, &items, Bind::bound(&mut app.ui.export.queue_selection))
         .running(app.session.export_queue.running)
         .automation_key("export.queue")
-        .show(ui)
+        .show(&mut child)
         .events;
     // RenderItemId is opaque; map the reported key back to the engine id in the same snapshot.
     let id_of = |key| items.iter().position(|item| item.id == key).and_then(|i| values[i]["id"].as_u64());
