@@ -184,7 +184,10 @@ fn part(app: &mut FilmcraftApp, ui: &mut egui::Ui, key: &str, title: &str, mut b
     property_section(title.to_string())
         .automation_key(format!("sphere.section.{key}"))
         .open(Bind::bound(&mut open))
-        .show(ui, |ui, _| section_rows(ui, |ui| body(app, ui)));
+        // a group for each part, as in Color Grading: one around them all would lay everything out twice
+        .show(ui, |ui, _| {
+            FieldGroup::new(title.to_string()).labels(LabelScheme::Inspector).show(ui, |ui, _| section_rows(ui, |ui| body(app, ui)));
+        });
     if open != was {
         let list = if folded { &mut app.ui.expanded_fx } else { &mut app.ui.collapsed_fx };
         list.retain(|item| item != &stored);
@@ -202,19 +205,17 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let mut state = std::mem::take(&mut app.sphere_panel);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("sphere"));
     Panel::new(tl!("360").to_string()).show(&mut child, |ui, _| {
-        Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| {
-            FieldGroup::new(tl!("360").to_string()).labels(LabelScheme::Inspector).show(ui, |ui, _| match target(app) {
-                Some((clip, item, true)) => body(&mut state, app, ui, clip, &item),
-                Some((_, item, false)) => {
-                    Stack::new().fill_width().pad(Pad::Roomy).show(ui, |ui, _| {
-                        note(ui, tl!("This clip is flat video. If it was filmed with a 360 camera, say so here."));
-                        is_360(app, ui, &item, false);
-                    });
-                }
-                None => {
-                    Stack::new().fill_width().pad(Pad::Roomy).show(ui, |ui, _| note(ui, tl!("Select a 360 clip to look around in it.")));
-                }
-            });
+        Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| match target(app) {
+            Some((clip, item, true)) => body(&mut state, app, ui, clip, &item),
+            Some((_, item, false)) => {
+                Stack::new().fill_width().pad(Pad::Roomy).show(ui, |ui, _| {
+                    note(ui, tl!("This clip is flat video. If it was filmed with a 360 camera, say so here."));
+                    is_360(app, ui, &item, false);
+                });
+            }
+            None => {
+                Stack::new().fill_width().pad(Pad::Roomy).show(ui, |ui, _| note(ui, tl!("Select a 360 clip to look around in it.")));
+            }
         });
     });
     app.sphere_panel = state;
@@ -276,7 +277,7 @@ fn looks(state: &mut SpherePanel, app: &FilmcraftApp, ui: &mut egui::Ui, clip: (
     let out = TileGrid::new(tl!("Looks"))
         .automation_key("sphere.looks")
         .aspect(shape)
-        .zoom(GridZoom::Fixed(zoom))
+        .zoom(GridZoom::Fixed(f64::from(zoom)))
         .column_rule(ColumnRule::FillRow)
         .card()
         .card_text(CardText::Library)

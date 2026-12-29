@@ -30,12 +30,20 @@ impl Driver {
         d.exec("file.newProject", json!({"name": "Reel"}));
         d.exec("file.newSequence", json!({"name": "Reel", "width": 1080, "height": 1920, "fps": 30}));
         let item = d.exec("file.import", json!({"paths": [path.to_string_lossy()]}))["items"][0].clone();
-        let mut place = |seconds: f64| d.exec("timeline.place", json!({"item": item, "track": "V1", "seconds": seconds, "audio": false}))["clips"][0].as_u64().unwrap();
+        let mut place =
+            |seconds: f64| d.exec("timeline.place", json!({"item": item, "track": "V1", "seconds": seconds, "audio": false}))["clips"][0].as_u64().unwrap();
         let (clip, flat) = (place(0.0), place(5.0));
         let seq = d.app().session.state.active_sequence.unwrap();
         // the second one shows as a flat clip does
         let project = std::sync::Arc::make_mut(&mut d.app().session.project);
-        project.sequence_mut(seq).unwrap().find_item_mut(filmcraft_project::ClipId(flat)).unwrap().1.effects.retain(|e| e.effect != filmcraft_project::sphere::REFRAME);
+        project
+            .sequence_mut(seq)
+            .unwrap()
+            .find_item_mut(filmcraft_project::ClipId(flat))
+            .unwrap()
+            .1
+            .effects
+            .retain(|e| e.effect != filmcraft_project::sphere::REFRAME);
         d.ok("ui.set", json!({"workspace": "Reels"}));
         d.exec("playhead.set", json!({"seconds": 1.0}));
         d.exec("timeline.select", json!({"clips": [clip]}));
