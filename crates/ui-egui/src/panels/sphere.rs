@@ -58,8 +58,8 @@ pub struct SpherePanel {
     /// The key of `pictures`, and the one waited for since when.
     shown: u64,
     asked: Option<(u64, f64)>,
-    /// The selection last seen, to bring the panel forward when a 360° clip joins it.
-    followed: Vec<ClipId>,
+    /// The workspace and selection last seen, to bring the panel forward when a 360° clip joins it.
+    followed: (String, Vec<ClipId>),
     /// Where the playhead was last, and when it last moved.
     playhead: Option<(Tick, f64)>,
 }
@@ -93,10 +93,11 @@ pub(crate) fn each_frame(app: &mut FilmcraftApp, ctx: &egui::Context) {
 }
 
 fn follow_selection(app: &mut FilmcraftApp) {
-    if app.session.state.selection == app.sphere_panel.followed {
+    let (workspace, selection) = &app.sphere_panel.followed;
+    if app.session.state.selection == *selection && app.ui.workspace == *workspace {
         return;
     }
-    app.sphere_panel.followed.clone_from(&app.session.state.selection);
+    app.sphere_panel.followed = (app.ui.workspace.to_string(), app.session.state.selection.clone());
     app.look.picking = false;
     if app.ui.workspace != "Reels" {
         return;

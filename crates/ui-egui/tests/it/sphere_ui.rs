@@ -152,4 +152,11 @@ fn the_panel_comes_with_a_360_clip_and_leaves_flat_ones_alone() {
     d.exec("effects.select", json!({"clip": flat, "effect": "motion"}));
     d.frames(4);
     assert!(d.has("program.transform"));
+
+    // it also comes when the workspace is opened with the clip selected already
+    d.ok("ui.set", json!({"workspace": "Editing"}));
+    d.exec("timeline.select", json!({"clips": [clip]}));
+    d.frames(4);
+    d.ok("ui.set", json!({"workspace": "Reels"}));
+    d.wait_for("sphere.pan");
 }
