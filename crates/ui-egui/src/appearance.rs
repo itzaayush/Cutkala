@@ -782,10 +782,12 @@ mod tests {
         use craft::theme::{AppId, Appearance, Contrast, TextSize, builtins, resolve};
         let app = AppId::parse(APP_ID).expect("the app id has the id form");
         let themes = builtins();
-        let system = craft::ui::runtime::env::system_appearance(&egui::Context::default());
-        let env = root_env(&chosen(theme, mode), &system, DEFAULT_HIGHLIGHT);
-        let def = themes.iter().find(|def| &def.id == env.theme_id()).unwrap_or_else(|| panic!("{theme} is a built-in theme"));
+        let id = theme_id(theme);
         let appearance = Appearance { mode, contrast: Contrast::Standard, size: Size::Compact, text_size: TextSize::default(), reduced_motion: false };
+        if let Some(ours) = crate::look::theme_for(&id, mode == Mode::Dark) {
+            return resolve(&ours, appearance, Some(&app)).tokens;
+        }
+        let def = themes.iter().find(|def| def.id == id).unwrap_or_else(|| panic!("{theme} is a built-in theme"));
         resolve(def, appearance, Some(&app)).tokens
     }
 
