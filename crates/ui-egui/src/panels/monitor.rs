@@ -153,6 +153,11 @@ fn prepare_picture(app: &mut FilmcraftApp, ctx: &egui::Context, which: Which, mv
         Some(_) => std::iter::once(&key).chain(&asked).flat_map(|k| [Some(*k), k.target.strip().map(|target| FrameKey { target, ..*k })]).flatten().collect(),
         None => Vec::new(),
     };
+    // While paused, what stands in never lies farther from the playhead than what is on screen.
+    let farther = |k: &FrameKey| {
+        let away = |k: &FrameKey| (k.frame - frame).abs();
+        !playing && last.is_some_and(|l| FrameKey { target: key.target, frame, ..l } == key && away(&l) < away(k))
+    };
     let (shown, on_screen) = if use_gpu {
         let found = app
             .frames
@@ -162,7 +167,8 @@ fn prepare_picture(app: &mut FilmcraftApp, ctx: &egui::Context, which: Which, mv
             .or_else(|| strip_first.iter().find_map(|k| app.frames.get_plan(k).map(|p| (*k, p))))
             .or_else(|| app.frames.nearest_plan(key, back))
             .or_else(|| asked.iter().find_map(|k| app.frames.get_plan(k).map(|p| (*k, p))))
-            .or_else(|| playing_recent(app, key, dir).and_then(|k| app.frames.get_plan(&k).map(|p| (k, p))));
+            .or_else(|| playing_recent(app, key, dir).and_then(|k| app.frames.get_plan(&k).map(|p| (k, p))))
+            .filter(|(k, _)| !farther(k));
         match found {
             // a frame the GPU couldn't show (over its texture limit) is not on screen
             Some((k, plan)) => app.gpu_present(k, &plan).map_or((None, None), |(id, _)| (Some(id), Some(k))),

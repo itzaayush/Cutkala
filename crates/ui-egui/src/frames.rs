@@ -2815,7 +2815,8 @@ mod tests {
         assert_eq!(waiting, [FrameKey { target: Target::ItemStrip(with), ..key(with, 50) }, key(with, 90)]);
 
         let server = FrameServer::new(s.media.clone(), s.services.clone(), s.previews.clone(), 1);
-        server.shared.strips.put(with, &source, strip);
+        let opened = s.media.full_res_source(&p, with, &*s.services).expect("the clip");
+        server.shared.strips.put(with, &opened, strip);
         let shown = |item, frame| {
             let k = server.request_strip(key(item, frame), rate.tick_of(frame), 1.0, &p).expect("a strip key");
             let t0 = std::time::Instant::now();
