@@ -392,7 +392,7 @@ fn bar(gap: f64, width: f64, height: f64, ink: Ink) -> Row {
 
 /// The built-in styles, by section.
 pub fn builtin_styles() -> Vec<TextStyle> {
-    use Ink::{Accent, Bright, OnAccent, OnCard, OnSurface, Second, Surface, Text};
+    use Ink::{Accent, Bright, Edge, OnAccent, OnCard, OnSurface, Second, Surface, Text};
     let mut all = Vec::new();
     let mut add = |section: &'static str,
                    id: &'static str,
@@ -480,7 +480,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         0.95,
         4.0,
         vec![
-            small("Small Line", "Episode one", 0.036).ink(OnCard).spacing(60.0).caps(true).shade(Shade::None).row(0.0),
+            small("Small Line", "Episode one", 0.041).ink(OnCard).spacing(60.0).caps(true).shade(Shade::None).row(0.0),
             title("The First Cut", 0.09).ink(OnSurface).shade(Shade::None).enter(RISE, WORD, 0.7, 50.0, SMOOTH).row(0.02),
         ],
     );
@@ -496,7 +496,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         vec![
             title("The Journey", 0.075).caps(true).spacing(260.0).enter(SPREAD, LETTER, 1.8, 0.0, GENTLE).strength(45.0).leave(FADE, ALL, 0.7).row(0.0),
             bar(0.035, 0.14, 0.003, Accent),
-            small("Subtitle", "a film by you", 0.034).spacing(80.0).row(0.035),
+            small("Subtitle", "a film by you", 0.039).spacing(80.0).row(0.035),
         ],
     );
 
@@ -525,7 +525,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         CENTRE,
         1.0,
         3.0,
-        vec![title("Stop doing this", 0.125).caps(true).enter(POP, WORD, 0.5, 60.0, SPRING).outline(Surface, 0.05).lit(LIT_COLOUR).row(0.0)],
+        vec![title("Stop doing this", 0.125).caps(true).enter(POP, WORD, 0.5, 60.0, SPRING).outline(Edge, 0.05).lit(LIT_COLOUR).row(0.0)],
     );
     add(
         s,
@@ -548,7 +548,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         1.0,
         3.0,
         vec![
-            small("Small Line", "Be honest", 0.046).ink(Bright).enter(DROP, ALL, 0.4, 0.0, SMOOTH).row(0.0),
+            small("Small Line", "Be honest", 0.046).enter(DROP, ALL, 0.4, 0.0, SMOOTH).row(0.0),
             title("Would you try this?", 0.105).enter(RISE, WORD, 0.55, 65.0, SPRING).keep(FLOAT, WORD, 0.4, 70.0).row(0.012),
         ],
     );
@@ -620,7 +620,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         vec![
             title("say it one word at a time", 0.078)
                 .caps(true)
-                .outline(Surface, 0.055)
+                .outline(Edge, 0.055)
                 .enter(POP, WORD, 0.25, 40.0, SPRING)
                 .leave(0, ALL, 0.1)
                 .lit(LIT_COLOUR_GROW)
@@ -692,7 +692,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         vec![
             title("every word gets a bounce", 0.075)
                 .ink(Bright)
-                .outline(Surface, 0.05)
+                .outline(Edge, 0.05)
                 .enter(RISE, WORD, 0.35, 40.0, BOUNCE)
                 .leave(0, ALL, 0.1)
                 .lit(LIT_GROW)
@@ -712,7 +712,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         5.0,
         vec![
             title("Aarav Mehta", 0.062).enter(REVEAL_UP, WORD, 0.6, 40.0, SMOOTH).row(0.0),
-            small("Role", "Travel filmmaker", 0.036).ink(Bright).enter(FROM_LEFT, ALL, 0.7, 0.0, SMOOTH).row(0.008),
+            small("Role", "Travel filmmaker", 0.041).enter(FROM_LEFT, ALL, 0.7, 0.0, SMOOTH).row(0.008),
         ],
     );
     add(
@@ -730,7 +730,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
                 .enter(FROM_LEFT, LINE, 0.5, 0.0, SNAPPY)
                 .leave(FROM_LEFT, LINE, 0.35)
                 .row(0.0),
-            small("Role", "Chef and founder", 0.034)
+            small("Role", "Chef and founder", 0.039)
                 .plate(Surface, OnSurface, 0.3, EACH_LINE)
                 .enter(FROM_LEFT, LINE, 0.75, 0.0, SNAPPY)
                 .leave(FROM_LEFT, LINE, 0.3)
@@ -747,7 +747,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         0.9,
         4.0,
         vec![
-            small("Small Line", "Filmed in", 0.03).ink(Bright).caps(true).spacing(120.0).row(0.0),
+            small("Small Line", "Filmed in", 0.035).caps(true).spacing(120.0).row(0.0),
             title("Spiti Valley, India", 0.06).enter(TYPE, LETTER, 0.9, 100.0, LINEAR).row(0.008),
         ],
     );
@@ -764,7 +764,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         vec![
             title("Meera Joshi", 0.062).enter(FADE, LETTER, 0.9, 60.0, GENTLE).row(0.0),
             bar(0.016, 0.16, 0.003, Accent),
-            small("Role", "Potter, Jaipur", 0.034).row(0.018),
+            small("Role", "Potter, Jaipur", 0.039).row(0.018),
         ],
     );
     add(
@@ -799,7 +799,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         vec![
             title("Go slowly, and you will see more", 0.08).enter(BLUR, WORD, 1.6, 75.0, GENTLE).leave(BLUR, ALL, 0.6).leading(0.06).row(0.0),
             bar(0.04, 0.08, 0.004, Accent),
-            small("Name", "an old friend", 0.036).row(0.03),
+            small("Name", "an old friend", 0.041).row(0.03),
         ],
     );
     add(
@@ -825,7 +825,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         5.0,
         vec![
             title("“Make the thing you would miss.”", 0.074).ink(OnSurface).shade(Shade::None).enter(RISE, LINE, 1.0, 55.0, SMOOTH).leading(0.06).row(0.0),
-            small("Name", "someone wise", 0.034).ink(OnCard).shade(Shade::None).row(0.03),
+            small("Name", "someone wise", 0.039).ink(OnCard).shade(Shade::None).row(0.03),
         ],
     );
     add(
@@ -935,7 +935,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         3.5,
         vec![
             title("Save this for later", 0.075).enter(RISE, WORD, 0.6, 50.0, SPRING).lit(LIT_LINE).row(0.0),
-            small("Small Line", "you will need it", 0.038).row(0.014),
+            small("Small Line", "you will need it", 0.043).row(0.014),
         ],
     );
     add(
@@ -948,7 +948,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         0.95,
         4.0,
         vec![
-            small("Small Line", "Full guide", 0.038).row(0.0),
+            small("Small Line", "Full guide", 0.043).row(0.0),
             title("Link in bio", 0.085).ink(Bright).underlined().enter(REVEAL_UP, LETTER, 0.7, 60.0, SMOOTH).keep(FLOAT, ALL, 0.5, 80.0).row(0.008),
         ],
     );
@@ -973,7 +973,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         0.95,
         4.0,
         vec![
-            small("Small Line", "Want the recipe? Comment", 0.04).row(0.0),
+            small("Small Line", "Want the recipe? Comment", 0.045).row(0.0),
             title("PASTA", 0.11).plate(Surface, OnSurface, 0.24, EACH_LINE).enter(TWIST, ALL, 0.6, 0.0, SPRING).keep(WIGGLE, ALL, 0.5, 50.0).row(0.045),
         ],
     );
@@ -1015,7 +1015,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         4.0,
         vec![
             title("14", 0.2).enter(REVEAL_UP, LETTER, 0.7, 40.0, SMOOTH).leading(-0.2).row(0.0),
-            small("Month", "October 2026", 0.044).ink(Bright).caps(true).spacing(100.0).enter(REVEAL_UP, WORD, 0.9, 40.0, SMOOTH).row(0.0),
+            small("Month", "October 2026", 0.044).caps(true).spacing(100.0).enter(REVEAL_UP, WORD, 0.9, 40.0, SMOOTH).row(0.0),
         ],
     );
     add(
@@ -1039,10 +1039,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         CENTRE,
         1.1,
         4.0,
-        vec![
-            title("06:12", 0.19).enter(TYPE, LETTER, 0.8, 100.0, LINEAR).row(0.0),
-            small("Place", "Varanasi, India", 0.04).ink(Bright).spacing(60.0).row(0.012),
-        ],
+        vec![title("06:12", 0.19).enter(TYPE, LETTER, 0.8, 100.0, LINEAR).row(0.0), small("Place", "Varanasi, India", 0.045).spacing(60.0).row(0.012)],
     );
 
     let s = "Chapters";
@@ -1056,7 +1053,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         1.3,
         4.0,
         vec![
-            small("Number", "Chapter 1", 0.038).ink(Bright).caps(true).spacing(140.0).row(0.0),
+            small("Number", "Chapter 1", 0.043).caps(true).spacing(140.0).row(0.0),
             bar(0.026, 0.0, 0.003, Text),
             title("Leaving Home", 0.11).enter(REVEAL_UP, WORD, 0.9, 45.0, SMOOTH).leave(REVEAL_DOWN, WORD, 0.5).row(0.026),
         ],
@@ -1085,7 +1082,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         1.0,
         4.0,
         vec![
-            small("Small Line", "Up next", 0.036).plate(Accent, OnAccent, 0.3, EACH_LINE).enter(FROM_LEFT, ALL, 0.5, 0.0, SNAPPY).row(0.0),
+            small("Small Line", "Up next", 0.041).plate(Accent, OnAccent, 0.3, EACH_LINE).enter(FROM_LEFT, ALL, 0.5, 0.0, SNAPPY).row(0.0),
             title("Finding the camp", 0.066).enter(FADE, WORD, 0.9, 50.0, SMOOTH).row(0.03),
         ],
     );
@@ -1101,7 +1098,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         4.0,
         vec![
             title("Day Three", 0.1).plate(Surface, OnSurface, 0.34, SNUG).enter(REVEAL_UP, LETTER, 0.8, 55.0, SMOOTH).leave(FADE, ALL, 0.4).row(0.0),
-            small("Small Line", "the long way home", 0.04).row(0.034),
+            small("Small Line", "the long way home", 0.045).row(0.034),
         ],
     );
 
@@ -1115,7 +1112,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         CENTRE,
         0.9,
         4.0,
-        vec![small("Text", "sunday, nowhere to be", 0.04).enter(FADE, LETTER, 1.6, 70.0, GENTLE).leave(FADE, ALL, 0.6).row(0.0)],
+        vec![small("Text", "sunday, nowhere to be", 0.045).enter(FADE, LETTER, 1.6, 70.0, GENTLE).leave(FADE, ALL, 0.6).row(0.0)],
     );
     add(
         s,
@@ -1126,7 +1123,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         LEFT,
         0.8,
         4.0,
-        vec![small("Text", "Goa, 6:12 am", 0.036).spacing(20.0).enter(TYPE, LETTER, 0.9, 100.0, LINEAR).row(0.0)],
+        vec![small("Text", "Goa, 6:12 am", 0.041).spacing(20.0).enter(TYPE, LETTER, 0.9, 100.0, LINEAR).row(0.0)],
     );
     add(
         s,

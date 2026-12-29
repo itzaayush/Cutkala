@@ -88,10 +88,12 @@ pub enum Ink {
     Bright,
     /// Accented words in a box of the surface colour.
     OnCard,
+    /// An outline around words right on the picture.
+    Edge,
 }
 
 impl Ink {
-    const ALL: [(Ink, &'static str); 10] = [
+    const ALL: [(Ink, &'static str); 11] = [
         (Ink::Text, "text"),
         (Ink::Accent, "accent"),
         (Ink::Second, "second"),
@@ -102,6 +104,7 @@ impl Ink {
         (Ink::Mark, "mark"),
         (Ink::Bright, "bright"),
         (Ink::OnCard, "oncard"),
+        (Ink::Edge, "edge"),
     ];
     pub fn name(self) -> &'static str {
         Ink::ALL.iter().find(|(ink, _)| *ink == self).map_or("text", |(_, name)| name)
@@ -128,9 +131,13 @@ impl TextTheme {
                 };
                 if far(self.accent) >= 0.1 { self.accent } else { self.second }
             }
+            Ink::Edge => {
+                let dark = if luminance(self.surface) <= luminance(self.on_surface) { self.surface } else { self.on_surface };
+                if contrast(dark, self.over_video()) >= 7.0 { dark } else { HexColor([18; 3]) }
+            }
             Ink::Bright => readable_behind(self.accent, DARK_FOOTAGE),
             Ink::OnCard => {
-                [self.accent, self.second].into_iter().find(|c| contrast(*c, self.surface) >= 3.0).unwrap_or_else(|| readable_behind(self.accent, self.surface))
+                [self.accent, self.second].into_iter().find(|c| contrast(*c, self.surface) >= 4.5).unwrap_or_else(|| readable_behind(self.accent, self.surface))
             }
         }
     }
@@ -292,14 +299,14 @@ pub fn builtin_themes() -> Vec<TextTheme> {
     let cut = Face::cut;
     vec![
         t("clean", "Clean", "Minimal", [0xffffff, 0x4f8cff, 0x9cc0ff, 0x14161b, 0xffffff], f("Inter", 700.0, -20.0), f("Inter", 450.0, 0.0), 0.3),
-        t("paper", "Paper", "Minimal", [0x17181a, 0xff5a36, 0x8a8f98, 0xf7f6f3, 0x17181a], f("Manrope", 750.0, -20.0), f("Manrope", 500.0, 0.0), 0.25),
+        t("paper", "Paper", "Minimal", [0x17181a, 0xff5a36, 0xffb199, 0xf7f6f3, 0x17181a], f("Manrope", 750.0, -20.0), f("Manrope", 500.0, 0.0), 0.25),
         t("mono", "Black & White", "Minimal", [0xffffff, 0xffffff, 0x9a9a9a, 0x0a0a0a, 0xffffff], f("Geist", 650.0, -25.0), f("Geist", 400.0, 0.0), 0.0),
         t("swiss", "Swiss", "Bold", [0x111111, 0xe30613, 0xf5b301, 0xf5f5f0, 0x111111], f("Inter", 800.0, -40.0), f("Inter", 500.0, -5.0), 0.0),
         t(
             "editorial",
             "Editorial",
             "Elegant",
-            [0x1c1a17, 0xb4532a, 0x7a746a, 0xf4efe6, 0x1c1a17],
+            [0x1c1a17, 0xb4532a, 0xd9a884, 0xf4efe6, 0x1c1a17],
             cut("Instrument Serif", "Regular").spaced(-15.0),
             f("Instrument Sans", 450.0, 5.0),
             0.0,
@@ -308,7 +315,7 @@ pub fn builtin_themes() -> Vec<TextTheme> {
             "luxury",
             "Quiet Luxury",
             "Elegant",
-            [0xf3ece0, 0xc9a66b, 0x8f8370, 0x1b1916, 0xf3ece0],
+            [0xf3ece0, 0xc9a66b, 0xe8d3a8, 0x1b1916, 0xf3ece0],
             cut("Italiana", "Regular").spaced(40.0),
             f("Cormorant Garamond", 500.0, 20.0),
             0.0,
@@ -341,7 +348,7 @@ pub fn builtin_themes() -> Vec<TextTheme> {
             "terminal",
             "Terminal",
             "Tech",
-            [0xd8ffe3, 0x34f07d, 0x7fa88c, 0x07130c, 0xd8ffe3],
+            [0xd8ffe3, 0x34f07d, 0xb8ffd0, 0x07130c, 0xd8ffe3],
             cut("Space Mono", "Bold").spaced(-20.0),
             cut("Space Mono", "Regular"),
             0.1,
@@ -360,7 +367,7 @@ pub fn builtin_themes() -> Vec<TextTheme> {
             "cinema",
             "Cinema",
             "Elegant",
-            [0xf5f2ea, 0xd8b46a, 0x9aa0a6, 0x0e0f12, 0xf5f2ea],
+            [0xf5f2ea, 0xd8b46a, 0xf0dfb4, 0x0e0f12, 0xf5f2ea],
             cut("Bebas Neue", "Regular").spaced(60.0).caps(),
             f("Montserrat", 400.0, 60.0),
             0.0,
@@ -442,6 +449,7 @@ mod tests {
             assert!(contrast(t.ink(Ink::OnAccent), t.accent) >= 4.5, "{}: on accent {:.2}", t.name, contrast(t.ink(Ink::OnAccent), t.accent));
             assert!(contrast(t.ink(Ink::Lit), t.ink(Ink::Text)) >= 3.0, "{}: lit word", t.name);
             assert!(luminance(t.ink(Ink::Text)) >= 0.6, "{}: words over the picture are light", t.name);
+            assert!(contrast(t.ink(Ink::Edge), t.ink(Ink::Text)) >= 7.0, "{}: outline", t.name);
             assert!(contrast(t.ink(Ink::OnCard), t.surface) >= 3.0, "{}: accent on a card", t.name);
             assert!(contrast(t.ink(Ink::Bright), DARK_FOOTAGE) >= 3.0, "{}: accent on the picture", t.name);
             assert!(contrast(t.second, DARK_FOOTAGE) >= 2.4, "{}: second accent on the picture {:.2}", t.name, contrast(t.second, DARK_FOOTAGE));
