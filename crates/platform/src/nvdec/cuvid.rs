@@ -124,6 +124,9 @@ struct State {
     decoder: *mut c_void,
     codec: i32,
     coded: (u32, u32),
+    /// Size of the pictures the decoder writes, and how many times smaller than the coded ones they are.
+    out: (u32, u32),
+    divisor: u32,
     geometry: Geometry,
     delay: u32,
     surfaces: u32,
@@ -136,6 +139,18 @@ struct State {
     error: Option<String>,
 }
 impl State {
+    /// The size and crop of the pictures written, for a decoder that scales them down.
+    fn scale_down(&mut self) {
+        self.out = self.coded;
+        if self.divisor > 1 {
+            let small = |v: u32| ((v / self.divisor) & !1).max(2);
+            self.out = (small(self.coded.0), small(self.coded.1));
+            let (x, y, w, h) = self.geometry.crop;
+            let (w, h) = ((w / self.divisor).clamp(2, self.out.0) & !1, (h / self.divisor).clamp(2, self.out.1) & !1);
+            self.geometry.crop = ((x / self.divisor & !1).min(self.out.0 - w), (y / self.divisor & !1).min(self.out.1 - h), w, h);
+            self.divisor = 1;
+        }
+    }
     fn sequence(&mut self, format: &CUVIDEOFORMAT) -> Result<i32, String> {
         // The driver rounds the coded size up to its own block size (HEVC 640x360 comes back as
         // 640x368): take its size, which is the mapped surface's, when it holds the stream's.
@@ -178,11 +193,12 @@ impl State {
         let bottom = i16::try_from(self.coded.1).map_err(|_| "NVDEC height overflows")?;
         // Explicit full coded rectangles prevent the parser's display crop being applied twice.
         info.display_area = ShortRect { left: 0, top: 0, right, bottom };
-        info.target_rect = info.display_area;
+        self.scale_down();
+        info.target_rect = ShortRect { left: 0, top: 0, right: self.out.0 as i16, bottom: self.out.1 as i16 };
         info.OutputFormat = output_format(self.geometry.bits);
         info.DeinterlaceMode = cudaVideoDeinterlaceMode_Weave;
-        info.ulTargetWidth = info.ulWidth;
-        info.ulTargetHeight = info.ulHeight;
+        info.ulTargetWidth = c_ulong::from(self.out.0);
+        info.ulTargetHeight = c_ulong::from(self.out.1);
         info.ulNumOutputSurfaces = 1;
         // SAFETY: the context is current throughout the parser call; info and the out-pointer
         // are live. The decoder is owned by Session until explicitly destroyed.
@@ -221,8 +237,8 @@ impl State {
     fn map_picture(&mut self, info: &CUVIDPARSERDISPINFO) -> Result<(), String> {
         // Both resident and CPU-backed pictures occupy this queue. Check its budget before
         // mapping or copying, regardless of which output path is available for this picture.
-        let picture_bytes = (self.coded.0 as usize)
-            .checked_mul(self.coded.1 as usize)
+        let picture_bytes = (self.out.0 as usize)
+            .checked_mul(self.out.1 as usize)
             .and_then(|n| n.checked_mul(if self.geometry.bits == 10 { 3 } else { 2 }))
             .ok_or("NVDEC output size overflows")?;
         if self.ready.len() >= MAX_SURFACES as usize
@@ -241,7 +257,7 @@ impl State {
         self.mapped.set(Some(address));
         let mapped = Mapped { api: self.api, decoder: self.decoder, address, outstanding: &self.mapped, active: true };
         let resident = if [cudaVideoCodec_H264, cudaVideoCodec_HEVC].contains(&self.codec) && filmcraft_frame::wants_resident_nv12() {
-            super::vulkan::receive(&mut self.vulkan, address, pitch, self.coded, self.geometry)
+            super::vulkan::receive(&mut self.vulkan, address, pitch, self.out, self.geometry)
         } else {
             None
         };
@@ -256,7 +272,7 @@ impl State {
         if address == 0 {
             return Err("NVDEC returned a null mapped address".into());
         }
-        let (luma_size, total) = mapped_layout(self.coded, self.geometry.bits, pitch)?;
+        let (luma_size, total) = mapped_layout(self.out, self.geometry.bits, pitch)?;
         address.checked_add(u64::try_from(total).map_err(|_| "NVDEC mapped size overflows")?).ok_or("NVDEC mapped address overflows")?;
         let mut host = Vec::new();
         host.try_reserve_exact(total).map_err(|e| format!("NVDEC readback allocation failed: {e}"))?;
@@ -267,7 +283,7 @@ impl State {
         device.copy_to_host(address, &mut host)?;
         let luma = host.get(..luma_size).ok_or("NVDEC luma range is invalid")?;
         let chroma = host.get(luma_size..).ok_or("NVDEC chroma range is invalid")?;
-        to_frame(&Biplanar { luma, chroma, stride: pitch as usize, chroma_stride: pitch as usize, rows: self.coded.1 as usize }, &self.geometry)
+        to_frame(&Biplanar { luma, chroma, stride: pitch as usize, chroma_stride: pitch as usize, rows: self.out.1 as usize }, &self.geometry)
     }
 }
 pub(super) fn mapped_layout(coded: (u32, u32), bits: u32, pitch: u32) -> Result<(usize, usize), String> {
@@ -411,6 +427,8 @@ impl Session {
             decoder: ptr::null_mut(),
             codec,
             coded,
+            out: coded,
+            divisor: filmcraft_frame::small_divisor(geometry.crop.2),
             geometry,
             delay,
             surfaces: 0,

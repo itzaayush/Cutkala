@@ -281,6 +281,13 @@ pub trait MediaSource: Send + Sync {
     fn key_pictures(&self, _spacing: Tick, _each: &mut dyn FnMut(Tick, &VideoFrame, u8) -> bool) -> Result<()> {
         Ok(())
     }
+    /// Decode every picture shown from `from` to `to`, in order, for looking the clip through: small ones,
+    /// `width` pixels across or a little more where the decoder can scale. `each` gets the time a picture is
+    /// shown from, the picture, and the clockwise quarter turns still to apply; false ends the walk. False
+    /// from a source that can't: ask it for one frame after the other ([`walk`]).
+    fn walk(&self, _from: Tick, _to: Tick, _width: u32, _each: &mut dyn FnMut(Tick, VideoFrame, u8) -> bool) -> Result<bool> {
+        Ok(false)
+    }
     /// `frames` audio frames starting at sample index `start` (at `sample_rate`, media time).
     fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> Result<AudioBuffer>;
     /// Dimensions of the primary stream returned by [`audio`](Self::audio). Wrappers that route
@@ -334,6 +341,31 @@ pub trait MediaSource: Send + Sync {
     /// Use what was measured on the footage to hide the seam ([`filmcraft_sphere::Sphere::set_stitch`]),
     /// from the next [`Self::sphere`] on.
     fn set_stitch(&self, _stitch: Arc<filmcraft_sphere::Stitch>) {}
+}
+
+/// [`MediaSource::walk`], frame by frame for a source that has none.
+pub fn walk(src: &dyn MediaSource, from: Tick, to: Tick, width: u32, each: &mut dyn FnMut(Tick, VideoFrame, u8) -> bool) -> Result<()> {
+    if src.walk(from, to, width, each)? {
+        return Ok(());
+    }
+    let Some(v) = &src.info().video else { return Ok(()) };
+    let scale = (width as f32 / v.width.max(1) as f32).min(1.0);
+    let step = v.frame_rate.frame_duration().max(Tick(1));
+    let mut at = v.frame_rate.snap(from);
+    while at <= to {
+        if cancel::cancelled() {
+            return Err(MediaError::Decode("cancelled".into()));
+        }
+        // half a frame in: the time of a frame's start may round to the one before
+        let (frame, turns) = src.video_frame_unturned(FrameRequest { time: at + Tick(step.0 / 2), scale })?;
+        let frame = frame.cpu_pixels().map_err(MediaError::Decode)?;
+        let small = frame.box_decimated((frame.width / width.max(1)).max(1) as usize).unwrap_or(frame);
+        if !each(at, small, turns) {
+            break;
+        }
+        at = at + step;
+    }
+    Ok(())
 }
 
 /// Longest reel name kept, in characters (a damaged file can name one of any size).

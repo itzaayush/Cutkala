@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use filmcraft_frame::{AudioBuffer, VideoFrame};
+use filmcraft_time::Tick;
 
 use crate::{AudioStreamInfo, FrameRequest, MediaInfo, MediaSource, Result, SharedSource, cancel, raw};
 
@@ -27,6 +28,9 @@ impl MediaSource for Exact {
     }
     fn video_frame_unturned(&self, req: FrameRequest) -> Result<(Arc<VideoFrame>, u8)> {
         cancel::with_exact(true, || self.0.video_frame_unturned(req))
+    }
+    fn walk(&self, from: Tick, to: Tick, width: u32, each: &mut dyn FnMut(Tick, VideoFrame, u8) -> bool) -> Result<bool> {
+        self.0.walk(from, to, width, each)
     }
     fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> Result<AudioBuffer> {
         self.0.audio(start, frames, sample_rate)

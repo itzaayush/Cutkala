@@ -82,12 +82,12 @@ impl Pass {
 }
 
 /// Samples across a drawn pixel for a [`Pass::footprint`].
-fn taps(footprint: f64) -> u32 {
+pub(crate) fn taps(footprint: f64) -> u32 {
     if footprint > ONE_SAMPLE { (footprint.ceil() as u32).clamp(1, MAX_TAPS) } else { 1 }
 }
 
 /// Decoded samples of a picture.
-enum Texels {
+pub(crate) enum Texels {
     /// Luma, and chroma at `chroma` pixels: signals before the matrix.
     Yuv { luma: Vec<f32>, cb: Vec<f32>, cr: Vec<f32>, chroma: (usize, usize) },
     /// Linear light.
@@ -95,19 +95,19 @@ enum Texels {
 }
 
 /// A picture to sample: a whole one, or a part of columns of it.
-struct Picture<'a> {
-    texels: Arc<Texels>,
-    size: (usize, usize),
+pub(crate) struct Picture<'a> {
+    pub(crate) texels: Arc<Texels>,
+    pub(crate) size: (usize, usize),
     /// First column and how many.
-    part: (usize, usize),
+    pub(crate) part: (usize, usize),
     /// Goes on at the other side, as an equirect picture does.
-    wraps: bool,
-    frame: &'a VideoFrame,
-    input: Option<&'a InputTransform>,
+    pub(crate) wraps: bool,
+    pub(crate) frame: &'a VideoFrame,
+    pub(crate) input: Option<&'a InputTransform>,
 }
 
 impl Texels {
-    fn of(frame: &VideoFrame) -> Texels {
+    pub(crate) fn of(frame: &VideoFrame) -> Texels {
         let owned;
         let frame = match &frame.data {
             PixelData::Nv12(_) => match frame.cpu_pixels() {
@@ -174,7 +174,7 @@ impl Picture<'_> {
     }
 
     /// Linear light at a point, in shares of the part.
-    fn at(&self, at: [f64; 2], sharp: bool) -> [f32; 3] {
+    pub(crate) fn at(&self, at: [f64; 2], sharp: bool) -> [f32; 3] {
         match &*self.texels {
             Texels::Rgba(px) => {
                 let [r, g, b, _] = self.mix(at, self.size, self.part, sharp, |i| px.get(i).copied().unwrap_or([0.0; 4]));

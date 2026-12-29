@@ -35,6 +35,7 @@ pub mod preview;
 pub mod remix;
 pub mod scene;
 pub mod sphere;
+pub mod steady;
 mod stretch;
 pub mod track;
 pub mod transitions;

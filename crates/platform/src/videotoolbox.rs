@@ -36,7 +36,8 @@ use objc2_core_media::{
 use objc2_core_video::{
     CVImageBuffer, CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane,
     CVPixelBufferGetPixelFormatType, CVPixelBufferGetPlaneCount, CVPixelBufferGetWidth, CVPixelBufferGetWidthOfPlane, CVPixelBufferLockBaseAddress,
-    CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress, kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
+    CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress, kCVPixelBufferHeightKey, kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
+    kCVPixelBufferWidthKey,
 };
 use objc2_video_toolbox::{
     VTDecodeFrameFlags, VTDecodeInfoFlags, VTDecompressionOutputCallbackRecord, VTDecompressionSession,
@@ -76,6 +77,8 @@ struct Layout {
     bits: u32,
     color: filmcraft_color::ColorInfo,
     par: (u32, u32),
+    /// VideoToolbox is asked to scale the pictures down to the size of `crop`.
+    small: bool,
 }
 
 /// One output-callback result.
@@ -259,6 +262,10 @@ fn copy_out(pb: &CVImageBuffer, l: &Layout) -> std::result::Result<VideoFrame, S
     }
     let (bw, bh) = (CVPixelBufferGetWidth(pb) as u32, CVPixelBufferGetHeight(pb) as u32);
     let (cx, cy, w, h) = l.crop;
+    if l.small && (bw, bh) != (w, h) {
+        // left at full size: whoever asked for small pictures thins it out
+        return copy_out(pb, &Layout { coded: (bw, bh), crop: (0, 0, bw, bh), small: false, ..l.clone() });
+    }
     // VideoToolbox outputs the cropped picture; a buffer of the coded size is cropped here.
     let (ox, oy) = if (bw, bh) == (w, h) {
         (0, 0)
@@ -315,10 +322,17 @@ fn copy_out(pb: &CVImageBuffer, l: &Layout) -> std::result::Result<VideoFrame, S
 
 /// The layout for a stream, or why VideoToolbox is not used for it.
 fn layout(info: &StreamInfo) -> std::result::Result<Layout, String> {
-    match info {
+    let mut l = match info {
         StreamInfo::Nal(info) => layout_nal(info),
         StreamInfo::Frame(info) => layout_frame(info),
+    }?;
+    let (_, _, w, h) = l.crop;
+    let n = filmcraft_frame::small_divisor(w);
+    if n > 1 {
+        let size = (((w / n) & !1).max(2), ((h / n) & !1).max(2));
+        l = Layout { coded: size, crop: (0, 0, size.0, size.1), small: true, ..l };
     }
+    Ok(l)
 }
 
 /// The layout for an H.264 / HEVC stream.
@@ -346,7 +360,7 @@ fn layout_nal(info: &NalStreamInfo) -> std::result::Result<Layout, String> {
     if w == 0 || h == 0 || w > 8192 || h > 8192 || cx.saturating_add(w) > info.coded.0 || cy.saturating_add(h) > info.coded.1 {
         return Err(format!("picture size {w}x{h}"));
     }
-    Ok(Layout { pixel_format, coded: info.coded, crop: info.crop, chroma, bits: info.bit_depth_luma, color: info.color, par: info.par })
+    Ok(Layout { pixel_format, coded: info.coded, crop: info.crop, chroma, bits: info.bit_depth_luma, color: info.color, par: info.par, small: false })
 }
 
 /// The layout for a VP9 / AV1 stream: 4:2:0 only, 8-bit (NV12) or 10-bit (P010).
@@ -371,7 +385,7 @@ fn layout_frame(info: &FrameStreamInfo) -> std::result::Result<Layout, String> {
     };
     let color =
         info.color.unwrap_or_else(|| filmcraft_color::ColorInfo { matrix: filmcraft_frame::default_matrix(w, h), ..filmcraft_color::ColorInfo::REC709 });
-    Ok(Layout { pixel_format, coded: (w, h), crop: (0, 0, w, h), chroma: Chroma::C420, bits: info.bit_depth, color, par: (1, 1) })
+    Ok(Layout { pixel_format, coded: (w, h), crop: (0, 0, w, h), chroma: Chroma::C420, bits: info.bit_depth, color, par: (1, 1), small: false })
 }
 
 impl Session {
@@ -385,7 +399,14 @@ impl Session {
         let pf_key: &CFString = unsafe { kCVPixelBufferPixelFormatTypeKey };
         // SAFETY: reading an immutable framework constant.
         let metal_key: &CFString = unsafe { kCVPixelBufferMetalCompatibilityKey };
-        let attrs = CFDictionary::<CFString, CFType>::from_slices(&[pf_key, metal_key], &[pf.as_ref(), CFBoolean::new(true).as_ref()]);
+        // SAFETY: reading immutable framework constants.
+        let (width_key, height_key): (&CFString, &CFString) = unsafe { (kCVPixelBufferWidthKey, kCVPixelBufferHeightKey) };
+        let (width, height) = (CFNumber::new_i32(layout.crop.2 as i32), CFNumber::new_i32(layout.crop.3 as i32));
+        let keys = [pf_key, metal_key, width_key, height_key];
+        let values: [&CFType; 4] = [pf.as_ref(), CFBoolean::new(true).as_ref(), width.as_ref(), height.as_ref()];
+        // (a size of its own makes VideoToolbox scale)
+        let n = if layout.small { 4 } else { 2 };
+        let attrs = CFDictionary::<CFString, CFType>::from_slices(&keys[..n], &values[..n]);
         let shared = Box::new(Shared { layout, out: Mutex::new(Vec::new()), on_gpu: AtomicBool::new(false) });
         let record = VTDecompressionOutputCallbackRecord {
             decompressionOutputCallback: Some(output_callback),

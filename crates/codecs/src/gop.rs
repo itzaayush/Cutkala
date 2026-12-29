@@ -1407,6 +1407,54 @@ impl GopCache {
         Ok(())
     }
 
+    /// The pictures shown at the track times `from` to `to`, in order, on a decoder of their own that
+    /// scales them down to about `width` across where it can ([`filmcraft_frame::with_small_pictures`]). As
+    /// [`Self::key_pictures`] otherwise. A sample that does not decode is left out.
+    pub fn walk(
+        &self,
+        s: &dyn VideoSamples,
+        (from, to): (i64, i64),
+        width: u32,
+        each: &mut dyn FnMut(i64, VideoFrame, u8) -> bool,
+    ) -> crate::Result<()> {
+        let Some(first) = s.sample_at(from).or_else(|| (s.count() > 0).then_some(0)) else { return Ok(()) };
+        let (from, to) = (s.pts(first), s.sample_at(to).map_or(to, |last| s.pts(last)));
+        // a clean aperture is given in full-size pixels
+        let small = if self.crop.is_some() { 0 } else { width };
+        let mut give = |pictures: Vec<crate::video::DecodedFrame>| -> crate::Result<bool> {
+            for p in pictures.into_iter().filter(|p| p.pts >= from) {
+                if p.pts > to {
+                    return Ok(false);
+                }
+                let pixels = p.frame.cpu_pixels().map_err(CodecError::Decode)?;
+                let (frame, turns) = if self.crop.is_some() { (self.finish(pixels), 0) } else { (self.colored(pixels), self.rotation) };
+                let frame = frame.box_decimated((frame.width / width.max(1)).max(1) as usize).unwrap_or(frame);
+                if !each(p.pts, frame, turns) {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        };
+        filmcraft_frame::with_resident_nv12(false, || {
+            filmcraft_frame::with_small_pictures(small, || {
+                let mut d = decoder_for(s, false)?;
+                let start = random_access_at_or_before(s, decode_start(s, first), |data| d.is_random_access(data))?;
+                d.skip_output_before(from);
+                for i in start..s.count() {
+                    if filmcraft_media::cancel::cancelled() {
+                        return Err(CodecError::Cancelled);
+                    }
+                    let data = s.read(i)?;
+                    let Ok(out) = d.decode(&data, s.pts(i)) else { continue };
+                    if !give(out)? {
+                        return Ok(());
+                    }
+                }
+                give(d.flush()).map(|_| ())
+            })
+        })
+    }
+
     /// Intra-only streams: decode the one sample outside the lock, so several frame workers
     /// decode different frames of the same source at once.
     fn intra_frame(&self, st: std::sync::MutexGuard<'_, State>, s: &dyn VideoSamples, i: usize, want_pts: i64, exact: bool) -> crate::Result<Taken> {
