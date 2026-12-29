@@ -34,7 +34,9 @@ impl Driver {
         let mut s = demo_session();
         s.export_presets.set_dir(&dir.join("data"));
         let (tx, rx) = channel();
-        let app = FilmcraftApp::new(s, &egui::Context::default()).with_control(rx);
+        let mut app = FilmcraftApp::new(s, &egui::Context::default()).with_control(rx);
+        // most of these tests are about the settings folded away under More settings
+        app.ui.export.open_sections.push("more".into());
         let files = Arc::new(ScriptedFiles::held());
         let host_files = files.clone();
         let harness = with_snapshots(builder()).build_eframe(move |cc| {
@@ -182,6 +184,53 @@ fn caption_notices_follow_the_text_that_export_keeps() {
     assert!(!d.has(warning), "the only visible text is in the sidecar");
 }
 
+/// The page starts with its choices and the one Export button; everything else opens under More settings.
+#[test]
+fn the_export_choices_set_the_format_and_custom_opens_the_rest() {
+    let mut d = Driver::new("choices");
+    d.app().ui.export.open_sections.retain(|s| s != "more");
+    d.ok("ui.set", json!({"mode": "export"}));
+    d.frames(3);
+    assert!(!d.has("export.format") && !d.has("export.queue.start"), "the settings and the empty queue are folded away");
+    for (choice, preset) in [("export.instagram.reel", "Instagram Reel"), ("export.instagram.story", "Instagram Story"), ("export.choice.youtube", "YouTube 2160p 4K Ultra HD")] {
+        d.click(choice);
+        assert_eq!(d.app().ui.export.preset, preset);
+        let name = d.find_element(choice).unwrap()["label"].as_str().unwrap().to_owned();
+        let chosen = |on: &egui_kittest::Node<'_>| on.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True);
+        let all: Vec<_> = d.harness.query_all_by_role(egui::Role::RadioButton).filter(chosen).filter_map(|on| on.accesskit_node().label()).collect();
+        assert_eq!(all, [name], "{choice} is the chosen one");
+    }
+    let kept = serde_json::to_value(&d.app().ui.export.settings).unwrap();
+    d.click("export.choice.custom");
+    assert!(d.has("export.format"), "Custom opens the settings");
+    assert_eq!(serde_json::to_value(&d.app().ui.export.settings).unwrap(), kept, "and starts from the ones there are");
+    let [button, page] = ["export.button", "status.text"].map(|id| d.element_rect(id));
+    let button = button.expect("the Export button");
+    assert!(button[1] + button[3] <= 980.0 && page.is_none(), "the button is in the window: {button:?}");
+}
+
+/// Standard / HDR stands beside the title of an HDR timeline only, and a card picked then keeps the choice.
+#[test]
+fn an_hdr_timeline_is_offered_standard_or_hdr_beside_the_title() {
+    let mut d = Driver::new("hdr-switch");
+    d.app().ui.export.open_sections.retain(|s| s != "more");
+    d.ok("ui.set", json!({"mode": "export"}));
+    d.frames(3);
+    assert!(!d.has("export.hdr.on") && !d.has("export.colour"), "nothing here is HDR");
+    d.exec("sequence.colorSettings", json!({"workingSpace": "rec2100-hlg"}));
+    d.frames(3);
+    assert!(d.has("export.hdr.on"));
+    d.click("export.instagram.story");
+    assert_eq!(d.app().ui.export.preset, "Instagram Story HDR");
+    assert!(d.has("export.colour.advice"), "no clip needs HDR, and the page says so");
+    d.click("export.hdr.off");
+    assert_eq!(d.app().ui.export.preset, "Instagram Story");
+    assert!(d.app().ui.export.settings.sdr && !d.has("export.colour.advice"));
+    d.click("export.hdr.on");
+    assert_eq!(d.app().ui.export.preset, "Instagram Story HDR", "the switch stays to go back");
+    d.click("export.section.more");
+    assert!(d.has("export.colour"), "HDR10 is under More settings");
+}
 #[test]
 fn export_mode_settings_and_summary() {
     let mut d = Driver::new("settings");
@@ -359,9 +408,11 @@ fn queue_panel_send_reorder_cancel_start_retry() {
     assert_eq!(ids.len(), 3);
     assert_eq!(d.queue()[0]["preset"], "Waveform Audio 48 kHz 16-bit");
     d.frames(2);
-    // reorder: the first one down, the last one up
-    d.click(&format!("export.queue.item.{}.down", ids[0]));
-    d.click(&format!("export.queue.item.{}.up", ids[2]));
+    // reorder: the first row dragged under the last
+    let [first, last] = [ids[0], ids[2]].map(|id| d.element_rect(&format!("export.queue.item.{id}")).expect("a row"));
+    let x = first[0] + 60.0;
+    d.ok("ui.drag", json!({"from": {"x": x, "y": first[1] + first[3] / 2.0}, "to": {"x": x, "y": last[1] + last[3] - 2.0}}));
+    d.frames(6);
     let order: Vec<u64> = d.queue().iter().map(|i| i["id"].as_u64().unwrap()).collect();
     assert_eq!(order, [ids[1], ids[2], ids[0]]);
     // cancel the second item before starting
@@ -807,11 +858,13 @@ fn the_status_bar_and_the_queue_show_the_time_left() {
     use egui_kittest::kittest::{By, Queryable as _};
     let shown = d.harness.query_all(By::new().predicate(|a| a.label().is_some_and(|text| text.contains(clock.as_str())))).count();
     assert!(shown > 0, "the status bar shows the time left {clock:?}");
-    // The queue's narrow column keeps the item's time left: it is the status, "Encoding 25% · 15 s left".
+    // The queue's row says how far the item is, and its time left.
     let seconds = (eta.ceil() as u64).to_string();
-    let says = |text: &str| text.contains("Encoding 25") && text.contains(" left") && text.contains(seconds.as_str());
-    let status = d.harness.query_all(By::new().predicate(|a| [a.label(), a.value(), a.description()].into_iter().flatten().any(|text| says(&text)))).count();
-    assert!(status > 0, "the queue item's status keeps its time left ({seconds} s)");
+    let left = format!("{seconds} s left");
+    let painted = crate::support::painted_texts(&d.harness);
+    for wanted in ["Encoding 25", left.as_str()] {
+        assert!(painted.iter().any(|text| text.galley.text().contains(wanted)), "the queue item says {wanted:?}");
+    }
 }
 
 /// #2749: with In/Out marks on the sequence, Export starts on Source In/Out (as Premiere does);

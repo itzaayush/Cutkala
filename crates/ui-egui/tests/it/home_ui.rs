@@ -1,4 +1,4 @@
-//! Headless UI tests of the Home page: its starting points, its table of recent projects, and the header and menus
+//! Headless UI tests of the Home page: its starting points, its cards of recent projects, and the header and menus
 //! while no project is open.
 //!
 //! Set `FILMCRAFT_UI_SNAPSHOT_DIR=<dir>` to also render the window offscreen with wgpu and write
@@ -39,7 +39,9 @@ impl Driver {
     fn texts(&mut self) -> String {
         let tree = self.ok("ui.accessTree", json!({}));
         let nodes = tree["nodes"].as_array().cloned().unwrap_or_default();
-        nodes.iter().flat_map(|n| [n["name"].as_str(), n["value"].as_str(), n["description"].as_str()]).flatten().collect::<Vec<_>>().join("\n")
+        let said = nodes.iter().flat_map(|n| [n["name"].as_str(), n["value"].as_str()]).flatten().map(str::to_owned);
+        let described = self.harness.query_all(egui_kittest::kittest::by().predicate(|n| n.description().is_some()));
+        said.chain(described.filter_map(|n| n.accesskit_node().description())).collect::<Vec<_>>().join("\n")
     }
 
     /// Rests the pointer on the element `id`.
@@ -77,13 +79,23 @@ impl Driver {
         self.frames(3);
     }
 
-    /// What the cells of the access tree's row (`ListItem`) named `name` say.
-    fn row_cells(&mut self, name: &str) -> Vec<String> {
-        let tree = self.ok("ui.accessTree", json!({}));
-        let nodes = tree["nodes"].as_array().cloned().unwrap_or_default();
-        let children = nodes.iter().find(|n| n["role"] == "ListItem" && n["name"] == name).map(|n| n["children"].clone()).unwrap_or_default();
-        let ids: Vec<&Value> = children.as_array().into_iter().flatten().collect();
-        nodes.iter().filter(|n| ids.contains(&&n["id"])).filter_map(|n| n["name"].as_str().map(str::to_owned)).collect()
+    /// What the access tree says about the card (`ListItem`) named `name`.
+    fn about(&mut self, name: &str) -> String {
+        let mut named = self.harness.query_all_by_label(name).filter(|node| node.accesskit_node().role() == egui::Role::ListItem);
+        named.next().and_then(|node| node.accesskit_node().description()).unwrap_or_default()
+    }
+
+    /// Drops the files `paths` on the middle of the window, as the OS does.
+    fn drop_files(&mut self, paths: &[&std::path::Path]) {
+        let middle = self.harness.ctx.content_rect().center();
+        self.harness.input_mut().events.push(egui::Event::PointerMoved(middle));
+        self.frames(1);
+        for path in paths {
+            self.harness.input_mut().dropped_files.push(std::sync::Arc::new(OsFile(path.to_path_buf())));
+        }
+        self.frames(2);
+        self.harness.input_mut().dropped_files.clear();
+        self.frames(3);
     }
 
     /// Gives the keyboard focus to the access node named `name` with `role`.
@@ -109,6 +121,20 @@ impl Driver {
 
     fn recent(&mut self) -> Vec<String> {
         self.app().session.prefs.general.recent_projects.clone()
+    }
+}
+
+/// A file the OS dropped on the window.
+#[derive(Debug)]
+struct OsFile(PathBuf);
+
+impl egui::DroppedFile for OsFile {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
     }
 }
 
@@ -172,6 +198,42 @@ fn home_starts_a_reel() {
 }
 
 #[test]
+fn home_starts_a_wide_4k_video_for_youtube() {
+    let mut d = Driver::demo();
+    d.home();
+    d.click("home.file.newYoutube");
+    d.frames(3);
+    let app = d.app();
+    let settings = &app.session.active_sequence().expect("a sequence").settings;
+    assert_eq!((settings.width, settings.height), (3840, 2160));
+    assert!(!app.ui.program.instagram_safe_zone && app.ui.mode == Mode::Edit);
+    d.ok("ui.set", json!({"mode": "export"}));
+    d.frames(3);
+    assert_eq!(d.app().ui.export.preset, "YouTube 2160p 4K Ultra HD");
+}
+
+/// Clips dropped on the page become a new Reel, one after the other, filling its frame.
+#[test]
+fn clips_dropped_on_home_start_a_reel_with_them() {
+    let mut d = Driver::demo();
+    d.exec("file.closeProject", json!({"force": true}));
+    d.frames(3);
+    let dir = tempfile::tempdir().unwrap();
+    let photos = ["one.png", "two.png"].map(|name| dir.path().join(name));
+    for photo in &photos {
+        image::RgbaImage::from_pixel(320, 180, image::Rgba([200, 90, 40, 255])).save(photo).unwrap();
+    }
+    d.drop_files(&[&photos[0], &photos[1]]);
+    d.wait_until("the Reel", |d| d.app().ui.mode == Mode::Edit);
+    let sequence = d.app().session.active_sequence().expect("a sequence").clone();
+    assert_eq!((sequence.settings.width, sequence.settings.height), (1080, 1920));
+    let clips = &sequence.video_tracks[0].items;
+    assert_eq!(clips.len(), 2, "one clip for each file");
+    assert_eq!(clips[0].start.0, 0);
+    assert!(clips[1].start >= clips[0].end(), "one after the other");
+}
+
+#[test]
 fn with_no_recent_projects_the_page_says_so() {
     let mut d = Driver::demo();
     d.app().session.prefs.general.recent_projects.clear();
@@ -187,30 +249,29 @@ fn recent_projects_list_their_details_and_open_on_a_click() {
     let (dir, a, b, gone) = projects(&mut d, "details");
     d.home();
     assert!(!d.has("home.recent.empty"));
-    // One row per recent project, named by its file name, newest (the list's first) at the top.
+    // One card per recent project, named by its file name: the newest (the list's first) large, the others after it.
     let rows = d.names("ListItem");
     for name in ["a.cutkala", "b.cutkala", "gone.cutkala"] {
         assert!(rows.iter().any(|r| r.starts_with(name)), "{name} in {rows:?}");
     }
-    let tops: Vec<f64> = (0..3).map(|i| d.expect_rect(&format!("home.recent.{i}"))[1]).collect();
-    assert!(tops.windows(2).all(|w| w[0] < w[1]), "the rows follow the list's order: {tops:?}");
-    // The project links stand in a footer under the list, never over it.
-    let last = d.expect_rect("home.recent.2");
+    let cards: Vec<_> = (0..3).map(|i| d.expect_rect(&format!("home.recent.{i}"))).collect();
+    assert!(cards[0][2] > cards[1][2] * 1.3, "the project worked on last is the large one: {cards:?}");
+    assert!(cards.windows(2).all(|w| (w[0][1], w[0][0]) < (w[1][1], w[1][0])), "the cards follow the list's order: {cards:?}");
+    // The project links stand in a footer under the cards, never over them.
     let link = d.expect_rect("home.link.github");
-    assert!(link[1] >= last[1] + last[3], "the footer {link:?} is under the last row {last:?}");
-    // The columns: the type, the size, the folder, and a missing file said in words. The files' details are read off
-    // the UI thread, so they land a few passes after the names.
+    assert!(cards.iter().all(|card| link[1] >= card[1] + card[3]), "the footer {link:?} is under the cards {cards:?}");
+    // What a card says: the size, the folder, and a missing file in words. The files' details are read off the UI
+    // thread, so they land a few passes after the names.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while !d.texts().contains("Missing") && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(10));
         d.frames(1);
     }
     let texts = d.texts();
-    assert!(texts.contains("Cutkala Project"), "the type column: {texts}");
-    assert!(texts.contains(&dir.to_string_lossy().into_owned()), "the location column");
+    assert!(texts.contains(&dir.to_string_lossy().into_owned()), "the folder");
     assert!(texts.contains("Missing"), "a missing project is marked in words");
     let size = std::fs::metadata(&a).unwrap().len();
-    assert!(texts.contains(&filmcraft_engine::media_browser::format_size(size)), "the size column");
+    assert!(texts.contains(&filmcraft_engine::media_browser::format_size(size)), "the size");
     d.snapshot("recent");
     // A click on a missing project keeps the page and says why; Delete then takes it off the list.
     let at = d.recent().iter().position(|p| *p == gone).unwrap();
@@ -359,6 +420,26 @@ fn the_import_tab_adds_media_to_the_open_project() {
     assert_eq!(d.app().ui.mode, Mode::Edit);
 }
 
+/// The Import page shows a folder's folders as cards to go into, over its clips, and imports what is chosen.
+#[test]
+fn the_import_page_goes_into_folders_and_imports_the_chosen_clip() {
+    let mut d = Driver::demo();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("Beach")).unwrap();
+    image::RgbaImage::from_pixel(64, 64, image::Rgba([20, 90, 200, 255])).save(dir.path().join("Beach").join("wave.png")).unwrap();
+    d.click("header.mode.import");
+    d.exec("mediaBrowser.navigate", json!({"path": dir.path().to_string_lossy()}));
+    d.wait_until("the folder's card", |d| d.has("import.folder.0"));
+    assert_eq!(d.label("import.folder.0"), "Beach");
+    d.click("import.folder.0");
+    d.wait_until("its clip", |d| d.has("mediaBrowser.entry.wave.png"));
+    assert!(d.find_element("import.selected").is_some_and(|e| e["enabled"] == json!(false)), "nothing is chosen yet");
+    d.click("mediaBrowser.entry.wave.png");
+    let before = d.app().session.project.items.len();
+    d.click("import.selected");
+    assert_eq!((d.app().session.project.items.len(), d.app().ui.mode), (before + 1, Mode::Edit));
+}
+
 #[test]
 fn the_open_demo_s_card_goes_back_into_it_or_closes_it() {
     let mut d = Driver::demo();
@@ -386,7 +467,7 @@ fn the_open_demo_s_card_goes_back_into_it_or_closes_it() {
     assert!(d.app().project_open() && d.app().session.is_dirty());
     assert_eq!((d.app().session.document_epoch, d.app().ui.mode), (epoch, Mode::Home));
     // From the keyboard: on the focused card, its Close box shows and Shift+F10 opens its menu with Close.
-    d.focus_node("ListBox", "Start a project");
+    d.focus_node("ListItem", "Choose clips for a new Reel");
     d.ok("ui.key", json!({"key": "ArrowRight"}));
     d.frames(2);
     assert!(d.has("home.close"), "a focused card shows Close, so Tab reaches it");
@@ -465,7 +546,7 @@ fn the_open_demo_s_card_is_hidden_from_the_keyboard_beside_its_close_box() {
     d.home();
     // Off the card, so only focus shows its boxes.
     d.hover("home.file.newProject");
-    d.focus_node("ListBox", "Start a project");
+    d.focus_node("ListItem", "Choose clips for a new Reel");
     for _ in 0..6 {
         if d.has(HIDE_DEMO) {
             break;
@@ -495,7 +576,7 @@ fn the_open_demo_s_card_is_hidden_from_the_keyboard_beside_its_close_box() {
     assert!(d.texts().contains("Demo project hidden for this session only"), "and says so, with no preferences file to keep it in");
     assert!(d.app().project_open() && d.app().session.demo_open(), "the demo stays open");
     assert_eq!((d.app().session.document_epoch, d.app().ui.mode), (epoch, Mode::Home));
-    assert!(focused(&d, "Open Project…"), "the keyboard's place moves to the card before it");
+    assert!(focused(&d, "Choose clips for a new Reel"), "the keyboard's place moves to the card before it");
 }
 
 #[test]
@@ -514,22 +595,19 @@ fn a_double_click_on_the_demo_card_s_close_box_only_closes_it() {
 
 #[test]
 fn the_open_project_s_recent_row_closes_it_and_stays_listed() {
-    use egui_kittest::kittest::{Queryable as _, by};
     let mut d = Driver::demo();
     let (dir, a, b, _) = projects(&mut d, "closeRow");
     d.home();
     let recent = d.recent();
     let [open_row, other_row] = [&b, &a].map(|path| format!("home.recent.{}", recent.iter().position(|p| p == path).unwrap()));
-    assert!(d.row_cells("b.cutkala").iter().any(|c| c == "Open"), "the row says it is the open one: {:?}", d.row_cells("b.cutkala"));
-    assert!(!d.row_cells("a.cutkala").iter().any(|c| c == "Open"));
-    // "Open" stands in the date's place, not over it, and the date is in its tip. The files' details are read off the UI
-    // thread, so they land a few passes after the names.
+    // The open project's card says so and keeps its date. The files' details are read off the UI thread, so they land a
+    // few passes after the names.
     let size = filmcraft_engine::media_browser::format_size(std::fs::metadata(&a).unwrap().len());
-    d.wait_until("the files' details", |d| d.row_cells("a.cutkala").contains(&size));
-    assert_eq!(d.row_cells("b.cutkala").len(), d.row_cells("a.cutkala").len(), "one text to a column: {:?}", d.row_cells("b.cutkala"));
-    let dated = |tip: String| tip.strip_prefix("This project is open. Saved: ").is_some_and(|date| !date.is_empty());
-    let tips = d.harness.query_all(by().predicate(move |node| node.description().is_some_and(dated))).count();
-    assert_eq!(tips, 1, "the open row's tip has the date");
+    d.wait_until("the files' details", |d| d.about("a.cutkala").contains(&size));
+    let (open, other) = (d.about("b.cutkala"), d.about("a.cutkala"));
+    let date = open.lines().next().and_then(|line| line.strip_prefix("This project is open. Saved: "));
+    assert!(date.is_some_and(|date| !date.is_empty()), "the open one says so, with its date: {open}");
+    assert!(!other.contains("open"), "{other}");
     d.snapshot("open-row");
     // A click goes back into it without opening its file again.
     let epoch = d.app().session.document_epoch;
@@ -543,7 +621,7 @@ fn the_open_project_s_recent_row_closes_it_and_stays_listed() {
     d.ok("ui.key", json!({"key": "Escape"}));
     d.frames(2);
     // From the keyboard, the pointer still off it: up from the other row, which the menu was opened on.
-    d.focus_node("Table", "Recent Projects");
+    d.focus_node("ListItem", "a.cutkala");
     d.ok("ui.key", json!({"key": "ArrowUp"}));
     d.frames(2);
     assert!(d.has("home.recent.close"), "the open project's row has Close at the keyboard's place");
@@ -588,7 +666,7 @@ fn a_recent_row_s_minus_sign_takes_the_project_off_the_list() {
     d.app().session.prefs.general.recent_projects.retain(|p| *p != next);
     // From the keyboard, the pointer off the list.
     d.hover("home.file.newProject");
-    d.focus_node("Table", "Recent Projects");
+    d.focus_node("ListItem", "b.cutkala");
     for _ in 0..3 {
         if d.has("home.recentRemove.1") {
             break;
@@ -600,7 +678,6 @@ fn a_recent_row_s_minus_sign_takes_the_project_off_the_list() {
         let mut named = d.harness.query_all_by_label("Remove gone.cutkala from Recent Files");
         named.any(|node| node.accesskit_node().is_focused())
     };
-    // Past the column headings.
     for _ in 0..3 {
         if on_box(&d) {
             break;

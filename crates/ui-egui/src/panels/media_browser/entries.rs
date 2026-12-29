@@ -103,7 +103,8 @@ impl craft::behavior::ItemSource<String> for Rows<'_> {}
 pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, entries: &[Entry]) {
     let prefs = app.session.prefs.media_browser.clone();
     if prefs.view == "thumbnails" {
-        thumbnails(app, ui, entries);
+        let zoom = super::thumbnail_zoom(app);
+        thumbnails(app, ui, entries, zoom, false);
     } else {
         list(app, ui, entries, &prefs.columns);
     }
@@ -139,8 +140,9 @@ fn draggable(entries: &[Entry]) -> std::collections::HashSet<String> {
     entries.iter().filter(|entry| !entry.is_dir && !project(&entry.path)).map(|entry| entry.path.clone()).collect()
 }
 
-/// The directory's thumbnail view.
-fn thumbnails(app: &mut FilmcraftApp, ui: &mut egui::Ui, entries: &[Entry]) {
+/// The directory's thumbnail view, its pictures `zoom` times the usual size. On the Import page (`page`) opening a clip
+/// imports it: the Source monitor is the editor's.
+pub(crate) fn thumbnails(app: &mut FilmcraftApp, ui: &mut egui::Ui, entries: &[Entry], zoom: f64, page: bool) {
     use crate::drag::DragPayload;
     use craft::behavior::IconId;
     use craft::ui::contract::{Bind, CollectionEvent, DragPayload as Carry, ListDrag, Props as _, ShowCollection as _};
@@ -160,7 +162,6 @@ fn thumbnails(app: &mut FilmcraftApp, ui: &mut egui::Ui, entries: &[Entry]) {
         }
         Some(DragPayload::Files(drag.keys.iter().filter(|path| carried.contains(*path)).map(std::path::PathBuf::from).collect()))
     });
-    let zoom = super::thumbnail_zoom(app);
     let icon_size = Env::of(ui).tokens.size.icon.lg;
     let hover_scrub = app.session.prefs.media_browser.hover_scrub;
     // The fraction the grid reported for the hovered tile; the grid reports it again while the pointer stays.
@@ -232,8 +233,11 @@ fn thumbnails(app: &mut FilmcraftApp, ui: &mut egui::Ui, entries: &[Entry]) {
             if entry.is_dir {
                 super::exec(app, &ctx, "mediaBrowser.navigate", serde_json::json!({"path": path}));
                 super::refresh(&ctx);
-            } else if matches!(entry.kind, "project" | "caption") {
+            } else if page || matches!(entry.kind, "project" | "caption") {
                 super::exec(app, &ctx, "mediaBrowser.import", serde_json::json!({"paths": [path]}));
+                if page {
+                    app.ui.mode = crate::state::Mode::Edit;
+                }
             } else {
                 super::exec(app, &ctx, "mediaBrowser.openInSource", serde_json::json!({"path": path}));
             }

@@ -4,27 +4,7 @@
 //! program at the playhead the command leaves, so the card shows what the project opens on. The session has its own
 //! media pool: the demo's generator sources never enter the open project's pool, whose sources are keyed by item id.
 
-use craft::ui::primitives::textures::{LoadFailure, LoadedPicture, Revision, ThumbRender, ThumbRequest, ThumbSource};
 use serde_json::json;
-
-/// The key of the one demo picture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct DemoPoster;
-
-/// Where the demo picture comes from.
-pub(super) struct PosterSource;
-
-impl ThumbSource<DemoPoster> for PosterSource {
-    /// The demo is built from code, so its frame changes only with the build.
-    fn revision(&self, _: &DemoPoster, _: &ThumbRequest) -> Revision {
-        Revision::of(&env!("CARGO_PKG_VERSION"))
-    }
-
-    fn render(&self, _: &DemoPoster, request: &ThumbRequest) -> ThumbRender {
-        let side = request.side;
-        ThumbRender::Later(Box::new(move |_| render(side).map(LoadedPicture::from).ok_or(LoadFailure::Unreadable)))
-    }
-}
 
 /// The demo sequence's opening frame as a 16:9 picture, its width at most `side` pixels: a sequence of another shape
 /// is cropped about its centre, never letterboxed or stretched.

@@ -30,6 +30,8 @@ pub(crate) enum After {
     Revert,
     /// Start the project this command starts: `file.openDemoProject`.
     Start(&'static str),
+    /// Start a Reel with these clips.
+    Reel(Vec<String>),
     /// Create the project the New Project form asked for.
     Create(Arc<new_project::Request>),
 }
@@ -49,7 +51,7 @@ fn scope_of(after: &After) -> CloseScope {
     match after {
         After::Quit => CloseScope::Quit,
         After::Revert => CloseScope::Revert,
-        After::Close | After::Open { .. } | After::Start(_) | After::Create(_) => CloseScope::Close,
+        After::Close | After::Open { .. } | After::Start(_) | After::Reel(_) | After::Create(_) => CloseScope::Close,
     }
 }
 
@@ -70,6 +72,7 @@ fn open(app: &mut FilmcraftApp, ctx: &egui::Context, after: After, guard: CloseG
         After::Open { .. } => "openProject",
         After::Revert => "revert",
         After::Start(command) => command.trim_start_matches("file."),
+        After::Reel(_) => "newReel",
         After::Create(_) => "newProject.save",
     };
     let mut dialog = UnsavedChangesDialog::new(scope, &name).automation_key(key);
@@ -115,8 +118,8 @@ pub(crate) fn route(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, param
             Some(Ok(json!({"dialog": "revert"})))
         }
         // A script is not asked: the engine keeps a copy of the changes or refuses.
-        "file.openDemoProject" | "file.newReel" | "file.newStory" if menu => {
-            let command = ["file.openDemoProject", "file.newReel", "file.newStory"].into_iter().find(|c| *c == id)?;
+        "file.openDemoProject" | "file.newReel" | "file.newStory" | "file.newYoutube" if menu => {
+            let command = ["file.openDemoProject", "file.newReel", "file.newStory", "file.newYoutube"].into_iter().find(|c| *c == id)?;
             ask(app, ctx, After::Start(command));
             Some(Ok(json!({"dialog": command.trim_start_matches("file.")})))
         }
@@ -138,6 +141,15 @@ pub(crate) fn ask_before_open(
     }
     ask(app, ctx, After::Open { path: path.into(), edit_after_open, media });
     Some(Ok(json!({"dialog": "openProject"})))
+}
+
+/// Asks before a Reel of `clips` replaces a dirty project, or returns `false` when it is clean.
+pub(crate) fn ask_before_reel(app: &mut FilmcraftApp, ctx: &egui::Context, clips: &[String]) -> bool {
+    let dirty = app.session.is_dirty();
+    if dirty {
+        ask(app, ctx, After::Reel(clips.to_vec()));
+    }
+    dirty
 }
 
 /// Asks before `request`'s project replaces a dirty one.
@@ -188,6 +200,7 @@ fn finish(app: &mut FilmcraftApp, ctx: &egui::Context, after: After, discard: bo
         After::Open { path, .. } => app.session.execute("file.open", json!({"path": path, "force": discard})),
         After::Revert => return,
         After::Start(command) => app.session.execute(command, json!({"force": discard})),
+        After::Reel(_) => app.session.execute("file.newReel", json!({"force": discard})),
         After::Create(request) => request.create(app, discard),
     };
     match (result, after) {
@@ -204,9 +217,10 @@ fn finish(app: &mut FilmcraftApp, ctx: &egui::Context, after: After, discard: bo
                 app.ui.mode = Mode::Edit;
             }
             if command != "file.openDemoProject" {
-                app.show_reels_workspace(command);
+                app.show_new_video(command);
             }
         }
+        (Ok(_), After::Reel(clips)) => app.fill_reel(ctx, clips),
         (Ok(_), After::Create(request)) => request.finish(app, Ok(())),
         (Ok(_), _) => {}
         (Err(filmcraft_engine::EngineError::UnsavedChanges(_)), after) => ask(app, ctx, after),

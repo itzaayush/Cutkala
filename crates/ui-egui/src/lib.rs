@@ -11,7 +11,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     icon_png: Some(include_bytes!("../../../assets/app-icon/cutkala-128.png")),
-    accent: Some([0x8b, 0x5c, 0xf6]),
+    accent: Some([0xff, 0x8a, 0x4c]),
     ..craft::update::suite::FILMCRAFT
 };
 
@@ -66,6 +66,7 @@ pub mod graphics_notice;
 pub mod header;
 pub mod i18n;
 pub mod jobs;
+mod kit;
 pub mod links;
 mod look;
 pub mod menu_model;
@@ -86,6 +87,7 @@ mod shuttle;
 pub mod source_playback;
 pub mod state;
 mod strips;
+mod toasts;
 pub mod updates_ui;
 mod value_edit;
 pub mod widgets;
@@ -445,6 +447,12 @@ pub struct FilmcraftApp {
     /// A plain notice the host posts (Nightly session health), shown above the status bar
     /// until dismissed (see [`notices`]). Not a modal: a Launcher start has nobody to dismiss one.
     pub notice: Option<notices::Notice>,
+    /// The short messages at the window's bottom right.
+    pub(crate) toasts: toasts::Toasts,
+    /// The status message a page without the status bar has told already (see [`toasts`]).
+    pub(crate) status_told: String,
+    /// Whether the status bar is on the window in this pass: always in the editor, on the other pages while it is needed.
+    pub(crate) status_bar_shown: bool,
     /// The card that tells the keys taken out of the saved shortcut sets, while one is posted (see
     /// [`panels::shortcuts`]), with how many of the pending keys it names.
     pub(crate) shortcuts_notice: Option<(craft::ui::runtime::toast::ToastId, usize)>,

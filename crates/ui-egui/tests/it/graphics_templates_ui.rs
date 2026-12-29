@@ -208,6 +208,7 @@ fn install_refused_shows_the_reason_on_the_status_bar() {
     let file = std::env::temp_dir().join(format!("filmcraft-gfx-ui-zip-{}.fcgt", std::process::id()));
     std::fs::write(&file, [0x50u8, 0x4b, 0x03, 0x04]).unwrap();
     d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
+    d.ok("ui.panel.show", json!({"panel": "EssentialGraphics"}));
     d.ok("ui.set", json!({"gfxTemplates": {"tab": "browse"}}));
     d.ok("ui.click", json!({"id": "gfxTemplates.install"}));
     files.answer_next(craft::host::Picked::Paths(vec![file.clone()])).unwrap();

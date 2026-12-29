@@ -116,6 +116,35 @@ impl FilmcraftApp {
         panels::project::import_bin(self)
     }
 
+    /// Starts a Reel with the clips at `paths`, asking first about unsaved changes.
+    pub(crate) fn start_reel_with(&mut self, ctx: &egui::Context, paths: Vec<String>) {
+        if panels::save_prompts::ask_before_reel(self, ctx, &paths) {
+            return;
+        }
+        match self.session.execute("file.newReel", json!({})) {
+            Ok(_) => self.fill_reel(ctx, paths),
+            Err(e) => self.status(e.to_string()),
+        }
+    }
+
+    /// Imports the clips at `paths` into the Reel just made, one after the other on its timeline, each filling the frame.
+    pub(crate) fn fill_reel(&mut self, ctx: &egui::Context, paths: Vec<String>) {
+        self.ui.mode = crate::state::Mode::Edit;
+        self.show_new_video("file.newReel");
+        let items: Vec<u64> = self.import_paths(ctx, paths).into_iter().map(|item| item.0).collect();
+        if items.is_empty() {
+            return;
+        }
+        match self.session.execute("timeline.place", json!({"items": items, "track": "V1", "time": 0})) {
+            Ok(placed) => {
+                // sound alone has no frame to fill
+                let _ = self.session.execute("clip.fillFrame", json!({"clips": placed["clips"]}));
+                let _ = self.session.execute("playhead.set", json!({"seconds": 0}));
+            }
+            Err(e) => self.status(e.to_string()),
+        }
+    }
+
     pub fn file_dialog(&mut self, ctx: &egui::Context, id: &str, params: &Value) -> Result<Value, String> {
         match id {
             "file.import" => {

@@ -82,7 +82,20 @@ impl FilmcraftApp {
         if self.ui.tts.pending.is_some() || self.ui.tts.download_job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
-        let show_status_bar = self.ui.show_status_bar;
+        // The editor has the status bar; the other pages show it only for what they do not tell themselves, and their
+        // messages are toasts.
+        let editor = self.ui.mode == state::Mode::Edit;
+        let told_by_page = |job: &filmcraft_engine::Job| self.ui.mode == state::Mode::Export && self.ui.export.started == Some(job.id);
+        let needed = self.control_notice.is_some() || self.running_job().is_some_and(|job| !told_by_page(&job));
+        let show_status_bar = self.ui.show_status_bar && (editor || needed);
+        self.status_bar_shown = show_status_bar;
+        if !editor && !show_status_bar && self.ui.status != self.status_told {
+            let _ = self.status_text(ui);
+            if !self.ui.status.is_empty() {
+                self.toasts.push(crate::toasts::Toast::of_status(&self.ui.status));
+            }
+        }
+        self.status_told.clone_from(&self.ui.status);
         let hint = if show_status_bar { self.status_text(ui) } else { String::new() };
         let job = self.running_job();
         // asked every frame though shown once a second: each call is also a reading of the job's speed
@@ -149,7 +162,12 @@ impl FilmcraftApp {
                 let _ = DropVeil::new(tl!("Import").to_string()).positional().show_with_files(ui, |ui, files| {
                     dropped = files.map(|files| files.files.clone()).unwrap_or_default();
                     match app.ui.mode {
-                        state::Mode::Edit => app.dock_area(ui, rect),
+                        state::Mode::Edit => {
+                            // the cards stand as far from the window's edges as from each other
+                            let gap = craft::ui::runtime::env::Env::of(ui).tokens.tokens().size.pane.gap;
+                            let bottom = if app.status_bar_shown { 0.0 } else { gap };
+                            app.dock_area(ui, egui::Rect::from_min_max(rect.min + egui::vec2(gap, 0.0), rect.max - egui::vec2(gap, bottom)));
+                        }
                         state::Mode::Home => panels::home::show(app, ui),
                         state::Mode::Import => panels::import_mode::show(app, ui),
                         state::Mode::Export => panels::export_mode::show(app, ui),
@@ -161,6 +179,7 @@ impl FilmcraftApp {
         self.ui.fullscreen_program = shown.screen_mode == ScreenMode::FullScreen;
         panels::keyboard::apply_pending_monitor_fullscreen(self, &ctx);
 
+        crate::toasts::show(self, ui);
         let notices = NoticeCenter::new().show(ui);
         crate::graphics_notice::ends(self, &ctx, &notices.ends);
         crate::notices::ends(self, &ctx, &notices.ends);
@@ -250,8 +269,8 @@ impl FilmcraftApp {
 
     /// Contextual hint for the status bar (Premiere shows tool/gesture hints here).
     fn hint_text(&self) -> String {
-        // Home has no tool: its cards and list say what they do.
-        if self.ui.mode == state::Mode::Home {
+        // Only the editor has tools: the other pages say what they do themselves.
+        if self.ui.mode != state::Mode::Edit {
             return String::new();
         }
         let mac = cfg!(target_os = "macos");

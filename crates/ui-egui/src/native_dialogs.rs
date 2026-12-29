@@ -301,7 +301,7 @@ impl FileDialog {
 
 // Kept for the FileDialog readers until they move to PickRequest.
 /// The chosen paths of `picked` as text, the form the FileDialog continuations take.
-fn path_strings(picked: &Picked) -> Vec<String> {
+pub(crate) fn path_strings(picked: &Picked) -> Vec<String> {
     picked.paths().iter().map(|p| p.to_string_lossy().into_owned()).collect()
 }
 
