@@ -495,7 +495,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         5.0,
         vec![
             title("The Journey", 0.075).caps(true).spacing(260.0).enter(SPREAD, LETTER, 1.8, 0.0, GENTLE).strength(45.0).leave(FADE, ALL, 0.7).row(0.0),
-            bar(0.035, 0.14, 0.003, Accent),
+            bar(0.035, 0.14, 0.004, Text),
             small("Subtitle", "a film by you", 0.039).spacing(80.0).row(0.035),
         ],
     );
@@ -1070,7 +1070,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         1.3,
         4.0,
         vec![
-            title("02", 0.24).hollow(Bright, 0.02).enter(FADE, LETTER, 1.0, 40.0, GENTLE).leading(-0.1).row(0.0),
+            title("02", 0.24).hollow(Text, 0.02).enter(FADE, LETTER, 1.0, 40.0, GENTLE).leading(-0.1).row(0.0),
             title("The Climb", 0.085).enter(BLUR, LETTER, 1.1, 60.0, SMOOTH).row(0.0),
         ],
     );
@@ -1136,7 +1136,7 @@ pub fn builtin_styles() -> Vec<TextStyle> {
         CENTRE,
         1.2,
         4.5,
-        vec![title("Notes on Light", 0.07).enter(FADE, WORD, 1.2, 50.0, GENTLE).row(0.0), bar(0.03, 0.22, 0.0025, Accent)],
+        vec![title("Notes on Light", 0.07).enter(FADE, WORD, 1.2, 50.0, GENTLE).row(0.0), bar(0.03, 0.22, 0.004, Text)],
     );
     add(
         s,
