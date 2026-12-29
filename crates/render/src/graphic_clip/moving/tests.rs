@@ -85,6 +85,29 @@ fn text_that_has_arrived_is_the_still_text() {
     }
 }
 
+/// Keyframed text is put together from letters kept at a round size, with one coarse shadow; it looks
+/// like the same text drawn word by word at its own size.
+#[test]
+fn letters_kept_for_keyframes_look_like_those_drawn_afresh() {
+    for (name, look) in looks() {
+        let e = layer("Hello fine\nनमस्ते", 700, 420, 83.0, &[&look[..], &[("in_move", pick(2))]].concat());
+        let mut spec = eval_layer(&e, Tick::ZERO, (700, 420)).unwrap();
+        let m = xform(&layer_matrix(&spec));
+        spec.animated = Animated::Place;
+        let mut draw = |motion| {
+            spec.motion = motion;
+            let mut img = Image::new(700, 420);
+            super::super::composite_raster(&mut img, &raster_layer_cached(&spec, &m, 700, 420).unwrap(), 0, 0);
+            img
+        };
+        let afresh = draw(TextMotion::of(&e, Tick::ZERO, 0.799_999, LENGTH));
+        let (most, mean) = apart(&draw(None), &afresh);
+        // distances measured on the pixels of a small letter are up to half a pixel off
+        let stroked = spec.appearance.strokes.iter().any(|k| k.style.active());
+        assert!((most < 0.1 || stroked) && mean < 0.0015, "{name}: {most} {mean}");
+    }
+}
+
 #[test]
 fn every_movement_draws_and_ends_where_it_should() {
     for text in ["One two 👍🏽", "नमस्ते दोस्त"] {

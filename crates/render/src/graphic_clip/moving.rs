@@ -649,6 +649,9 @@ impl Prepared {
                 let at = (py as usize + y) * w + px as usize;
                 row.iter_mut().enumerate().for_each(|(x, v)| *v *= share(at + x));
             }
+            if pic.a.iter().all(|v| *v <= 0.0) {
+                return None;
+            }
             if sigma >= 5.0 && !snap {
                 // nothing to match to the pixel, and it may be needed anew for every frame
                 while pic.step * 5.0 <= sigma {
@@ -1339,7 +1342,8 @@ fn compose_passes(spec: &LayerSpec, p: &Prepared, passes: Passes) -> Option<Laye
         return None;
     }
     let opacity = spec.transform.opacity;
-    let rows = (h / (rayon::current_num_threads() * 3)).clamp(4, 32);
+    // a band fits a core's own cache
+    let rows = (h / (rayon::current_num_threads() * 3)).clamp(4, 32).min((384 << 10) / (w * 16)).max(4);
     // zeroed by the system page by page, on the core that draws there
     let mut px = vec![0.0f32; w * h * 4];
     px.par_chunks_mut(w * 4 * rows).enumerate().for_each_init(
@@ -1397,9 +1401,17 @@ fn draw_pass(spec: &LayerSpec, p: &Prepared, pass: &Pass, band: Window, s: &mut 
     for (row, sums) in out.chunks_exact_mut(w * 4).zip(sum.chunks_exact(sw * channels)) {
         let row = row[left..left + sw * 4].as_chunks_mut::<4>().0;
         if let Paint::Solid(c) = pass.paint {
-            for (o, &a) in row.iter_mut().zip(sums) {
-                let k = 1.0 - c[3] * a;
-                *o = [c[0] * a + o[0] * k, c[1] * a + o[1] * k, c[2] * a + o[2] * k, c[3] * a + o[3] * k];
+            // four at a time, over what is seen at all
+            for (px, a) in row.chunks_mut(4).zip(sums.chunks(4)) {
+                if a.iter().all(|a| *a < 1e-5) {
+                    continue;
+                }
+                for (o, &a) in px.iter_mut().zip(a) {
+                    let k = 1.0 - c[3] * a;
+                    for i in 0..4 {
+                        o[i] = c[i] * a + o[i] * k;
+                    }
+                }
             }
         } else {
             for (o, c) in row.iter_mut().zip(sums.as_chunks::<4>().0) {
