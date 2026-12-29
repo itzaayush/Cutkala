@@ -1098,7 +1098,7 @@ impl Session {
         }
     }
 
-    /// Keep render previews next to the saved project (moves an unsaved project's previews).
+    /// Keep render previews in the saved project's folder for them (moves an unsaved project's previews).
     pub fn previews_follow_path(&mut self) {
         if let Some(p) = &self.path
             && !cfg!(target_arch = "wasm32")

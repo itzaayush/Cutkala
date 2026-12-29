@@ -1556,6 +1556,28 @@ fn the_cache_limit_drops_the_least_recently_used_files_and_never_one_in_use() {
 }
 
 #[test]
+fn a_saved_projects_previews_count_towards_the_cache_limit() {
+    let dir = tmp_dir("prefs-cache-previews");
+    let mut s = demo();
+    s.start_autosave(crate::autosave::AutosaveConfig::new(dir.join("data"))).unwrap();
+    let cache = s.media_cache_dir().unwrap();
+    s.execute("file.saveAs", json!({"path": dir.join("Film.cutkala").to_string_lossy()})).unwrap();
+    let mine = s.previews.dir().unwrap();
+    assert!(mine.starts_with(settings::previews_root(&cache)), "{}", mine.display());
+    let other = settings::project_previews(&cache, "/films/Other.cutkala");
+    assert_ne!(settings::project_previews(&cache, "/old/Other.cutkala"), other, "two projects of one name");
+    let old = [cached(&mine, "a.mov", 700_000_000, 90), cached(&other, "b.mov", 700_000_000, 10)];
+    set(&mut s, "mediaCache.maxSizeGb", json!(1));
+    assert!(old[0].exists() && !old[1].exists(), "the open project's own stay");
+    // a folder that is beside the project already, as an older version made it, is still used
+    let beside = dir.join("Cutkala Previews/Film");
+    std::fs::create_dir_all(&beside).unwrap();
+    assert_eq!(crate::project_tools::previews_dir(&s), Some(beside));
+    s.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_nearly_full_disk_is_told_once_until_there_is_room_again() {
     let mut told = false;
     let gb = 1_000_000_000;

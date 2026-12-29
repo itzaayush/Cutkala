@@ -1053,19 +1053,22 @@ pub fn scratch_paths(s: &Session) -> Value {
 }
 
 /// Render previews folder of the open project: Scratch Disks ▸ Video Previews / `<project
-/// name>`, else `FilmCraft Previews/<project name>` next to the project (None while unsaved).
+/// name>`, else a folder of its own in the media cache, whose limit they then count towards, else (no
+/// data folder, or one is there already) `Cutkala Previews/<project name>` next to the project (None
+/// while unsaved).
 pub fn previews_dir(s: &Session) -> Option<std::path::PathBuf> {
-    s.path.as_deref().map(|p| previews_dir_for(&s.project, p, &s.prefs.auto_save.scratch_folders))
+    s.path.as_deref().map(|p| previews_dir_for(&s.project, p, &s.prefs.auto_save.scratch_folders, s.media_cache_dir().as_deref()))
 }
 
 /// [`previews_dir`] for `project` saved at `path`; `chosen` as in [`trusted_scratch`].
-pub fn previews_dir_for(project: &Project, path: &str, chosen: &[String]) -> std::path::PathBuf {
+pub fn previews_dir_for(project: &Project, path: &str, chosen: &[String], cache: Option<&std::path::Path>) -> std::path::PathBuf {
+    let beside = crate::previews::dir_for_project(path);
     match trusted_scratch(project.settings.scratch.video_previews.as_deref(), Some(path), chosen) {
         Some(d) => {
             let stem = std::path::Path::new(path).file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into());
             d.join(stem)
         }
-        None => crate::previews::dir_for_project(path),
+        None => cache.filter(|_| !beside.is_dir()).map_or(beside, |c| crate::settings::project_previews(c, path)),
     }
 }
 

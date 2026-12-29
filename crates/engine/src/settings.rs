@@ -35,7 +35,7 @@ pub use labels::{
 };
 #[cfg(test)]
 pub(crate) use media_cache::low_space;
-pub use media_cache::{CUSTOM_CACHE_FOLDER, CacheWatch, LOW_SPACE, cache_usage, clean, enforce_policy, light_copies, media_cache_dir, previews_root};
+pub use media_cache::{CUSTOM_CACHE_FOLDER, CacheWatch, LOW_SPACE, cache_usage, clean, enforce_policy, light_copies, media_cache_dir, previews_root, project_previews};
 pub use prefs::{
     AppearancePrefs, AudioHardwarePrefs, ColorPrefs, DEFAULT_HIGHLIGHT, GeneralPrefs, GraphicsPrefs, LAST_SUITE_KEY, MediaAnalysisPrefs, MediaCachePrefs,
     MemoryPrefs, PluginPrefs, TimelinePrefs, is_last_suite_key, timebase_rate,

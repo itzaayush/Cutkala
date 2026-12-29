@@ -26,9 +26,15 @@ pub fn media_cache_dir(prefs: &MediaCachePrefs, data_dir: Option<&Path>) -> Opti
     data_dir.map(|d| d.join("Media Cache"))
 }
 
-/// Where unsaved projects keep their render previews inside the media cache.
+/// Where render previews go inside the media cache.
 pub fn previews_root(cache: &Path) -> PathBuf {
     cache.join("Previews")
+}
+
+/// The render previews folder of the project saved at `path` inside the media cache.
+pub fn project_previews(cache: &Path, path: &str) -> PathBuf {
+    let stem = Path::new(path).file_stem().map_or_else(|| "Untitled".into(), |s| s.to_string_lossy().into_owned());
+    previews_root(cache).join(format!("{stem}-{}", crate::transcript_long::key(&[path])))
 }
 
 /// Where light copies (proxies) go when no folder was chosen for them.
@@ -36,8 +42,8 @@ pub fn light_copies(cache: &Path) -> PathBuf {
     cache.join("Light Copies")
 }
 
-/// When the light copies were last used, by file name. A light copy's own time stays as it is: a
-/// new one would read as a changed file.
+/// When the light copies were last used, by file name, and the projects' render previews, by folder
+/// name. A light copy's own time stays as it is: a new one would read as a changed file.
 const LAST_USED: &str = "last-used.json";
 
 fn last_used(cache: &Path) -> BTreeMap<String, u64> {
@@ -48,25 +54,25 @@ fn seconds(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Note that the light copies among `used` are in use at `now`; written at most once an hour.
+/// Note that the light copies and previews folders among `used` are in use at `now`; written at most once an hour.
 fn note_use(cache: &Path, used: &[PathBuf], now: SystemTime) {
-    let folder = light_copies(cache);
-    let names: Vec<String> =
-        used.iter().filter(|p| p.starts_with(&folder) && p.is_file()).filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+    let folders = [light_copies(cache), previews_root(cache)];
+    let known = |p: &&PathBuf| folders.iter().any(|f| p.parent() == Some(f)) && p.exists();
+    let names: Vec<String> = used.iter().filter(known).filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
     let mut times = last_used(cache);
     let now = seconds(now);
     if names.iter().all(|name| times.get(name).is_some_and(|t| t.abs_diff(now) < 3600)) {
         return;
     }
     times.extend(names.into_iter().map(|name| (name, now)));
-    times.retain(|name, _| folder.join(name).is_file());
+    times.retain(|name, _| folders.iter().any(|f| f.join(name).exists()));
     let _ = filmcraft_format::atomic_write(&cache.join(LAST_USED), json!(times).to_string().as_bytes());
 }
 
 /// Files under `dir` (recursively): (path, bytes, last used). For most files that is when they were written.
 fn cache_files(dir: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
     let used = last_used(dir);
-    let copies = light_copies(dir);
+    let (copies, previews) = (light_copies(dir), previews_root(dir));
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -77,7 +83,8 @@ fn cache_files(dir: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
                 stack.push(e.path());
             } else if d != dir || e.file_name() != LAST_USED {
                 let written = md.modified().unwrap_or(UNIX_EPOCH);
-                let noted = (d == copies).then(|| used.get(e.file_name().to_string_lossy().as_ref())).flatten();
+                let name = if d == copies { Some(e.file_name()) } else { d.file_name().filter(|_| d.parent() == Some(&previews)).map(Into::into) };
+                let noted = name.and_then(|name| used.get(name.to_string_lossy().as_ref()));
                 out.push((e.path(), md.len(), noted.map_or(written, |t| written.max(UNIX_EPOCH + std::time::Duration::from_secs(*t)))));
             }
         }
@@ -249,7 +256,9 @@ impl Session {
         let root = previews_root(&dir);
         if self.previews.temp_root() != Some(root.clone()) {
             self.previews.set_temp_root(Some(root));
-            if self.path.is_none() && self.previews.count() == 0 {
+            if self.path.is_some() {
+                self.previews_follow_path();
+            } else if self.previews.count() == 0 {
                 self.previews.reset_temp();
             }
         }

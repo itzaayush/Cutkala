@@ -543,7 +543,7 @@ pub(super) static CATEGORIES: &[Category] = &[
                 ],
             ),
             Row::Note(
-                "The cache holds light copies, render previews of unsaved projects and other files Cutkala can make again. Clearing it is always safe: your clips play from their own files until a light copy is made again.",
+                "The cache holds light copies, render previews and other files Cutkala can make again. Clearing it is always safe: your clips play from their own files until a light copy is made again.",
             ),
         ],
     },
