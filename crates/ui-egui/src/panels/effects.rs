@@ -430,7 +430,8 @@ pub(super) fn preset_grid(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let out = TileGrid::new(tl!("Color Grading Presets"))
         .automation_key("effects.presetGrid")
         .aspect(16.0 / 9.0)
-        .zoom(GridZoom::Fixed(1.0))
+        .zoom(GridZoom::Fixed(0.86))
+        .column_rule(craft::ui::tile_grid::ColumnRule::FillRow)
         // production's preset cards: the picture on a raised card, its name under it at the reading start
         .card()
         .card_text(CardText::Library)
@@ -443,7 +444,7 @@ pub(super) fn preset_grid(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                 .tooltip(crate::i18n::t(preset.description).to_string());
             cards.face(tile, cx.at, 16.0 / 9.0, Some((texture, egui::vec2(160.0, 90.0))))
         });
-    cards.finish(ui, since, "presets", None);
+    cards.finish(ui, since, "presets", None, None);
     if let Some(request) = &out.response.menu {
         menu(app, ui, &out.response.response, &RowKind::Lumetri(request.key.clone()), false);
     }

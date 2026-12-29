@@ -10,7 +10,7 @@
 //! `settings.<key>` (`settings.<key>.browse` for folder fields, `settings.labels.colors.<label>.name`
 //! and `.color`, `settings.mediaCache.clean`).
 
-use craft::behavior::ColumnWidth;
+use craft::behavior::{ColumnWidth, IconId};
 use craft::font_catalog::Catalog;
 use craft::font_manager::picker::FontPicker;
 use craft::host::{PickRequest, Picked};
@@ -391,13 +391,30 @@ impl<'a> SettingsModel<'a> {
         out.push(row);
     }
 
-    fn page<'s>(&'s self, c: &'static Category) -> PageSpec<'s> {
+    /// The page of `main` with the categories it holds, the one that was asked for first.
+    fn page<'s>(&'s self, main: &'static Category) -> PageSpec<'s> {
+        let mut parts: Vec<&Category> = settings::categories().iter().filter(|c| page_of(c.id) == main.id).collect();
+        parts.sort_by_key(|c| (c.id != self.draft.page, c.id != main.id));
+        let (title, icon) = page_look(main);
+        let several = parts.len() > 1;
+        let groups = parts.into_iter().flat_map(|c| self.groups(c, several.then(|| t(c.title)))).collect();
+        let arrangement = match main.columns {
+            settings::Columns::Stacked => PageArrangement::Stacked,
+            settings::Columns::Two => PageArrangement::Two,
+        };
+        let mut page = PageSpec::new(main.id, title, Vec::new()).arrangement(arrangement).icon(IconId::new(icon));
+        page.groups = groups;
+        page
+    }
+
+    /// The groups of one category; its rows outside any group stand under `name`.
+    fn groups<'s>(&'s self, c: &'static Category, name: Option<&'s str>) -> Vec<GroupSpec<'s>> {
         let mut groups = Vec::new();
         let mut loose = Vec::new();
         for row in c.rows {
             if let Row::Group(title, inner) = row {
                 if !loose.is_empty() {
-                    groups.push(GroupSpec::new(None, std::mem::take(&mut loose)));
+                    groups.push(GroupSpec::new(name, std::mem::take(&mut loose)));
                 }
                 let mut rows = Vec::new();
                 inner.iter().for_each(|r| self.push_row(r, &mut rows));
@@ -407,15 +424,9 @@ impl<'a> SettingsModel<'a> {
             }
         }
         if !loose.is_empty() {
-            groups.push(GroupSpec::new(None, loose));
+            groups.push(GroupSpec::new(name, loose));
         }
-        let arrangement = match c.columns {
-            settings::Columns::Stacked => PageArrangement::Stacked,
-            settings::Columns::Two => PageArrangement::Two,
-        };
-        let mut page = PageSpec::new(c.id, t(c.title), Vec::new()).arrangement(arrangement);
-        page.groups = groups;
-        page
+        groups
     }
 
     /// Writes `value` at `key`, in the shape the schema stores it.
@@ -598,8 +609,47 @@ impl<'a> SettingsModel<'a> {
         }
     }
 
+    /// Dark, light or as the system, and the accent: what most people want to change. Both show at once in the whole
+    /// window; Cancel takes them back.
+    fn look(&mut self, ui: &mut Ui) -> bool {
+        let mut changed = false;
+        let mode = self.draft.selection.mode.or(self.app.theme.shown().mode).unwrap_or(ModeChoice::Dark);
+        let modes = [(ModeChoice::Dark, tl!("Dark"), "dark"), (ModeChoice::Light, tl!("Light"), "light"), (ModeChoice::System, tl!("Automatic"), "auto")];
+        if let Some(at) = crate::panels::settings_look::modes(ui, &modes.map(|(m, name, key)| (name, key, m == mode))) {
+            self.draft.selection = std::mem::take(&mut self.draft.selection).then(SelectionChange::mode(modes[at].0));
+            changed = true;
+        }
+        let accents = crate::look::accents();
+        let now = appearance::accent(get(&self.draft.values, "appearance.highlightColor").as_str().unwrap_or_default());
+        let at = now.map_or(Some(0), |own| accents.iter().position(|(_, color)| *color == own));
+        if let Some(at) = crate::panels::settings_look::accents(ui, &accents, at) {
+            let color = if at == 0 { settings::DEFAULT_HIGHLIGHT.to_owned() } else { Srgba::from(accents[at].1).to_hex() };
+            put(&mut self.draft.values, "appearance.highlightColor", json!(color));
+            changed = true;
+        }
+        changed
+    }
+
     /// The Appearance page over the suite's selection; the favourites are the saved `favoriteThemes`.
     fn appearance(&mut self, ui: &mut Ui) -> bool {
+        let looked = self.look(ui);
+        let id = egui::Id::unique("settings.moreThemes");
+        let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+        let mut changed = looked;
+        let group = crate::inspector::Group {
+            title: tl!("More Themes, Contrast and Motion").to_string(),
+            key: "settings.appearance.more".into(),
+            open: &mut open,
+            switch: None,
+            changed: false,
+            reset: None,
+        };
+        crate::inspector::group(ui, group, |ui| changed |= self.themes(ui));
+        ui.data_mut(|d| d.insert_temp(id, open));
+        changed
+    }
+
+    fn themes(&mut self, ui: &mut Ui) -> bool {
         let view = self.app.theme.view();
         let saved: Vec<String> = serde_json::from_value(get(&self.draft.values, "appearance.favoriteThemes").clone()).unwrap_or_default();
         let favorites: Vec<ThemeId> = saved.iter().map(|name| appearance::theme_for(name).0).collect();
@@ -834,7 +884,7 @@ fn export_picked(app: &mut FilmcraftApp, picked: &Picked, labels: &settings::Lab
 
 impl PreferencesModel for SettingsModel<'_> {
     fn pages(&self) -> Vec<PageSpec<'_>> {
-        settings::categories().iter().map(|c| self.page(c)).collect()
+        PAGES.iter().filter_map(|(id, ..)| settings::category(id)).map(|c| self.page(c)).collect()
     }
 
     fn set(&mut self, key: &str, value: PrefValue) {
@@ -884,7 +934,9 @@ impl PreferencesModel for SettingsModel<'_> {
         let defaults = filmcraft_engine::autosave::Preferences::default().to_value();
         let keep = get(&self.draft.values, "general.recentProjects").clone();
         let suite = get(&self.draft.values, "appearance.lastSuite").clone();
-        self.draft.values[page] = defaults[page].clone();
+        for part in settings::categories().iter().map(|c| c.id).filter(|id| page_of(id) == page) {
+            self.draft.values[part] = defaults[part].clone();
+        }
         put(&mut self.draft.values, "general.recentProjects", keep);
         put(&mut self.draft.values, "appearance.lastSuite", suite);
         if page == "appearance" {
@@ -1092,6 +1144,37 @@ fn show_color_dialog(ui: &mut Ui, picking: &mut Option<ColorPick>) -> Option<(St
     }
 }
 
+/// The pages in order, with their names and icons; [`page_of`] says which categories a page holds besides its own.
+const PAGES: &[(&str, &str, &str)] = &[
+    ("general", "General", "settings"),
+    ("appearance", "Appearance", "palette"),
+    ("timeline", "Timeline", "sequence"),
+    ("playback", "Playback", "play"),
+    ("audio", "Sound", "volume"),
+    ("color", "Colour and Titles", "swatch_book"),
+    ("labels", "Clip Colours", "flag"),
+    ("media", "Media and Storage", "film"),
+    ("mediaAnalysis", "Speech", "mic"),
+    ("integrations", "Plugins and AI", "sparkles"),
+];
+
+/// The page that shows the category `id`.
+fn page_of(id: &str) -> &str {
+    match id {
+        "autoSave" => "general",
+        "audioHardware" => "audio",
+        "graphics" => "color",
+        "mediaCache" | "memory" => "media",
+        "trim" => "timeline",
+        "plugins" => "integrations",
+        id => id,
+    }
+}
+
+fn page_look(c: &'static Category) -> (&'static str, &'static str) {
+    PAGES.iter().find(|(id, ..)| *id == c.id).map_or((c.title, "settings"), |(_, title, icon)| (t(title), icon))
+}
+
 /// The alpha of the black Preferences lays over the window: egui's modal backdrop, which production's Preferences had.
 const PREFERENCES_SHADE: u8 = 100;
 
@@ -1099,21 +1182,19 @@ const PREFERENCES_SHADE: u8 = 100;
 pub fn show(app: &mut FilmcraftApp, ui: &mut Ui) -> bool {
     let Some(mut draft) = app.ui.settings.take() else { return false };
     let mut state = std::mem::take(&mut draft.window);
-    state.selected = draft.page.clone();
+    state.selected = page_of(&draft.page).to_owned();
+    let shown_look = app.look_preview.take();
     let mut model = SettingsModel::new(app, ui.ctx().clone(), draft);
-    // Production's Preferences stood Cancel and the accented OK at the end edge, round-ended 82 by 30 buttons, and
-    // dimmed the window behind it (black at 100), where FilmCraft's other dialogs leave it clear.
     let output = craft::ui::runtime::env::with_env(
         ui,
         |overrides| {
-            overrides.values.set(craft::ui::sections::DialogFooterLook::End);
-            overrides.values.set(craft::ui::sections::DialogButtonLook::Pill);
-            overrides.values.set(craft::ui::buttons::DialogButtonSize::new(82.0, 30.0));
             overrides.values.set(craft::ui::style::ModalBackdrop::Shade(PREFERENCES_SHADE));
         },
         |ui| {
             PreferencesWindow::new(Bind::bound(&mut state))
-                .layout(PreferencesLayout::ClassicFooter)
+                .layout(PreferencesLayout::Paged)
+                .size(egui::vec2(880.0, 640.0))
+                .hide_apply()
                 .embedded()
                 .help(help_url())
                 .automation_key("settings")
@@ -1122,14 +1203,22 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut Ui) -> bool {
     );
     let mut draft = model.draft;
     // A sidebar click changes the selection for the next pass. output.page still names the page drawn this pass.
-    draft.page.clone_from(&state.selected);
+    if page_of(&draft.page) != state.selected {
+        draft.page.clone_from(&state.selected);
+    }
     draft.window = state;
     if let Some(request) = output.pick_color {
         draft.picking = Some(ColorPick::new(request));
     }
     if output.closed.is_some() {
+        ui.ctx().request_repaint();
         return false;
     }
+    let accent = get(&draft.values, "appearance.highlightColor").as_str().unwrap_or_default().to_owned();
+    if shown_look.as_ref() != Some(&(draft.selection.clone(), accent.clone())) {
+        ui.ctx().request_repaint();
+    }
+    app.look_preview = Some((draft.selection.clone(), accent));
     app.ui.settings = Some(draft);
     true
 }

@@ -94,12 +94,14 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     let slot = chosen.theme.slot(mode);
     let theme = if slot.is_app_default() { defaults.theme.slot(mode).clone() } else { slot.clone() };
     let mut env = RootEnv::new().mode(chosen.mode).contrast(chosen.contrast).density(chosen.size).theme(theme.clone()).set(chosen.set);
-    let ours = crate::look::theme_for(&theme, mode == Mode::Dark);
+    let own_accent = accent(highlight);
+    let ours = crate::look::theme_for(&theme, mode == Mode::Dark, own_accent);
     let skin = if ours.is_some() { crate::look::Skin::Cutkala } else { crate::look::Skin::Library };
-    if let Some(ours) = ours {
-        env = env.library_theme(ours);
+    match ours {
+        // the accent's whole family of colours is in the theme
+        Some(ours) => env = env.library_theme(ours),
+        None => env = env.accent(own_accent),
     }
-    env = env.accent(accent(highlight));
     env.motion = chosen.motion;
     env.text_size = chosen.text_size;
     env.sizes = Arc::clone(&SIZES);
@@ -144,6 +146,11 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     // Mute lights green, Solo yellow and Record red, as production's track headers, mixer strips and transport did, and
     // the track headers letter Mute and Solo (M, S).
     env.values.set(skin);
+    env.values.set(crate::look::Accent(own_accent.filter(|_| skin == crate::look::Skin::Cutkala).map(|Rgba([r, g, b, _])| [r, g, b])));
+    // The main button stands at the right end of every dialog, the others beside it as quiet tiles.
+    env.values.set(craft::ui::sections::DialogFooterLook::End);
+    env.values.set(craft::ui::sections::DialogButtonLook::Filled);
+    env.values.set(craft::ui::buttons::DialogButtonSize::new(84.0, 30.0));
     // What is merely on keeps to a quiet fill; the accent is for what is active now.
     env.values.set(craft::ui::buttons::ActiveLook::Pressed);
     env.values.set(craft::ui::style::ScrollBarSize::Slim);
@@ -231,7 +238,9 @@ pub fn accent(highlight: &str) -> Option<Rgba> {
     if highlight.eq_ignore_ascii_case(DEFAULT_HIGHLIGHT) {
         return None;
     }
-    Rgba::from_hex(highlight)
+    let own = Rgba::from_hex(highlight)?;
+    // the first accent of the list is the theme's own
+    crate::look::accents().first().is_none_or(|(_, first)| *first != own).then_some(own)
 }
 
 /// Where the interface fonts come from: the craft-fonts faces and the system's fallback faces. The
@@ -467,7 +476,19 @@ fn seed_change(prefs: &AppearancePrefs) -> SelectionChange {
 /// The root values `app`'s window installs each frame ([`root_env`] of the suite's accepted selection and the
 /// saved highlight), before its scale and library theme.
 pub fn app_root_env(app: &FilmcraftApp, system: &SystemState) -> RootEnv {
-    root_env(app.theme.accepted(), system, &app.session.prefs.appearance.highlight_color)
+    let mut accepted = app.theme.accepted().clone();
+    let mut highlight = app.session.prefs.appearance.highlight_color.as_str();
+    // what is being chosen in the open Preferences shows at once
+    if let Some((change, accent)) = &app.look_preview {
+        let suite = &mut accepted.suite;
+        suite.mode = change.mode.or(suite.mode);
+        suite.contrast = change.contrast.or(suite.contrast);
+        suite.motion = change.motion.or(suite.motion);
+        suite.theme_dark = change.theme_dark.clone().or(suite.theme_dark.take());
+        suite.theme_light = change.theme_light.clone().or(suite.theme_light.take());
+        highlight = accent;
+    }
+    root_env(&accepted, system, highlight)
 }
 
 /// The suite selection of the default appearance prefs, motion following the system: what Settings ▸ Appearance's
@@ -784,7 +805,7 @@ mod tests {
         let themes = builtins();
         let id = theme_id(theme);
         let appearance = Appearance { mode, contrast: Contrast::Standard, size: Size::Compact, text_size: TextSize::default(), reduced_motion: false };
-        if let Some(ours) = crate::look::theme_for(&id, mode == Mode::Dark) {
+        if let Some(ours) = crate::look::theme_for(&id, mode == Mode::Dark, None) {
             return resolve(&ours, appearance, Some(&app)).tokens;
         }
         let def = themes.iter().find(|def| def.id == id).unwrap_or_else(|| panic!("{theme} is a built-in theme"));

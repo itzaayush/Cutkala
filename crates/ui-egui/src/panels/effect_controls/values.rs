@@ -44,6 +44,16 @@ pub(crate) enum ParamTarget {
 
 /// The value cell for `pd` showing `value`.
 pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, target: &ParamTarget, pd: &ParamDef, value: &ParamValue) {
+    let since = crate::retouch::Since::now(ui);
+    let row = ui.max_rect();
+    cell(app, ui, target, pd, value);
+    // only a changed value has the accent; the place of a clip and its anchor differ from clip to clip
+    if *value == pd.default || matches!(pd.id, "position" | "anchor") {
+        crate::inspector::mark(ui, since, row.expand(4.0), false);
+    }
+}
+
+fn cell(app: &mut FilmcraftApp, ui: &mut egui::Ui, target: &ParamTarget, pd: &ParamDef, value: &ParamValue) {
     let effect = match target {
         ParamTarget::Effect { clip, idx, .. } => {
             app.session.active_sequence().and_then(|s| s.find_item(*clip)).and_then(|(_, it)| it.effects.get(*idx)).map(|e| {

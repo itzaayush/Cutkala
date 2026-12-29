@@ -243,7 +243,7 @@ fn themes(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, tit
         let tile = Tile::new(name.clone()).automation_key(format!("textStudio.theme.{}", theme.id)).tooltip(name);
         previews.face(tile, &format!("theme:{}", theme.id), cx.at, SHAPE, &over, &faces)
     });
-    faces.finish(ui, since, "themes", None);
+    faces.finish(ui, since, "themes", all.iter().position(|t| Some(&t.id) == current.as_ref()), None);
     let ctx = ui.ctx().clone();
     for theme in visible.into_iter().filter_map(|at| all.get(at)) {
         let (id, key) = (format!("theme:{}", theme.id), hash_of(serde_json::to_string(theme).unwrap_or_default()));

@@ -100,6 +100,7 @@ impl FilmcraftApp {
             lut_gallery: Default::default(),
             text_studio: Default::default(),
             sphere_panel: Default::default(),
+            look_preview: None,
             look: Default::default(),
             playback: Playback { speed: 1.0, ..Default::default() },
             source_playback: Default::default(),

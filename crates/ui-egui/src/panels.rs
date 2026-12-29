@@ -66,6 +66,7 @@ pub mod scopes;
 pub mod script;
 pub mod sequence_settings;
 pub mod settings;
+mod settings_look;
 pub(crate) mod shortcuts;
 pub mod slip_monitor;
 pub mod speech_model;

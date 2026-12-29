@@ -398,7 +398,7 @@ fn body(gallery: &mut LutGallery, app: &mut FilmcraftApp, ui: &mut egui::Ui) -> 
             }
         });
     let starred = |at: usize| items.get(at).is_some_and(|i| i.favourite);
-    if let Some(item) = cards.finish(ui, since, "luts", Some(&starred)).and_then(|at| items.get(at)).filter(|i| !i.id.is_empty()) {
+    if let Some(item) = cards.finish(ui, since, "luts", clip.as_ref().and_then(|_| items.iter().position(|i| i.id == look)), Some(&starred)).and_then(|at| items.get(at)).filter(|i| !i.id.is_empty()) {
         run(app, "lutLibrary.setFavourite", json!({"id": item.id, "on": !item.favourite}));
     }
 

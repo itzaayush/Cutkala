@@ -363,6 +363,15 @@ fn under() -> Rc<Cell<Option<usize>>> {
     Rc::new(Cell::new(None))
 }
 
+/// The looks of captions as cards; the one that was picked.
+pub(crate) fn caption_looks(app: &mut FilmcraftApp, ui: &mut egui::Ui, current: &str) -> Option<String> {
+    let mut state = std::mem::take(&mut app.text_studio);
+    state.library.refresh(app);
+    let picked = styles::caption_looks(&mut state, app, ui, current);
+    app.text_studio = state;
+    picked
+}
+
 /// How many cards have their picture, and whether one moves (tests).
 pub fn previews(app: &FilmcraftApp) -> (usize, bool) {
     app.text_studio.previews.made()

@@ -255,7 +255,7 @@ pub fn properties_panel(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: egui::R
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("props-clip"));
     let Some((clip, it, kind)) = clips.first().cloned() else {
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
-        inspector::empty(&mut child, "sliders", tl!("No clip selected"), tl!("Select a clip to see its properties"), None);
+        inspector::empty(&mut child, "adjustments", tl!("No clip selected"), tl!("Select a clip to see its properties"), None);
         return;
     };
     let ph = app.session.playhead();

@@ -105,6 +105,24 @@
     "data.clip_caption": "#8a6440",
     "data.clip_caption_selected": "#744f2c"
   },
+  "accents": [
+    ["Saffron", "#ff8a4c"],
+    ["Coral", "#ff6f6b"],
+    ["Rose", "#f178a6"],
+    ["Violet", "#a98bfa"],
+    ["Azure", "#5aa9ff"],
+    ["Mint", "#4fd1a5"]
+  ],
+  "calm": {
+    "dark": {
+      "accent.solid": "#5a5a60",
+      "text.on_accent": "#ffffff"
+    },
+    "light": {
+      "accent.solid": "#a7a39c",
+      "text.on_accent": "#ffffff"
+    }
+  },
   "editing": {
     "dark": {
       "surface.chrome": "#161617",

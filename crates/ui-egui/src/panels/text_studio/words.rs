@@ -143,7 +143,7 @@ fn fonts(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, current:
         let tile = Tile::new(font.family).automation_key(format!("textStudio.font.{}", font.family));
         previews.face(tile, &format!("font:{}", font.family), cx.at, SHAPE, &over, &faces)
     });
-    faces.finish(ui, since, "fonts", None);
+    faces.finish(ui, since, "fonts", fonts.iter().position(|f| f.family == current), None);
     for event in out.response.events {
         if let CollectionEvent::Activate(family) = event {
             *picked = fonts.iter().map(|f| f.family).find(|f| *f == family);

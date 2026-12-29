@@ -282,7 +282,7 @@ fn looks(state: &mut SpherePanel, app: &FilmcraftApp, ui: &mut egui::Ui, clip: (
             let tile = Tile::new(name.clone()).automation_key(format!("sphere.look.{id}")).tooltip(name);
             cards.face(tile, cx.at, shape, pictures.get(cx.at).map(|t| (t.id(), t.size_vec2())))
         });
-    cards.finish(ui, since, "sphere", None);
+    cards.finish(ui, since, "sphere", current, None);
     let picked = out.response.events.into_iter().filter_map(|event| if let CollectionEvent::Activate(id) = event { Some(id) } else { None }).last()?;
     LOOKS.iter().position(|(id, _)| *id == picked)
 }
@@ -509,7 +509,9 @@ fn seam(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipId, info: &Value) {
 /// The switch for footage that was taken for the wrong kind.
 fn is_360(app: &mut FilmcraftApp, ui: &mut egui::Ui, item: &TrackItem, is: bool) {
     let mut on = is;
-    Field::new(tl!("This Is 360 Video").to_string()).show(ui, |ui, _| Switch::new(Bind::bound(&mut on)).automation_key("sphere.is360").show(ui));
+    FieldGroup::new(tl!("Footage")).labels(LabelScheme::Inspector).show(ui, |ui, _| {
+        Field::new(tl!("This Is 360 Video").to_string()).show(ui, |ui, _| Switch::new(Bind::bound(&mut on)).automation_key("sphere.is360").show(ui));
+    });
     if on == is {
         return;
     }

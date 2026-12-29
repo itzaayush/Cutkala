@@ -66,7 +66,7 @@ fn panel_body(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let Some((clip, it)) = selected(app) else {
         crate::inspector::empty(
             ui,
-            "swatches",
+            "swatch_book",
             tl!("No clip selected"),
             tl!("Select a clip in the Timeline to grade its colours."),
             None,
@@ -91,7 +91,7 @@ fn panel_body(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let Some(idx) = graded else {
         if crate::inspector::empty(
             ui,
-            "swatches",
+            "swatch_book",
             tl!("Not graded yet"),
             tl!("Balance light and colour, or start from a ready-made look."),
             Some((tl!("Add Color Grading to clip"), "lumetri.add")),
@@ -600,7 +600,9 @@ fn curve_graph(ui: &mut egui::Ui, app: &mut FilmcraftApp, e: &EffectInstance, cu
         }));
     }
     // As wide as the panel, and as tall up to its size role's cap (`size.plot.grown`).
+    let since = crate::retouch::Since::now(ui);
     let output = graph.show(ui);
+    curve_face(ui, since, output.edit.response.rect);
     for event in &output.edit.events {
         let value = event.value().unwrap_or(&curve);
         let points: Vec<_> = value
@@ -614,6 +616,35 @@ fn curve_graph(ui: &mut egui::Ui, app: &mut FilmcraftApp, e: &EffectInstance, cu
             app.ui.status = err;
         }
     }
+}
+
+/// The last touch on a curve's plot in `place`: round corners, and a light under the curve in its own colour.
+fn curve_face(ui: &egui::Ui, since: crate::retouch::Since, place: Rect) {
+    use egui::epaint::{ColorMode, PathShape};
+    use egui::{Mesh, Shape};
+
+    let mut plot: Option<Rect> = None;
+    since.each(ui.ctx(), |_, shape| match shape {
+        Shape::Rect(back) if plot.is_none() && back.fill.a() > 0 && back.rect.width() > place.width() * 0.7 => {
+            back.corner_radius = egui::CornerRadius::same(8);
+            plot = Some(back.rect);
+        }
+        Shape::Path(PathShape { points, closed: false, stroke, .. }) if points.len() > 40 => {
+            let (Some(plot), ColorMode::Solid(ink)) = (plot, &stroke.color) else { return };
+            let mut light = Mesh::default();
+            for (at, p) in points.iter().enumerate() {
+                let k = at as u32 * 2;
+                light.colored_vertex(*p, ink.gamma_multiply(0.13));
+                light.colored_vertex(egui::pos2(p.x, plot.bottom()), ink.gamma_multiply(0.02));
+                if at > 0 {
+                    light.add_triangle(k - 2, k - 1, k);
+                    light.add_triangle(k - 1, k, k + 1);
+                }
+            }
+            *shape = Shape::Vec(vec![Shape::mesh(light), shape.clone()]);
+        }
+        _ => {}
+    });
 }
 
 /// Balance offset and lightness for one tonal range.

@@ -53,9 +53,9 @@ impl Cards {
         })
     }
 
-    /// The last touch on the cards painted since `since`: round corners, the lift, and the star with `starred`. The
-    /// card whose star was pressed.
-    pub fn finish(&self, ui: &mut Ui, since: Since, salt: &str, starred: Option<&dyn Fn(usize) -> bool>) -> Option<usize> {
+    /// The last touch on the cards painted since `since`: round corners, the lift, a ring round the `current` one, and
+    /// the star with `starred`. The card whose star was pressed.
+    pub fn finish(&self, ui: &mut Ui, since: Since, salt: &str, current: Option<usize>, starred: Option<&dyn Fn(usize) -> bool>) -> Option<usize> {
         let mut places = self.0.borrow().clone();
         // a grid may lay its tiles out twice; the last places are the painted ones
         places.reverse();
@@ -76,13 +76,15 @@ impl Cards {
                     return;
                 }
                 // what stands behind the picture
-                if (r.rect.center() - picture.center()).length() < 1.0 && (r.rect.width() - picture.width()).abs() < 6.0 && r.corner_radius.nw < 5 {
+                if (r.rect.center() - picture.center()).length() < 1.0 && (r.rect.width() - picture.width()).abs() < 6.0 && r.brush.is_none() {
                     r.corner_radius = CornerRadius::from(PICTURE);
+                    r.stroke = egui::Stroke::NONE;
                     return;
                 }
             }
         });
         let mut pressed = None;
+        let accent = ink(env.tokens.tokens().color.accent.solid);
         for (at, picture, card) in cards {
             let card = card.unwrap_or(picture.expand(4.0));
             let hovered = over(ui, card);
@@ -104,6 +106,11 @@ impl Cards {
                     }
                 });
             }
+            let chosen = glide(ui, id.with("ring"), if current == Some(at) { 1.0_f32 } else { 0.0 }, 160.0, MotionKind::Fade);
+            if chosen > 0.0 {
+                let ring = card.translate(vec2(0.0, -LIFT * up));
+                ui.painter().rect_stroke(ring, CARD, egui::Stroke::new(1.75, accent.gamma_multiply(chosen)), egui::StrokeKind::Inside);
+            }
             let Some(starred) = starred else { continue };
             let on = starred(at);
             let there = glide(ui, id.with("star"), if hovered { 1.0_f32 } else { 0.0 }, 130.0, MotionKind::Fade);
@@ -117,10 +124,9 @@ impl Cards {
                 pressed = Some(at);
             }
             let brush = Brush::new(ui);
-            let accent = brush.tokens().color.accent.solid;
             let shown = if on { 1.0 } else { there };
             brush.fill(star, 12.0, Color32::from_black_alpha((if press.hovered() { 190.0 } else { 120.0 } * if on { there } else { 1.0 } * shown) as u8));
-            let color = if on { ink(accent) } else { Color32::WHITE };
+            let color = if on { accent } else { Color32::WHITE };
             brush.icon(star.shrink(5.0), if on { "star_filled" } else { "star" }, color.gamma_multiply(shown));
         }
         pressed

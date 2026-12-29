@@ -244,7 +244,7 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
         if let Some(id) = crate::panels::transition_controls::selected(app) {
             crate::panels::transition_controls::effect_controls(app, ui, id);
         } else {
-            super::empty_state(tl!("(no clip selected)")).show(ui);
+            crate::inspector::empty(ui, "fx", tl!("No clip selected"), tl!("Select a clip to see and change its effects."), None);
         }
         return;
     };
@@ -399,6 +399,8 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
             // zoom would leave the keyframe behind the pointer.
             let still = ui.input(|i| i.pointer.any_down());
             let lanes_view = if still { Bind::given(view) } else { Bind::bound(&mut view) };
+            let rows_since = crate::retouch::Since::now(ui);
+            let rows_top = ui.cursor().top();
             let output = PropertyRows::new(tl!("Effect properties"), &infos, &selection, Bind::bound(&mut drag), lanes_view, format, end)
                 .playhead(lane_playhead)
                 .list_width(list)
@@ -454,6 +456,12 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
                     }
                 });
             keyframes.set(Some(Keyframes { area, shown, view, lanes: lanes_rect, playhead: lane_playhead }));
+            // Reset and the stopwatches come with the pointer
+            let edge = lanes_rect.left();
+            for (at, column) in [(edge - 40.0, edge), (edge - list, edge - list + 46.0)].into_iter().enumerate() {
+                let column = Rect::from_x_y_ranges(column.0..=column.1, rows_top..=rect.bottom());
+                crate::inspector::quiet_column(ui, rows_since, egui::Id::unique(("effect-controls", at)), column, 30.0);
+            }
             if let Some(width) = output.list_width.as_ref().and_then(|event| event.value()) {
                 app.ui.effect_controls_split = list_width(*width, rect.width());
             }

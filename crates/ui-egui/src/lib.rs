@@ -68,7 +68,6 @@ pub mod header;
 pub mod i18n;
 mod inspector;
 pub mod jobs;
-mod kit;
 pub mod links;
 mod kit;
 mod look;
@@ -329,6 +328,8 @@ pub struct FilmcraftApp {
     pub text_studio: panels::text_studio::TextStudio,
     /// The 360 panel's pictures.
     pub sphere_panel: panels::sphere::SpherePanel,
+    /// The look chosen in the open Preferences and not kept yet: the change of the theme, and the accent.
+    pub(crate) look_preview: Option<(craft::theme_store::SelectionChange, String)>,
     /// Looking around in a 360° clip on the Program monitor.
     pub(crate) look: panels::sphere_look::LookTool,
     pub playback: Playback,

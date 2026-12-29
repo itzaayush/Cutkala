@@ -52,17 +52,20 @@ pub(crate) fn reveal(ui: &Ui, since: Since, id: Id, part: Rect, near: Rect, show
     }
 }
 
-/// Gives the words painted in `part` since `since` the ink of a changed value.
-fn mark_changed(ui: &Ui, since: Since, part: Rect) {
+/// Gives the words painted in `part` since `since` the ink of a `changed` value, or of one at rest.
+pub(crate) fn mark(ui: &Ui, since: Since, part: Rect, changed: bool) {
     let c = &Env::of(ui).tokens.tokens().color.clone();
-    let (rest, changed) = (ink(c.text.normal), ink(c.accent.text));
+    let (mut rest, mut changed_ink) = (ink(c.text.normal), ink(c.accent.text));
+    if !changed {
+        std::mem::swap(&mut rest, &mut changed_ink);
+    }
     since.each(ui.ctx(), |_, shape| {
         if let Shape::Text(text) = shape
             && part.contains(shape_center(text))
         {
             let own = text.galley.job.sections.first().map(|s| s.format.color);
             if text.override_text_color == Some(rest) || text.fallback_color == rest || own == Some(rest) {
-                text.override_text_color = Some(changed);
+                text.override_text_color = Some(changed_ink);
             }
         }
     });
@@ -112,7 +115,7 @@ pub(crate) fn header(app: &mut FilmcraftApp, ui: &mut Ui, item: &TrackItem, kind
                 }
                 None => {
                     let icon = match kind {
-                        TrackKind::Audio => "waveform",
+                        TrackKind::Audio => "audio",
                         _ if matches!(app.session.project.item(item.item).map(|p| &p.kind), Some(ItemKind::Graphic { .. })) => "text",
                         _ => "film",
                     };
@@ -167,7 +170,9 @@ pub(crate) fn group(ui: &mut Ui, group: Group<'_>, mut body: impl FnMut(&mut Ui)
             }
             if let Some(on) = switch.as_deref_mut() {
                 Field::new(tlf!("{name} on/off", name = label.clone())).side(SideLabel::new().kind(LabelKind::Hidden)).sizing(Sizing::Content).show(ui, |ui, _| {
-                    Switch::new(Bind::bound(on)).automation_key(switch_key.clone()).show(ui)
+                    // the accent only where there is something to switch off
+                    let scope = if changed { craft::ui::contract::ThemeScope::new() } else { crate::look::calm(ui) };
+                    Stack::new().theme(scope).show(ui, |ui, _| Switch::new(Bind::bound(on)).automation_key(switch_key.clone()).show(ui))
                 });
             }
         })
@@ -219,10 +224,10 @@ impl<'a> Slide<'a> {
         Slide { name: Some(name), ..self }
     }
 
-    /// Where the slider's fill starts: a resting value at an end is an ordinary slider.
+    /// Where the slider's fill starts: at the resting value, so what was not changed shows no fill.
     fn fill(&self) -> SliderFill {
         let (lo, hi) = self.range;
-        if self.rest > lo && self.rest < hi { SliderFill::From(self.rest) } else { SliderFill::Start }
+        if self.rest > lo { SliderFill::From(self.rest.min(hi)) } else { SliderFill::Start }
     }
 
     fn changed(&self) -> bool {
@@ -271,7 +276,7 @@ impl<'a> Slide<'a> {
         let Some(out) = out.inner else { return (Vec::new(), Rect::NOTHING) };
         let place = out.edit.response.rect;
         if changed {
-            mark_changed(ui, since, place);
+            mark(ui, since, place, true);
         }
         (out.edit.events.into_iter().collect(), place)
     }
@@ -309,7 +314,7 @@ impl Slide<'_> {
             },
         );
         if changed {
-            mark_changed(ui, since, place);
+            mark(ui, since, place, true);
         }
         events
     }
@@ -332,18 +337,30 @@ pub(crate) fn slide_marker(ui: &Ui, since: Since, place: egui::layers::ShapeIdx,
     let env = Env::of(ui);
     let t = env.tokens.tokens();
     let chosen = [ink(t.color.state.selected), ink(t.color.state.selected_hover), ink(t.color.state.pressed), ink(t.color.surface.control)];
-    let mut tile = None;
+    let mut tile: Option<Rect> = None;
+    let mut words = Rect::NOTHING;
     since.each(ui.ctx(), |_, shape| {
         if let Shape::Rect(rect) = shape
-            && tile.is_none()
-            && chosen.contains(&rect.fill)
+            && rect.brush.is_none()
             && well.expand(1.0).contains_rect(rect.rect)
             && rect.rect.height() > well.height() * 0.6
         {
-            tile = Some(rect.rect);
-            *shape = Shape::Noop;
+            if tile.is_none() && chosen.contains(&rect.fill) {
+                tile = Some(rect.rect);
+                *shape = Shape::Noop;
+            } else if tile.is_some_and(|t| t.center().distance(rect.rect.center()) < 1.0) && rect.fill.a() == 0 {
+                // the edge of the chosen part
+                *shape = Shape::Noop;
+            }
+        }
+        let place = shape.visual_bounding_rect();
+        if place.is_positive() {
+            words = words.union(place);
         }
     });
+    // as wide as what it holds, where the strip was given more room
+    let end = tile.map_or(words.right(), |t| t.right().max(words.right())) + (words.left() - well.left()).clamp(0.0, 14.0);
+    let well = if words.is_positive() && end < well.right() - 12.0 { Rect::from_min_max(well.min, egui::pos2(end, well.bottom())) } else { well };
     let radius = t.shape.radius.button;
     let mut shapes = vec![Shape::rect_filled(well, radius, ink(t.color.surface.sunken))];
     if let Some(tile) = tile {
@@ -392,4 +409,40 @@ pub(crate) fn empty(ui: &mut Ui, icon: &'static str, title: &str, message: &str,
         });
     }
     pressed
+}
+/// Lets the small marks in `column` (a list's Reset arrows, stopwatches) rest: only those in the row under the pointer
+/// show, and those in the accent, which say that something is on.
+pub(crate) fn quiet_column(ui: &Ui, since: Since, id: Id, column: Rect, row: f32) {
+    let accent = {
+        let c = &Env::of(ui).tokens.tokens().color.clone();
+        [ink(c.accent.text), ink(c.accent.solid), ink(c.line.focus)]
+    };
+    let small = |shape: &Shape| {
+        let at = shape.visual_bounding_rect();
+        let lit = matches!(shape, Shape::Rect(r) if accent.contains(&r.fill));
+        (at.is_positive() && at.width() <= 18.0 && at.height() <= 18.0 && column.contains(at.center()) && !lit).then(|| at.center().y)
+    };
+    let mut rows: Vec<i32> = Vec::new();
+    since.each(ui.ctx(), |_, shape| {
+        if let Some(y) = small(shape) {
+            rows.push(y.round() as i32);
+        }
+    });
+    rows.sort_unstable();
+    rows.dedup();
+    let near = ui.input(|i| i.pointer.hover_pos()).filter(|p| over(ui, Rect::from_center_size(*p, vec2(1.0, 1.0)))).map(|p| p.y);
+    let shown: Vec<(i32, f32)> = rows
+        .into_iter()
+        .map(|y| {
+            let lit = near.is_some_and(|p| (p - y as f32).abs() <= row / 2.0);
+            (y, glide(ui, id.with(y), if lit { 1.0_f32 } else { 0.0 }, REVEAL, MotionKind::Fade))
+        })
+        .collect();
+    since.each(ui.ctx(), |_, shape| {
+        if let Some(y) = small(shape)
+            && let Some((_, there)) = shown.iter().find(|(at, _)| *at == y.round() as i32)
+        {
+            fade(shape, *there);
+        }
+    });
 }
