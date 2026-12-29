@@ -13,7 +13,8 @@ use craft::behavior::{CancelReason, Cursor, CursorIcon, Wheel, WheelUnit};
 use craft::ui::canvas::{CanvasTool, NavigationOptions, ToolAction, ToolClaims, ToolContext, ToolPath, ToolPointer, WheelScheme, canvas_space};
 use craft::ui::contract::BodyCx;
 use craft::ui::primitives::{Draw, PaintShape, StrokeWidth};
-use egui::{Pos2, Rect, pos2, vec2};
+use craft::ui::style::DataColor;
+use egui::{Color32, Pos2, Rect, pos2, vec2};
 use filmcraft_engine::UndoMark;
 use filmcraft_geom::{Affine, Vec2};
 use filmcraft_project::{ClipId, sphere};
@@ -259,12 +260,13 @@ impl CanvasTool for LookTool {
         let turned = -scene.view.roll.to_radians() as f32;
         let along = vec2(turned.cos(), turned.sin());
         let up = vec2(along.y, -along.x);
-        let marks = [vec![middle - along * RING * 0.55, middle + along * RING * 0.55], vec![middle + up * (RING - 6.0), middle + up * (RING + 4.0)]];
-        for (width, color) in [(StrokeWidth::Thick, halo), (StrokeWidth::Thin, line)] {
-            draw.stroke(&PaintShape::Circle(middle, RING), width, color);
-            for mark in &marks {
-                draw.stroke_path(mark.clone(), width, color);
-            }
+        let marks = [vec![middle - along * RING * 0.55, middle + along * RING * 0.55], vec![middle + up * (RING - 7.0), middle + up * RING]];
+        // the same on every picture, as the safe zones are
+        draw.data_fill(&PaintShape::Circle(middle, RING + 5.0), DataColor::new(Color32::from_black_alpha(120)));
+        let white = DataColor::new(Color32::WHITE);
+        draw.stroke(&PaintShape::Circle(middle, RING), StrokeWidth::Thin, white);
+        for mark in marks {
+            draw.stroke_path(mark, StrokeWidth::Thick, white);
         }
     }
 

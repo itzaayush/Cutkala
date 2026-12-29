@@ -1723,7 +1723,9 @@ fn preview_frame(job: &Job, seq: ItemId, pool: &MediaPool, previews: &PreviewSto
 }
 
 fn provider(job: &Job, pool: &Arc<MediaPool>, services: &Arc<dyn Services>) -> JobProvider {
-    JobProvider { inner: pool.provider(job.project.clone(), services.clone()) }
+    // a thumbnail needs none of a large recording's detail
+    let (project, services) = (job.project.clone(), services.clone());
+    JobProvider { inner: if is_background(job) { pool.light_provider(project, services) } else { pool.provider(project, services) } }
 }
 
 fn plan_job(
