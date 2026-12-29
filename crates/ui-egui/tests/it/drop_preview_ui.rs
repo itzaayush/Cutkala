@@ -121,7 +121,7 @@ fn a_picture_only_item_over_an_audio_track_previews_the_video_track_it_goes_to()
 fn a_sequence_dropped_unnested_on_v2_previews_the_tracks_its_clips_land_on() {
     let mut d = Driver::demo();
     // tall enough for every row the test uses
-    d.harness.set_size(egui::vec2(1280.0, 1000.0));
+    d.harness.set_size(egui::vec2(1280.0, 1040.0));
     d.frames(3);
     d.ok("engine.execute", json!({"command": "sequence.nestSequences", "params": {"on": false}}));
     let (seq, bin) = {

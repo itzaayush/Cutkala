@@ -214,13 +214,13 @@ fn escape_cancels_a_scrub_after_another_field_was_scrubbed() {
 }
 
 /// The track style strip in a narrow Text panel (#3362 follow-up): the outline colour swatch stays inside the panel,
-/// and the "Align" and "Position" captions stay on the row of their buttons. 760 pt at 2× gives a 237 pt panel; 640 pt
-/// at 1× gives 199 pt, where the panel scrolls vertically; 1140 pt gives 357 pt, where the swatch also ran past the edge;
-/// 1600 pt, the default window, gives 503 pt, where "Position" ended the line above its buttons. Each size runs with the
+/// and the "Align" and "Position" captions stay on the row of their buttons. 802 pt at 2× gives a 237 pt panel; 676 pt
+/// at 1× gives 199 pt, where the panel scrolls vertically; 1203 pt gives 357 pt, where the swatch also ran past the edge;
+/// 1689 pt gives 503 pt, where "Position" ended the line above its buttons. Each size runs with the
 /// outline off (the swatch greyed out) and on, and each caption must stay the accessible name of its button group.
 #[test]
 fn caption_style_strip_keeps_its_groups_whole_in_a_narrow_panel() {
-    let sizes = [(760.0, 2.0, 237.0), (640.0, 1.0, 199.0), (1140.0, 1.0, 357.0), (1600.0, 1.0, 503.0)];
+    let sizes = [(802.0, 2.0, 237.0), (676.0, 1.0, 199.0), (1203.0, 1.0, 357.0), (1689.0, 1.0, 503.0)];
     // the swatch is drawn greyed out while the outline is off, so its place must not depend on the outline
     for ((window, scale, expected), outline) in sizes.into_iter().flat_map(|size| [(size, false), (size, true)]) {
         let session = demo_session();
