@@ -67,6 +67,7 @@ pub fn text_styles(t: &TextProps) -> (TextStyle, ParagraphStyle) {
             },
             leading: t.leading,
             paragraph_spacing: t.paragraph_spacing,
+            balance: t.balance,
             width: (t.box_width > 0.0 && !t.vertical).then_some(t.box_width),
             height: (t.box_width > 0.0 && t.box_height > 0.0 && !t.vertical).then_some(t.box_height),
             rtl: None,
@@ -210,6 +211,11 @@ fn background_boxes(t: &TextProps, l: &Layout, fit: u32) -> Vec<[f32; 4]> {
     match fit {
         1 => of(Units::of(&t.text, l).lines),
         2 => of(Units::of(&t.text, l).words),
+        // around the lines themselves, however wide the text box is
+        3 => {
+            let lines = of(Units::of(&t.text, l).lines);
+            lines.into_iter().reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]).into_iter().collect()
+        }
         _ => vec![l.bounds],
     }
 }

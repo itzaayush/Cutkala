@@ -229,6 +229,13 @@ pub(crate) fn to_param(template: &ParamValue, id: &str, v: &Value) -> Option<Par
             "stroke_type" | "stroke2_type" => graphic::STROKE_OPTS,
             "fill_kind" => graphic::FILL_KIND_OPTS,
             "shape" => SHAPE_OPTS,
+            "background_fit" => graphic::BACKGROUND_FIT_OPTS,
+            "in_move" | "out_move" => filmcraft_project::text_motion::MOVE_OPTS,
+            "in_by" | "out_by" | "loop_by" => filmcraft_project::text_motion::BY_OPTS,
+            "in_order" | "out_order" => filmcraft_project::text_motion::ORDER_OPTS,
+            "in_ease" | "out_ease" => filmcraft_project::text_motion::EASE_OPTS,
+            "loop_move" => filmcraft_project::text_motion::LOOP_OPTS,
+            "highlight" => filmcraft_project::text_motion::HIGHLIGHT_OPTS,
             _ => &[],
         };
         let n = name.to_ascii_lowercase().replace('_', " ");
@@ -328,12 +335,18 @@ fn set_props_on(
 ) -> Result<Vec<(String, usize)>> {
     let props = props.clone();
     let mut counts = Vec::new();
+    let canvas = s.active_sequence().map_or((1920, 1080), |q| (q.settings.width, q.settings.height));
     s.edit_sequence_as(label, merge, |q, _, _| {
         for (i, &(clip, eidx)) in targets.iter().enumerate() {
             let (_, it) = q.find_item_mut(clip).ok_or(filmcraft_edit::EditError::NoItem(clip))?;
             let mt = it.source_time_at(tl.clamp(it.start, it.end() - Tick(1)));
+            // the rows of a Text Studio title keep their distances
+            let rows = (!keyframe && crate::text_studio::needs_restack(it, &props)).then(|| crate::text_studio::boxes(&it.effects, canvas));
             let e = it.effects.get_mut(eidx).ok_or_else(|| bad("graphics.set", "no such layer"))?;
             let c = apply_props(e, &props, mt, keyframe)?;
+            if let Some(rows) = rows {
+                crate::text_studio::restack(&mut it.effects, &rows, canvas);
+            }
             if i == 0 {
                 counts = c;
             }

@@ -139,6 +139,24 @@ the other value commands do. `ui.menu.invoke` of `clip.synchronize`, `clip.merge
 `clip.createMulticam` replies `{"dialog": "synchronize"|"merge"|"multicam"}`; of `mixer.showHideTracks`,
 `{"dialog": "showHideTracks", "popover": "showHideTracks"}`.
 
+**Text Studio** (`crates/engine/src/text_studio.rs`; themes are described in
+`crates/project/src/text_theme.rs`, the ready-made titles in `text_style.rs`, movements in `text_motion.rs`):
+`text.styles` and `text.themes` list what there is, the user's own first (ids `my-…`, files in `Text Styles`
+and `Text Themes` beside the preferences). `text.addStyle {style, theme?, text?: str|[str], at?: seconds,
+clip?, new?}` gives the selected title that style, keeping its words, or adds one at the playhead (always with
+`new` or `at`); the result has `clip`, `layer`, `added` and `samples` (the words are only the style's example).
+`text.applyTheme {theme: id|{…}, scope?: selection|sequence|none, merge?, begin?}` recolours titles by the role of each
+colour in one undo step; `none` only changes what new titles take. `text.saveTheme {theme?: id|{…}, name?, colors?:
+["#rrggbb", "#rrggbb"?], path?, replace?: id}` keeps a theme: a given one, one made from one or two colours, or
+one read from a file; `replace` changes one of the user's own. `text.renameTheme {theme, name}`, `text.deleteTheme {theme}`,
+`text.exportTheme {theme, path}`, `text.saveStyle {name, clip?}`, `text.deleteStyle {style}`, `text.setFavourite {style, on?}`,
+`text.copyAnimation {clip?, layer?}`, `text.pasteAnimation {clips?}`, `text.captionsToTitles {style?, theme?, captions?}`.
+The settings of the letters and their movement are layer properties of `graphics.set` (`weight`, `word_spacing`,
+`paragraph_spacing`, `underline_size`, `underline_offset`, `background_fit`, `in_move`, `out_move`, `loop_move`, `highlight`, …).
+Panel ids: `textStudio.tab.<styles|text|colour|animate>`, `textStudio.style.<id>`, `textStudio.theme.<id>`,
+`textStudio.font.<family>`, `textStudio.move.<n>`, `textStudio.own.<words|accent|second|box|boxWords|titleFont|smallFont|round>`,
+`textStudio.<control>`.
+
 Essential Sound: `essentialSound.inspect`, `essentialSound.setType {type: dialogue|music|sfx|ambience}`,
 `essentialSound.clearType`, `essentialSound.set {key, value}` or `{values: {key: value}}` (keys such as
 `repair.noise.on`, `repair.noise.amount` (0–10), `repair.humHz`, `clarity.eqPreset`, `clarity.enhanceTone`,

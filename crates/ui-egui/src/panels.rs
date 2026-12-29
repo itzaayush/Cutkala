@@ -70,6 +70,7 @@ pub(crate) mod shortcuts;
 pub mod slip_monitor;
 pub mod speech_model;
 pub mod text;
+pub mod text_studio;
 pub mod time_display;
 pub mod timecode;
 pub mod timeline;
@@ -214,6 +215,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: PanelKind, rect: egui:
         PanelKind::Progress => events::progress(app, ui, rect),
         PanelKind::ReferenceMonitor => reference::show(app, ui, rect),
         PanelKind::Text => text::show(app, ui, rect),
+        PanelKind::TextStudio => text_studio::show(app, ui, rect),
         PanelKind::Script => script::show(app, ui, rect),
         PanelKind::EssentialSound => essential_sound::show(app, ui),
         PanelKind::TextToSpeech => tts::show(app, ui),

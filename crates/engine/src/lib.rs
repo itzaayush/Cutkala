@@ -40,6 +40,7 @@ mod marker_find;
 pub mod masks;
 pub mod media_browser;
 pub mod media_pool;
+pub mod text_studio;
 
 use media_pool::OfflineChange;
 #[cfg(not(target_arch = "wasm32"))]
@@ -757,6 +758,8 @@ pub struct Session {
     pub(crate) template_library: Option<Arc<Vec<graphic_templates::LibraryEntry>>>,
     /// Revision of the cached graphics template library.
     pub(crate) template_library_revision: u64,
+    /// The movement `text.copyAnimation` took from a title.
+    pub text_animation: Option<std::collections::BTreeMap<String, filmcraft_project::ParamValue>>,
     /// The export queue (session state, not saved with the project).
     pub export_queue: export_tools::ExportQueue,
     /// Exports run a batch at a time by [`Session::pump_jobs`] (hosts without threads: web).
@@ -929,6 +932,7 @@ impl Session {
             export_presets: Default::default(),
             template_library: None,
             template_library_revision: 0,
+            text_animation: None,
             export_queue: Default::default(),
             stepped: Vec::new(),
             transcriber: None,
@@ -1207,7 +1211,11 @@ impl Session {
         }
         // source graphics: an edited instance updates the shared layers and the other instances;
         // the clip the command names identifies that instance
-        if r.is_ok() && journal && (id.starts_with("graphics.") || id == "presets.applyEffect") && !self.project.source_graphics.is_empty() {
+        if r.is_ok()
+            && journal
+            && (id.starts_with("graphics.") || id.starts_with("text.") || id == "presets.applyEffect")
+            && !self.project.source_graphics.is_empty()
+        {
             let edited = commands::clip_p(&params, "clip");
             graphic_templates::sync_source_graphics(self, edited);
         }

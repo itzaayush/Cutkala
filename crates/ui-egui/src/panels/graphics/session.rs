@@ -311,7 +311,9 @@ impl TextEditorHost for GraphicsTextHost {
 pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     reconcile(app);
     let Some(mut edit) = app.ui.gfx_edit.clone() else { return };
-    if edit.panel.is_some_and(|p| p != app.ui.focused) && !matches!(app.ui.focused, PanelKind::Program | PanelKind::Properties | PanelKind::EssentialGraphics) {
+    if edit.panel.is_some_and(|p| p != app.ui.focused)
+        && !matches!(app.ui.focused, PanelKind::Program | PanelKind::Properties | PanelKind::EssentialGraphics | PanelKind::TextStudio)
+    {
         end(app);
         return;
     }
