@@ -357,7 +357,7 @@ pub fn find(x: &[f32], rate: u32, go: &mut dyn FnMut(f32) -> bool) -> Vec<Beat> 
         beats.remove(0);
     }
     // the end of a loop sounds like the beat that would come next
-    let end = x.len() as f64 / sr - 0.03;
+    let end = x.len() as f64 / sr - 0.1;
     while beats.last().is_some_and(|b| *b > end || !heard(*b) || near(&env, *b) < 0.8) {
         beats.pop();
     }
