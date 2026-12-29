@@ -45,6 +45,8 @@ pub mod lut;
 pub mod mask;
 mod sphere;
 mod steady;
+mod net;
+pub use net::PERSON_FINDER;
 mod transition;
 pub use export_renderer::{ExportPicture, ExportRenderer};
 pub use lut::GpuLut;

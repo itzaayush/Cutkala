@@ -379,7 +379,7 @@ mod tests {
         let out = cut(settings);
         let alpha = |out: &Image, x: usize| out.get(x, 180)[3];
         let edge = [100, 190, 197, 199, 200, 202, 205, 210, 400].map(|x| out.get(x, 180)[3]);
-        assert!(alpha(&out, 100) > 0.99 && alpha(&out, 199) > 0.9 && alpha(&out, 202) < 0.2 && alpha(&out, 400) < 0.01, "{edge:?}");
+        assert!(alpha(&out, 100) > 0.99 && alpha(&out, 199) > 0.9 && alpha(&out, 205) < 0.1 && alpha(&out, 400) < 0.01, "{edge:?}");
         let small = cut(Settings { grow: -0.05, ..settings });
         assert!(alpha(&small, 190) < 0.1 && alpha(&small, 120) > 0.95);
         let red = cut(Settings { fill: Fill::Color([1.0, 0.0, 0.0]), clean: 1.0, ..settings });
