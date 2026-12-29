@@ -44,7 +44,9 @@ pub fn moments(attitude: &Attitude, length: f64, count: usize) -> Vec<f64> {
     };
     let turned = |t: f64| between(attitude, [t, t + APART]).turn().length().to_degrees();
     (0..count)
-        .filter_map(|i| tried(i).filter(|t| t + APART < length).map(|t| (t, turned(t))).filter(|(_, a)| (LEAST..MOST).contains(a)).max_by(|a, b| a.1.total_cmp(&b.1)))
+        .filter_map(|i| {
+            tried(i).filter(|t| t + APART < length).map(|t| (t, turned(t))).filter(|(_, a)| (LEAST..MOST).contains(a)).max_by(|a, b| a.1.total_cmp(&b.1))
+        })
         .map(|(t, _)| t)
         .collect()
 }
@@ -142,7 +144,11 @@ mod tests {
             let turn = turns()[wrong];
             let readings = (0..=40).map(|i| f64::from(i) * 0.01).map(|t| (t, truth(t) * turn)).collect();
             let attitude = Attitude::new(readings);
-            let moments: Vec<Turn> = pairs.windows(2).enumerate().map(|(i, p)| Turn { times: [i as f64 * 0.1, (i + 1) as f64 * 0.1], pictures: [p[0].clone(), p[1].clone()] }).collect();
+            let moments: Vec<Turn> = pairs
+                .windows(2)
+                .enumerate()
+                .map(|(i, p)| Turn { times: [i as f64 * 0.1, (i + 1) as f64 * 0.1], pictures: [p[0].clone(), p[1].clone()] })
+                .collect();
             assert_eq!(find(&rig, &attitude, &moments), Some(wrong as u8));
             let right = attitude.turned(turn);
             assert!(right.at(0.2).angle_to(truth(0.2)) < 1e-6);

@@ -38,11 +38,8 @@ impl HdrOut {
                 },
             ],
         });
-        let pipelines = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("hdr-out"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipelines =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("hdr-out"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         let pipeline = |entry, format| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("hdr-out"),
@@ -112,12 +109,8 @@ impl HdrOut {
         let t = self.targets.as_ref()?;
         let [r, g, b] = p.weights;
         let words = [p.scale, p.inverse_exponent.unwrap_or(0.0), if p.inverse_exponent.is_some() { 1.0 } else { 0.0 }, 0.0, r, g, b, 0.0];
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("hdr-out"),
-            size: 32,
-            usage: wgpu::BufferUsages::UNIFORM,
-            mapped_at_creation: true,
-        });
+        let uniform =
+            device.create_buffer(&wgpu::BufferDescriptor { label: Some("hdr-out"), size: 32, usage: wgpu::BufferUsages::UNIFORM, mapped_at_creation: true });
         uniform.slice(..).get_mapped_range_mut().ok()?.copy_from_slice(bytemuck::cast_slice(&words));
         uniform.unmap();
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {

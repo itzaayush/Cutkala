@@ -103,7 +103,8 @@ fn names_of_files_that_belong_together() {
 /// that shakes: up stays up.
 #[test]
 fn readings_become_an_attitude() {
-    let truth = |t: f64| Quat::about(Vec3::Z, 0.6 * (t * 0.5).sin()) * Quat::about(Vec3::X, 0.4 + 0.3 * (t * 1.3).sin()) * Quat::about(Vec3::Y, 0.5 * (t * 0.8).sin());
+    let truth =
+        |t: f64| Quat::about(Vec3::Z, 0.6 * (t * 0.5).sin()) * Quat::about(Vec3::X, 0.4 + 0.3 * (t * 1.3).sin()) * Quat::about(Vec3::Y, 0.5 * (t * 0.8).sin());
     let wrong = Vec3::new(0.01, -0.012, 0.0);
     let readings: Vec<Reading> = (0..60_000)
         .map(|i| {

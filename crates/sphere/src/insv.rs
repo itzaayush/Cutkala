@@ -41,7 +41,9 @@ pub enum Kept {
     /// A file for each lens.
     Files,
     /// A track for each lens; `reversed`: the second lens first.
-    Tracks { reversed: bool },
+    Tracks {
+        reversed: bool,
+    },
 }
 
 /// What a file says about itself.
@@ -178,7 +180,8 @@ impl Recording {
     /// Half the time a picture was exposed: its time is the end of it, and it shows the middle.
     fn exposed(&self, read: &dyn Fn(u64, usize) -> Option<Vec<u8>>) -> f64 {
         let times = self.exposure.and_then(|(at, size)| read(at, size.min(16 * 1000))).unwrap_or_default();
-        let mut times: Vec<f64> = times.as_chunks::<16>().0.iter().filter_map(|r| number(r, 8).map(f64::from_le_bytes)).filter(|t| (0.0..0.2).contains(t)).collect();
+        let mut times: Vec<f64> =
+            times.as_chunks::<16>().0.iter().filter_map(|r| number(r, 8).map(f64::from_le_bytes)).filter(|t| (0.0..0.2).contains(t)).collect();
         times.sort_by(f64::total_cmp);
         times.get(times.len() / 2).map_or(0.0, |t| t * 0.5)
     }
@@ -316,7 +319,11 @@ fn even(radius: f64, c: [f64; 4], half: f64) -> Option<Curve> {
 
 /// Read a calibration of two lenses: numbers between `_`, first how many lenses, last its kind.
 fn calibration(text: &str) -> Option<[Glass; 2]> {
-    let n: Vec<f64> = text.trim_matches(|c: char| c.is_whitespace() || c == '\0').split('_').map(|t| t.parse().ok().filter(|v: &f64| v.is_finite())).collect::<Option<_>>()?;
+    let n: Vec<f64> = text
+        .trim_matches(|c: char| c.is_whitespace() || c == '\0')
+        .split('_')
+        .map(|t| t.parse().ok().filter(|v: &f64| v.is_finite()))
+        .collect::<Option<_>>()?;
     if n.first() != Some(&2.0) {
         return None;
     }
@@ -378,13 +385,10 @@ fn fit(glass: &[Glass; 2], window: Option<[[f64; 2]; 3]>) -> Option<Rig> {
         let scale: [f64; 2] = std::array::from_fn(|k| sensor[k] / g.frame[k] / part[k]);
         let center: [f64; 2] = std::array::from_fn(|k| g.center[k] * scale[k] - ((sensor[k] - part[k]) * 0.5 + moved[k]) / part[k]);
         let c = fitted(&g.curve, scale)?;
-        let lens = Lens {
-            center: [center[0] + c.center[0], center[1] + c.center[1]],
-            from_body: placed(g.angles, i) * from_body,
-            ..c
-        };
+        let lens = Lens { center: [center[0] + c.center[0], center[1] + c.center[1]], from_body: placed(g.angles, i) * from_body, ..c };
         let lens = Lens { max_theta: usable_angle(&lens), ..lens };
-        let sane = lens.focal.iter().all(|f| (0.1..1.0).contains(f)) && lens.center.iter().all(|c| (0.3..0.7).contains(c)) && lens.max_theta > 80f64.to_radians();
+        let sane =
+            lens.focal.iter().all(|f| (0.1..1.0).contains(f)) && lens.center.iter().all(|c| (0.3..0.7).contains(c)) && lens.max_theta > 80f64.to_radians();
         *out = sane.then_some(lens);
     }
     let [Some(back), Some(front)] = lenses else { return None };

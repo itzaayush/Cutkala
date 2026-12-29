@@ -206,7 +206,14 @@ pub fn run(s: &mut Session, p: &Value) -> Result<Value> {
             (out, Some(TimeRange::from_bounds(a, b)))
         } else {
             result_bytes += size;
-            (unique_path(&dest_dir, &stem, "", &ext, &taken).to_string_lossy().into_owned(), None)
+            let out = unique_path(&dest_dir, &stem, "", &ext, &taken);
+            if let Some((from, to)) = crate::proxies::other_lens(Path::new(&source_path), &out) {
+                let size = s.services.file_size(&from.to_string_lossy()).unwrap_or(0);
+                original_bytes += size;
+                result_bytes += size;
+                taken.push(to.to_string_lossy().into_owned());
+            }
+            (out.to_string_lossy().into_owned(), None)
         };
         taken.push(out.clone());
         // Only a proxy the job can take along is listed and counted: with an original copied
@@ -365,6 +372,9 @@ fn execute(
         match w.range {
             None => {
                 bytes += std::fs::copy(&w.src_path, &w.out).map_err(|e| format!("copying {}: {e}", w.src_path))?;
+                if let Some((from, to)) = crate::proxies::other_lens(Path::new(&w.src_path), Path::new(&w.out)) {
+                    bytes += std::fs::copy(&from, to).map_err(|e| format!("copying {}: {e}", from.display()))?;
+                }
                 prog.done.fetch_add(1, Ordering::Relaxed);
             }
             Some(r) => {

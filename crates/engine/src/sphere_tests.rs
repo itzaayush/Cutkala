@@ -78,6 +78,12 @@ fn a_recording_comes_with_its_light_copy_and_fills_the_frame() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The names of all files in a folder and those in it.
+fn walk(dir: &Path) -> Vec<String> {
+    let inside = std::fs::read_dir(dir).map(|d| d.flatten().collect::<Vec<_>>()).unwrap_or_default();
+    inside.iter().flat_map(|e| if e.path().is_dir() { walk(&e.path()) } else { vec![e.file_name().to_string_lossy().into_owned()] }).collect()
+}
+
 /// Both files of an Insta360 recording are one item, seen the same in its small copy.
 #[test]
 fn an_insta360_recording_of_two_files_is_one_item() {
@@ -105,6 +111,18 @@ fn an_insta360_recording_of_two_files_is_one_item() {
             assert!(near(middle(&s, 0.1), colour(d)), "{pan}, proxies {proxies}: {:?}", middle(&s, 0.1));
         }
     }
+    // copies take the other half along
+    s.execute("file.save", json!({"path": root.join("a.cutkala").to_string_lossy()})).unwrap();
+    let to = root.join("collected");
+    s.execute("file.projectManager", json!({"destination": to.to_string_lossy(), "wait": true})).unwrap();
+    let held = |dir: &Path| walk(dir).iter().filter(|n| n.ends_with(".insv")).count();
+    assert_eq!(held(&to), 2, "{:?}", walk(&to));
+    let to = root.join("ingested");
+    s.execute("project.ingestSettings", json!({"enabled": true, "action": "copy", "destination": to.to_string_lossy()})).unwrap();
+    let r = s.execute("file.import", json!({"paths": [files[0].to_string_lossy()]})).unwrap();
+    assert_eq!(held(&to), 2, "{r}");
+    let copied = ItemId(r["items"][0].as_u64().unwrap());
+    assert!(matches!(&s.project.item(copied).unwrap().as_media().unwrap().media, filmcraft_project::MediaRef::File { path } if Path::new(path).starts_with(&to)), "{r}");
     // without its other half
     std::fs::remove_file(&files[1]).unwrap();
     let r = Session::default().execute("file.import", json!({"paths": [files[0].to_string_lossy()]}));

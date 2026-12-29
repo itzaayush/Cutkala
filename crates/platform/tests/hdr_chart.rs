@@ -245,7 +245,8 @@ fn sdr_clips_and_titles_sit_at_reference_white_with_their_own_look() {
     }
     let matte = |color| GeneratorSource::new(Generator::ColorMatte { color }, W as u32, H as u32, RATE, RATE.tick_of(FRAMES));
     let title = |t: &mut Timeline, colour: [f32; 4]| {
-        let mut shape = filmcraft_project::graphic::new_shape_layer(0, Vec2::new(W as f64 / 2.0, H as f64 / 2.0), Vec2::new(W as f64 * 2.0, H as f64 * 2.0), vec![]);
+        let mut shape =
+            filmcraft_project::graphic::new_shape_layer(0, Vec2::new(W as f64 / 2.0, H as f64 / 2.0), Vec2::new(W as f64 * 2.0, H as f64 * 2.0), vec![]);
         shape.params.get_mut("fill_color").unwrap().value = ParamValue::Color(colour);
         let item = t.p.add_item("Title", Label::Rose, ItemKind::Graphic { width: W as u32, height: H as u32, rate: RATE }, None);
         let clip = t.put(1, item);
@@ -254,9 +255,13 @@ fn sdr_clips_and_titles_sit_at_reference_white_with_their_own_look() {
     let white = OutputTransform::new(&pipeline(WorkingSpace::Rec2100Hlg), ColorSpace::Rec2100Hlg).encode([1.0; 3]);
     assert!((white[0] - 0.75).abs() < 0.001, "203 cd/m² is 75 % HLG: {white:?}");
     let red = [0.8f32, 0.1, 0.1, 1.0];
-    for (what, colour, is_title, lut) in
-        [("white clip", [1.0; 4], false, false), ("white title", [1.0; 4], true, false), ("red clip", red, false, false), ("red title", red, true, false), ("graded clip", red, false, true)]
-    {
+    for (what, colour, is_title, lut) in [
+        ("white clip", [1.0; 4], false, false),
+        ("white title", [1.0; 4], true, false),
+        ("red clip", red, false, false),
+        ("red title", red, true, false),
+        ("graded clip", red, false, true),
+    ] {
         let mut t = Timeline::new(2);
         let clip = t.media(0, matte(if is_title { [0.0, 0.0, 0.0, 1.0] } else { colour }));
         if is_title {
@@ -270,7 +275,8 @@ fn sdr_clips_and_titles_sit_at_reference_white_with_their_own_look() {
         let m = filmcraft_color::spaces::to_f32(&filmcraft_color::spaces::gamut_matrix(filmcraft_color::Gamut::Bt709, filmcraft_color::Gamut::Bt2020));
         let light = filmcraft_color::spaces::apply3(&m, [sdr[0], sdr[1], sdr[2]]);
         for to in HdrSignal::ALL {
-            let space = if to == HdrSignal::Hlg { (WorkingSpace::Rec2100Hlg, ColorSpace::Rec2100Hlg) } else { (WorkingSpace::Rec2100Pq, ColorSpace::Rec2100Pq) };
+            let space =
+                if to == HdrSignal::Hlg { (WorkingSpace::Rec2100Hlg, ColorSpace::Rec2100Hlg) } else { (WorkingSpace::Rec2100Pq, ColorSpace::Rec2100Pq) };
             let want = code(OutputTransform::new(&pipeline(space.0), space.1).encode(light));
             let (path, frame) = t.export(&format!("sdr-{}-{}.mp4", what.replace(' ', "-"), to.id()), to, |_| {});
             let got = read(&frame, 12);
@@ -299,7 +305,8 @@ fn hdr10_files_say_how_bright_they_are_and_instagram_posts_pass_their_check() {
     assert_eq!((hdr.max_cll, hdr.mastering_max_nits.map(f32::round)), (Some(brightest), Some(10_000.0)));
     assert!((hdr.max_fall.unwrap() - average).abs() < average * 0.02, "{hdr:?} {average}");
     if let Some(ffprobe) = filmcraft_testkit::ffprobe_or_skip("HDR10 light level") {
-        let args = ["-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-show_frames", "-show_entries", "frame=side_data_list", "-of", "default=nw=1"];
+        let args =
+            ["-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-show_frames", "-show_entries", "frame=side_data_list", "-of", "default=nw=1"];
         let out = std::process::Command::new(ffprobe).args(args).arg(&path).output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(out.status.success() && !text.contains("max_content=0"), "{text}");
