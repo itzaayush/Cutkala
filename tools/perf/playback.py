@@ -33,6 +33,14 @@ HLG = os.path.join(SAMPLES, "standin 4K60 HLG H264.mp4")
 H120 = os.path.join(SAMPLES, "standin 4K120 H264.mp4")
 PHONE = os.path.join(SAMPLES, "imitation phone H265 4K60 8bit.mp4")
 
+# Every part of Color Grading after the LUT
+GRADE = {
+    "exposure": 0.3, "sharpen": 20.0, "vignette_amount": -1.5,
+    "curve_luma": [[0.0, 0.02], [0.3, 0.25], [0.7, 0.78], [1.0, 0.98]], "hue_vs_sat": [[0.1, 0.7], [0.6, 0.4]],
+    "wheel_shadows": [-0.2, 0.1], "wheel_highlights": [0.2, -0.1],
+    "hsl_on": True, "hsl_hue": 30.0, "hsl_hue_range": 60.0, "hsl_sat": 130.0, "hsl_denoise": 30.0, "hsl_blur": 20.0,
+}
+
 CONFIGS = {
     "laptop": dict(env={}, affinity=None),
     "m2nv": dict(env={"RAYON_NUM_THREADS": "8"}, affinity=M2_LIKE_AFFINITY),
@@ -40,7 +48,7 @@ CONFIGS = {
 }
 
 SCENARIOS = {
-    # name: (list of (file, lut?), clip speed %, preview resolution)
+    # name: (list of (file, LUT, or "graded" for all of Color Grading), clip speed %, preview resolution)
     "4K60 plain": ([(H60, False)], 100, "1/2"),
     "4K60 LUT": ([(H60, True)], 100, "1/2"),
     "4K60 LUT full": ([(H60, True)], 100, "Full"),
@@ -53,6 +61,7 @@ SCENARIOS = {
     "3 layers LUT": ([(H60, True), (HLG, True), (H60, True)], 100, "1/2"),
     "H.265 phone plain": ([(PHONE, False)], 100, "1/2"),
     "H.265 phone LUT": ([(PHONE, True)], 100, "1/2"),
+    "H.265 phone graded": ([(PHONE, "graded")], 100, "1/2"),
     "H.265 action LUT": ([(A60, True)], 100, "1/2"),
     "Dolby Vision LUT": ([(DV60, True)], 100, "1/2"),
     "H.265 4K120 LUT": ([(A120, True)], 100, "1/2"),
@@ -73,6 +82,9 @@ def reel(app, layers, speed):
             app.cmd("clip.speedDuration", {"clips": [clip], "speed": speed, "ripple": True})
         if lut:
             app.cmd("lumetri.setInputLut", {"clip": clip, "path": LUT})
+        if lut == "graded":
+            for param, value in GRADE.items():
+                app.cmd("effects.setParam", {"clip": clip, "effect": "lumetri", "param": param, "value": value})
 
 
 def play(app, name, seconds=9):
