@@ -1,0 +1,8 @@
+asset:        GreatVibes-Regular.ttf
+title:        GreatVibes Regular (title typeface)
+author:       Copyright 2015 The Great Vibes Pro Project Authors (https://github.com/googlefonts/great-vibes)
+source:       https://github.com/google/fonts/tree/main/ofl/greatvibes
+license:      OFL-1.1
+license-file: assets/fonts/licenses/GreatVibes-OFL.txt
+added:        2026-12-27 by Copilot (agent) for Ayush Sharma
+notes:        Unmodified font file, embedded via include_bytes! in the text engine (crates/text/src/fonts/bundled.rs) for titles.

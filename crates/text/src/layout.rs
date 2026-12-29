@@ -47,10 +47,14 @@ pub enum Align {
 pub struct TextStyle {
     pub family: String,
     pub style: String,
+    /// Weight, 1 to 1000 (0 = as `style` says). Variable fonts take any, others their nearest.
+    pub weight: f32,
     /// Font size in pixels.
     pub size: f32,
     /// Tracking in 1/1000 em (added after every cluster).
     pub tracking: f32,
+    /// Extra width of every space, in 1/1000 em.
+    pub word_spacing: f32,
     /// Metric kerning (`kern`).
     pub kerning: bool,
     /// Standard ligatures (`liga`, `clig`).
@@ -61,6 +65,10 @@ pub struct TextStyle {
     pub faux_italic: bool,
     pub caps: Caps,
     pub underline: bool,
+    /// Thickness of the underline as a share of the font's own.
+    pub underline_size: f32,
+    /// How much further down than the font says the underline sits, in em.
+    pub underline_offset: f32,
     pub strikethrough: bool,
 }
 
@@ -69,8 +77,10 @@ impl Default for TextStyle {
         Self {
             family: fonts::DEFAULT_FAMILY.into(),
             style: "Regular".into(),
+            weight: 0.0,
             size: 100.0,
             tracking: 0.0,
+            word_spacing: 0.0,
             kerning: true,
             ligatures: true,
             baseline_shift: 0.0,
@@ -78,6 +88,8 @@ impl Default for TextStyle {
             faux_italic: false,
             caps: Caps::Normal,
             underline: false,
+            underline_size: 1.0,
+            underline_offset: 0.0,
             strikethrough: false,
         }
     }
@@ -89,6 +101,8 @@ pub struct ParagraphStyle {
     pub align: Align,
     /// Extra line spacing in pixels added to the font's natural line height (Premiere's Leading).
     pub leading: f32,
+    /// Extra distance between paragraphs in pixels, besides the leading.
+    pub paragraph_spacing: f32,
     /// Wrap width (area text); None = point text.
     pub width: Option<f32>,
     /// Box height (area text only): lines that end below it are left out, except the first.
@@ -109,8 +123,12 @@ impl Hash for TextStyle {
     fn hash<H: Hasher>(&self, h: &mut H) {
         self.family.hash(h);
         self.style.hash(h);
+        hf(h, self.weight);
         hf(h, self.size);
         hf(h, self.tracking);
+        hf(h, self.word_spacing);
+        hf(h, self.underline_size);
+        hf(h, self.underline_offset);
         hf(h, self.baseline_shift);
         (self.kerning, self.ligatures, self.faux_bold, self.faux_italic, self.caps, self.underline, self.strikethrough).hash(h);
     }
@@ -120,6 +138,7 @@ impl Hash for ParagraphStyle {
     fn hash<H: Hasher>(&self, h: &mut H) {
         self.align.hash(h);
         hf(h, self.leading);
+        hf(h, self.paragraph_spacing);
         self.width.map(f32::to_bits).hash(h);
         self.height.map(f32::to_bits).hash(h);
         self.rtl.hash(h);
@@ -170,7 +189,7 @@ impl<'a> Styles<'a> {
     fn new(text: &str, base: &'a TextStyle, runs: &'a [StyleRun]) -> Self {
         let mut list = vec![base];
         list.extend(runs.iter().map(|r| &r.style));
-        let prim = list.iter().map(|s| fonts::resolve(&s.family, &s.style)).collect();
+        let prim = list.iter().map(|s| fonts::resolve_at(&s.family, &s.style, s.weight, s.size)).collect();
         let per_byte = (!runs.is_empty()).then(|| {
             // The last run covering a byte wins. Walking the runs backwards and painting each byte
             // once (`next` jumps over painted bytes) keeps overlapping runs from rewriting bytes.
@@ -222,6 +241,9 @@ pub struct Line {
     pub glyphs: Range<usize>,
     /// Caret stops `(byte offset, x)` for every character boundary in the line, by byte offset.
     pub carets: Vec<(usize, f32)>,
+    /// What was shaped as one piece (a letter with its marks, a ligature, a syllable), by the byte
+    /// it starts at, with its left and right end.
+    pub clusters: Vec<(usize, f32, f32)>,
     /// Byte ranges and direction of the visual runs, in visual order.
     pub runs: Vec<(Range<usize>, bool)>,
 }
@@ -234,6 +256,8 @@ pub struct Layout {
     pub underlines: Vec<[f32; 4]>,
     /// Style index of each decoration (parallel to `underlines`; see [`Glyph::run`]).
     pub underline_runs: Vec<u16>,
+    /// Line each decoration belongs to (parallel to `underlines`).
+    pub underline_lines: Vec<usize>,
     /// Logical bounds `[x0, y0, x1, y1]` (line boxes; area text spans the box width).
     pub bounds: [f32; 4],
     /// The face requested was missing (substituted).
@@ -355,7 +379,7 @@ fn uses_vertical_form(c: char) -> bool {
 fn shape_item(text: &str, chars: &[(usize, char, char)], rtl: bool, face: FaceId, size: f32, style: &TextStyle, vertical: bool) -> Vec<ShapedGlyph> {
     let f = fonts::face(face);
     let (Some(font), Some(data)) = (f.font(), f.shaper_data()) else { return Vec::new() };
-    let shaper = data.shaper(&font).build();
+    let shaper = data.shaper(&font).instance(f.shaper_instance()).build();
     let mut buf = UnicodeBuffer::new();
     for &(b, _, sc) in chars {
         buf.add(if sc == '\t' { ' ' } else { sc }, b as u32);
@@ -397,6 +421,7 @@ struct ParaLine {
     runs: Vec<(Range<usize>, bool)>,
     glyphs: Vec<Glyph>,
     carets: Vec<(usize, f32)>,
+    clusters: Vec<(usize, f32, f32)>,
     content: f32,
     left_trim: f32,
     /// Width of the trailing whitespace that counts into the alignment width: a hard line end (the last line of a
@@ -440,6 +465,17 @@ struct Para<'a> {
     char_adv: Vec<f32>,
 }
 
+impl Styles<'_> {
+    /// Metrics of style `i` with the underline as thick and as far down as the style asks.
+    fn metrics(&self, i: usize) -> fonts::VMetrics {
+        let st = self.list[i];
+        let mut m = fonts::face(self.prim[i].face).metrics(st.size);
+        m.underline_pos += st.underline_offset * st.size;
+        m.underline_thickness *= st.underline_size;
+        m
+    }
+}
+
 /// Lay out one paragraph (no newlines) whose text starts at byte `base` of the whole string.
 fn paragraph(text: &str, base: usize, sty: &Styles, para: &ParagraphStyle) -> Vec<ParaLine> {
     if text.is_empty() {
@@ -450,6 +486,7 @@ fn paragraph(text: &str, base: usize, sty: &Styles, para: &ParagraphStyle) -> Ve
             runs: Vec::new(),
             glyphs: vec![],
             carets: vec![(base, 0.0)],
+            clusters: Vec::new(),
             content: 0.0,
             left_trim: 0.0,
             trail: 0.0,
@@ -477,6 +514,7 @@ fn paragraph(text: &str, base: usize, sty: &Styles, para: &ParagraphStyle) -> Ve
 
 /// Resolve each character's style, shaped form, face and bidi direction.
 fn classify_chars(text: &str, base: usize, sty: &Styles, bidi: &BidiInfo) -> Vec<CharInfo> {
+    let mut last = None;
     text.char_indices()
         .map(|(b, c)| {
             let si = sty.at(base + b);
@@ -487,7 +525,13 @@ fn classify_chars(text: &str, base: usize, sty: &Styles, bidi: &BidiInfo) -> Vec
                 Caps::Small => (c, false),
             };
             let pf = sty.prim[si].face;
-            let face = if sc.is_whitespace() { pf } else { fonts::fallback_for(sc, pf) };
+            let face = match last {
+                // a joiner belongs to the letters it joins
+                Some(face) if matches!(sc, '\u{200c}' | '\u{200d}' | '\u{fe0e}' | '\u{fe0f}') => face,
+                _ if sc.is_whitespace() => pf,
+                _ => fonts::fallback_for(sc, pf),
+            };
+            last = Some(face);
             CharInfo { byte: b, ch: c, shaped: sc, face, rtl: bidi.levels[b].is_rtl(), small, style: si }
         })
         .collect()
@@ -514,6 +558,12 @@ fn shape_items(text: &str, chars: &[CharInfo], sty: &Styles, para: &ParagraphSty
                 if k + 1 == glyphs.len() || glyphs[k + 1].cluster != glyphs[k].cluster {
                     glyphs[k].adv += t;
                 }
+            }
+        }
+        if st.word_spacing != 0.0 {
+            let extra = st.word_spacing * st.size / 1000.0;
+            for g in glyphs.iter_mut().filter(|g| text[g.cluster..].starts_with([' ', '\u{a0}'])) {
+                g.adv += extra;
             }
         }
         let end = if j < chars.len() { chars[j].byte } else { text.len() };
@@ -749,6 +799,7 @@ impl Para<'_> {
             runs,
             glyphs,
             carets,
+            clusters: cluster_starts.iter().map(|c| (self.base + c, extents[c].0, extents[c].1)).collect(),
             content: content_w,
             left_trim: if base_rtl { tw } else { 0.0 },
             trail: if li + 1 == nlines { tw } else { 0.0 },
@@ -795,14 +846,16 @@ pub fn layout_uncached(text: &str, style: &TextStyle, para: &ParagraphStyle) -> 
 /// Lay out `text` with per-character style runs (see [`StyleRun`]); `style` is the base style.
 pub fn layout_rich_uncached(text: &str, style: &TextStyle, runs: &[StyleRun], para: &ParagraphStyle) -> Layout {
     let sty = Styles::new(text, style, runs);
-    let pm = fonts::face(sty.prim[0].face).metrics(style.size);
+    let pm = sty.metrics(0);
     let line_h = (pm.ascent + pm.descent + pm.line_gap).max(style.size * 0.5) + para.leading;
     let mut lay = Layout { missing_font: sty.prim.iter().any(|p| p.missing), text_len: text.len(), ..Default::default() };
     if para.vertical {
         return layout_vertical(text, &sty, para, line_h, lay);
     }
     let mut plines = Vec::new();
+    let mut starts = Vec::new();
     for (base, p) in hard_paragraphs(text) {
+        starts.push(plines.len());
         plines.extend(paragraph(p, base, &sty, para));
     }
     let rich = sty.rich();
@@ -818,6 +871,9 @@ pub fn layout_rich_uncached(text: &str, style: &TextStyle, runs: &[StyleRun], pa
         if i > 0 {
             // rich text: a line holding a larger run pushes its baseline down
             baseline += if rich { line_h.max(prev_desc + pl.ascent + para.leading) } else { line_h };
+            if para.paragraph_spacing != 0.0 && starts.binary_search(&i).is_ok() {
+                baseline += para.paragraph_spacing;
+            }
             if box_h.is_some_and(|h| baseline + pl.descent > h + 0.01) {
                 lay.overflow = true;
                 break;
@@ -847,10 +903,11 @@ pub fn layout_rich_uncached(text: &str, style: &TextStyle, runs: &[StyleRun], pa
         if rich {
             for (x0, x1, si) in &pl.underlines {
                 let st = sty.list[*si as usize];
-                let um = fonts::face(sty.prim[*si as usize].face).metrics(st.size);
+                let um = sty.metrics(*si as usize);
                 let y = baseline - st.baseline_shift + um.underline_pos;
                 lay.underlines.push([x0 + shift, y, x1 + shift, y + um.underline_thickness]);
                 lay.underline_runs.push(*si);
+                lay.underline_lines.push(i);
             }
             for (x0, x1, si) in &pl.strikes {
                 let st = sty.list[*si as usize];
@@ -858,17 +915,20 @@ pub fn layout_rich_uncached(text: &str, style: &TextStyle, runs: &[StyleRun], pa
                 let y = baseline - st.baseline_shift + sm.strikethrough_pos;
                 lay.underlines.push([x0 + shift, y, x1 + shift, y + sm.strikethrough_thickness]);
                 lay.underline_runs.push(*si);
+                lay.underline_lines.push(i);
             }
         } else if pl.content > 0.0 {
             if style.underline {
                 let y = baseline - style.baseline_shift + pm.underline_pos;
                 lay.underlines.push([x, y, x + pl.content, y + pm.underline_thickness]);
                 lay.underline_runs.push(0);
+                lay.underline_lines.push(i);
             }
             if style.strikethrough {
                 let y = baseline - style.baseline_shift + pm.strikethrough_pos;
                 lay.underlines.push([x, y, x + pl.content, y + pm.strikethrough_thickness]);
                 lay.underline_runs.push(0);
+                lay.underline_lines.push(i);
             }
         }
         lay.lines.push(Line {
@@ -881,6 +941,7 @@ pub fn layout_rich_uncached(text: &str, style: &TextStyle, runs: &[StyleRun], pa
             descent: pl.descent,
             glyphs: g0..lay.glyphs.len(),
             carets: pl.carets.into_iter().map(|(b, cx)| (b, cx + shift)).collect(),
+            clusters: pl.clusters.into_iter().map(|(b, x0, x1)| (b, x0 + shift, x1 + shift)).collect(),
         });
     }
     let (mut x0, mut x1) = (f32::MAX, f32::MIN);
@@ -906,8 +967,9 @@ pub fn layout_rich_uncached(text: &str, style: &TextStyle, runs: &[StyleRun], pa
 /// Vertical layout: each grapheme is its own line (so carets, hit testing and selection work
 /// unchanged), stacked top to bottom and centred on its column; columns run right to left.
 fn layout_vertical(text: &str, sty: &Styles, para: &ParagraphStyle, col_w: f32, mut lay: Layout) -> Layout {
+    let col_step = col_w + para.paragraph_spacing;
     let style = sty.list[0];
-    let pm = fonts::face(sty.prim[0].face).metrics(style.size);
+    let pm = sty.metrics(0);
     let row = (pm.ascent + pm.descent).max(style.size * 0.5) + style.tracking * style.size / 1000.0;
     let flat = ParagraphStyle { vertical: true, ..Default::default() };
     lay.vertical = true;
@@ -928,7 +990,7 @@ fn layout_vertical(text: &str, sty: &Styles, para: &ParagraphStyle, col_w: f32, 
             Align::Right => -h,
             _ => 0.0,
         };
-        let cx = -(c as f32) * col_w;
+        let cx = -(c as f32) * col_step;
         for (k, pl) in cells.into_iter().enumerate() {
             let baseline = y0 + row * k as f32;
             let shift = cx - pl.content / 2.0 - pl.left_trim;
@@ -953,10 +1015,11 @@ fn layout_vertical(text: &str, sty: &Styles, para: &ParagraphStyle, col_w: f32, 
             if rich {
                 for (_x0, x1, si) in &pl.underlines {
                     let st = sty.list[*si as usize];
-                    let um = fonts::face(sty.prim[*si as usize].face).metrics(st.size);
+                    let um = sty.metrics(*si as usize);
                     let x = *x1 + shift - st.baseline_shift + um.underline_pos;
                     lay.underlines.push([x, y_top, x + um.underline_thickness, y_top + row]);
                     lay.underline_runs.push(*si);
+                    lay.underline_lines.push(lay.lines.len());
                 }
                 for (x0, x1, si) in &pl.strikes {
                     let st = sty.list[*si as usize];
@@ -964,18 +1027,21 @@ fn layout_vertical(text: &str, sty: &Styles, para: &ParagraphStyle, col_w: f32, 
                     let x = (x0 + x1 - t) / 2.0 + shift - st.baseline_shift;
                     lay.underlines.push([x, y_top, x + t, y_top + row]);
                     lay.underline_runs.push(*si);
+                    lay.underline_lines.push(lay.lines.len());
                 }
             } else if pl.content > 0.0 {
                 if style.underline {
                     let x = shift + pl.left_trim + pl.content + pm.underline_pos;
                     lay.underlines.push([x, y_top, x + pm.underline_thickness, y_top + row]);
                     lay.underline_runs.push(0);
+                    lay.underline_lines.push(lay.lines.len());
                 }
                 if style.strikethrough {
                     let t = pm.strikethrough_thickness;
                     let x = shift + pl.left_trim + (pl.content - t) / 2.0;
                     lay.underlines.push([x, y_top, x + t, y_top + row]);
                     lay.underline_runs.push(0);
+                    lay.underline_lines.push(lay.lines.len());
                 }
             }
             // the cell's own bidi run (right to left for an Arabic or Hebrew letter); an empty cell is one
@@ -991,6 +1057,7 @@ fn layout_vertical(text: &str, sty: &Styles, para: &ParagraphStyle, col_w: f32, 
                 descent: pl.descent,
                 glyphs: g0..lay.glyphs.len(),
                 carets: pl.carets.into_iter().map(|(b, x)| (b, x + shift)).collect(),
+                clusters: pl.clusters.into_iter().map(|(b, x0, x1)| (b, x0 + shift, x1 + shift)).collect(),
             });
         }
     }
@@ -999,7 +1066,7 @@ fn layout_vertical(text: &str, sty: &Styles, para: &ParagraphStyle, col_w: f32, 
         y0 = y0.min(l.baseline - l.ascent);
         y1 = y1.max(l.baseline + l.descent);
     }
-    lay.bounds = [-(ncols.max(1) as f32 - 0.5) * col_w, y0, col_w / 2.0, y1.max(y0)];
+    lay.bounds = [-(ncols.max(1) as f32 - 1.0) * col_step - 0.5 * col_w, y0, col_w / 2.0, y1.max(y0)];
     lay
 }
 

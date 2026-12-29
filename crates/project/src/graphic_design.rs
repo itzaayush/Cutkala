@@ -57,6 +57,9 @@ pub struct CharStyle {
     pub font: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_style: Option<String>,
+    /// Weight, 1 to 1000 (0 = as the font style says).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weight: Option<f32>,
     /// Font size in px.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<f32>,
@@ -109,6 +112,7 @@ impl CharStyle {
         CharStyle {
             font: over.font.clone().or_else(|| self.font.clone()),
             font_style: over.font_style.clone().or_else(|| self.font_style.clone()),
+            weight: over.weight.or(self.weight),
             size: over.size.or(self.size),
             fill: over.fill.or(self.fill),
             stroke: over.stroke.or(self.stroke),

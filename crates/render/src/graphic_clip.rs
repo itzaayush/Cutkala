@@ -1,7 +1,8 @@
 //! Graphic clips: text and shape layers drawn as vectors straight into the output (no resampling),
 //! with fill, up to two strokes (outer / centre / inner), a background box and a drop shadow.
 //! Each layer is rasterised into a tight premultiplied linear-light image that is cached while
-//! the layer and its transform stay the same.
+//! the layer and its transform stay the same. Text that moves is drawn anew every frame instead,
+//! from outlines prepared once (`moving`).
 //!
 //! [`item_layer_specs`] evaluates a graphic clip's layers the way they are shown: keyframes read
 //! through Responsive Design – Time, per-character style runs, responsive pins resolved (pinned
@@ -12,16 +13,18 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use filmcraft_geom::{Affine, Vec2};
-use filmcraft_project::graphic::{LayerContent, LayerSpec, LinearGradient, ShapeProps, Stroke, StrokeStyle, TextProps, eval_layer};
+use filmcraft_project::graphic::{Animated, LayerContent, LayerSpec, LinearGradient, ShapeProps, Stroke, StrokeStyle, TextProps, eval_layer};
 use filmcraft_project::graphic_design::{GraphicMeta, PinNode, remap_time, resolve_pins, roll_offset};
 use filmcraft_project::{EffectInstance, TrackItem};
 use filmcraft_text::raster::{Xform, apply, fill_into, xform_scale};
-use filmcraft_text::{Align, Caps, Layout, Mask, ParagraphStyle, StrokeKind, StyleRun, TextStyle, layout_rich, mask, render};
+use filmcraft_text::{Align, Caps, Layout, Mask, ParagraphStyle, StrokeKind, StyleRun, TextStyle, Units, layout_rich, mask, render};
 use filmcraft_time::Tick;
 use rayon::prelude::*;
 
 use crate::graphics::{premul_linear, premul_linear_lerp};
 use crate::image::Image;
+
+mod moving;
 
 /// f64 affine → the text crate's f32 transform.
 pub fn xform(a: &Affine) -> Xform {
@@ -40,8 +43,10 @@ pub fn text_styles(t: &TextProps) -> (TextStyle, ParagraphStyle) {
         TextStyle {
             family: if t.font.is_empty() { filmcraft_text::fonts::DEFAULT_FAMILY.into() } else { t.font.clone() },
             style: if t.style.is_empty() { "Regular".into() } else { t.style.clone() },
+            weight: t.weight,
             size: t.size,
             tracking: t.tracking,
+            word_spacing: t.word_spacing,
             kerning: t.kerning,
             ligatures: t.ligatures,
             baseline_shift: t.baseline_shift,
@@ -49,6 +54,8 @@ pub fn text_styles(t: &TextProps) -> (TextStyle, ParagraphStyle) {
             faux_italic: t.faux_italic,
             caps: caps_of(t.caps),
             underline: t.underline,
+            underline_size: t.underline_size,
+            underline_offset: t.underline_offset,
             strikethrough: t.strikethrough,
         },
         ParagraphStyle {
@@ -59,6 +66,7 @@ pub fn text_styles(t: &TextProps) -> (TextStyle, ParagraphStyle) {
                 _ => Align::Left,
             },
             leading: t.leading,
+            paragraph_spacing: t.paragraph_spacing,
             width: (t.box_width > 0.0 && !t.vertical).then_some(t.box_width),
             height: (t.box_width > 0.0 && t.box_height > 0.0 && !t.vertical).then_some(t.box_height),
             rtl: None,
@@ -85,6 +93,8 @@ pub fn text_runs(t: &TextProps, base: &TextStyle) -> Vec<StyleRun> {
             style: TextStyle {
                 family: c.font.clone().filter(|f| !f.is_empty()).unwrap_or_else(|| base.family.clone()),
                 style: c.font_style.clone().filter(|f| !f.is_empty()).unwrap_or_else(|| base.style.clone()),
+                // a style of its own for these characters counts more than the weight of the whole
+                weight: c.weight.unwrap_or(if c.font_style.is_some() { 0.0 } else { base.weight }).clamp(0.0, 1000.0),
                 size: c.size.map_or(base.size, |s| s.max(0.1)),
                 tracking: c.tracking.unwrap_or(base.tracking),
                 baseline_shift: c.baseline_shift.unwrap_or(base.baseline_shift),
@@ -191,6 +201,17 @@ fn over_mask(px: &mut [f32], m: &Mask, c: [f32; 4]) {
             }
         }
     });
+}
+
+/// The boxes a text's background covers, before padding: one behind everything, or one for each
+/// line or word.
+fn background_boxes(t: &TextProps, l: &Layout, fit: u32) -> Vec<[f32; 4]> {
+    let of = |units: Vec<filmcraft_text::Unit>| units.into_iter().map(|u| u.rect).collect();
+    match fit {
+        1 => of(Units::of(&t.text, l).lines),
+        2 => of(Units::of(&t.text, l).words),
+        _ => vec![l.bounds],
+    }
 }
 
 fn invert_xform(m: &Xform) -> Option<Xform> {
@@ -453,8 +474,12 @@ pub fn raster_layer(spec: &LayerSpec, m: &Xform, cw: usize, ch: usize) -> Option
         .fold(0.0f32, f32::max);
     let overhang = text.as_ref().map_or(0.0, |l| l.glyphs.iter().map(|g| g.size).fold(0.0f32, f32::max) * 0.35);
     let mut bb = bbox_of(m, lb, overhang + stroke_out + 2.0 / s);
+    let boxes = match (&spec.content, &text) {
+        (LayerContent::Text(t), Some(l)) if ap.background.is_some() => background_boxes(t, l, ap.background_fit),
+        _ => vec![lb],
+    };
     if let Some((_, pad, _)) = ap.background {
-        bb = union(bb, bbox_of(m, lb, pad + 1.0 / s));
+        bb = boxes.iter().fold(bb, |bb, b| union(bb, bbox_of(m, *b, pad + 1.0 / s)));
     }
     let mut shadow_dev = (0.0f32, 0.0f32);
     if let Some(sh) = &ap.shadow {
@@ -487,7 +512,12 @@ pub fn raster_layer(spec: &LayerSpec, m: &Xform, cw: usize, ch: usize) -> Option
     let strokes: Vec<_> = ap.strokes.iter().map(|stroke| stroke_cover.prepare(stroke)).collect();
     let outer = |k: u32| k != 1 && k != 2;
     let bg = ap.background.map(|(c, pad, r)| {
-        let p = filmcraft_text::Path::round_rect(lb[0] - pad, lb[1] - pad, lb[2] + pad, lb[3] + pad, r).transformed(m);
+        // one outline of all boxes, so where they overlap it gets no darker
+        let mut p = filmcraft_text::Path::new();
+        for b in &boxes {
+            p.extend(&filmcraft_text::Path::round_rect(b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad, r));
+        }
+        let p = p.transformed(m);
         let mut bm = Mask::new(w, h);
         fill_into(&p, &mut bm, -x0 as f32, -y0 as f32);
         (bm, c)
@@ -554,13 +584,22 @@ pub fn raster_layer(spec: &LayerSpec, m: &Xform, cw: usize, ch: usize) -> Option
 
 type Cache = Mutex<HashMap<u64, (u64, Option<Arc<LayerRaster>>)>>;
 
+/// Most pixels the raster cache keeps (16 bytes each).
+const MAX_CACHED_PIXELS: usize = 32 << 20;
+
 fn raster_cache() -> &'static Cache {
     static C: OnceLock<Cache> = OnceLock::new();
     C.get_or_init(Default::default)
 }
 
 /// [`raster_layer`] through a small cache (static titles re-composite without re-rasterising).
+/// Text that moves is drawn for this frame alone and stays out of the cache.
 pub fn raster_layer_cached(spec: &LayerSpec, m: &Xform, cw: usize, ch: usize) -> Option<Arc<LayerRaster>> {
+    if let LayerContent::Text(t) = &spec.content
+        && (spec.motion.is_some() || spec.animated > Animated::Nothing)
+    {
+        return moving::raster(spec, t, m, cw, ch).map(Arc::new);
+    }
     let mut hs = std::collections::hash_map::DefaultHasher::new();
     filmcraft_text::fonts::generation().hash(&mut hs);
     format!("{spec:?}").hash(&mut hs);
@@ -575,10 +614,12 @@ pub fn raster_layer_cached(spec: &LayerSpec, m: &Xform, cw: usize, ch: usize) ->
     }
     let r = raster_layer(spec, m, cw, ch).map(Arc::new);
     let mut c = raster_cache().lock().unwrap_or_else(|e| e.into_inner());
-    if c.len() >= 96
+    let size = |r: &Option<Arc<LayerRaster>>| r.as_ref().map_or(0, |r| r.img.w * r.img.h);
+    let mut held = c.values().map(|v| size(&v.1)).sum::<usize>() + size(&r);
+    while (c.len() >= 96 || held > MAX_CACHED_PIXELS)
         && let Some(k) = c.iter().min_by_key(|(_, v)| v.0).map(|(k, _)| *k)
     {
-        c.remove(&k);
+        held -= c.remove(&k).map_or(0, |v| size(&v.1));
     }
     c.insert(key, (now, r.clone()));
     r
@@ -694,6 +735,8 @@ fn content_bounds(specs: &[LayerSpec]) -> Option<[f64; 4]> {
 /// layers (their `enabled` is false).
 pub fn item_layer_specs(item: &TrackItem, mt: Tick, canvas: (u32, u32)) -> Vec<(usize, LayerSpec)> {
     let (t, u, d) = graphic_time(item, mt);
+    let rolls = item.graphic.as_deref().is_some_and(|m| m.roll.mode != filmcraft_project::RollMode::Off);
+    let glides = rolls || item.effect("motion").is_some_and(|e| e.enabled && e.params.values().any(filmcraft_project::Param::is_animated));
     let mut idx = Vec::new();
     let mut specs = Vec::new();
     for (i, e) in item.effects.iter().enumerate() {
@@ -701,6 +744,9 @@ pub fn item_layer_specs(item: &TrackItem, mt: Tick, canvas: (u32, u32)) -> Vec<(
             && let Some(mut s) = eval_layer(e, t, canvas)
         {
             s.motion = filmcraft_project::text_motion::TextMotion::of(e, t, u.seconds(), d.seconds());
+            if glides {
+                s.animated = Animated::Place;
+            }
             idx.push(i);
             specs.push(s);
         }
@@ -747,7 +793,7 @@ fn draw_specs(specs: &[LayerSpec], m: &Affine, out: &mut Image) {
 
 /// All layers composed into one tight image (for the GPU plan): `(image, x, y)` in output pixels.
 pub fn render_graphic_tight(item: &TrackItem, mt: Tick, canvas: (u32, u32), m: &Affine, w: usize, h: usize) -> Option<(Image, i32, i32)> {
-    let rasters: Vec<Arc<LayerRaster>> =
+    let mut rasters: Vec<Arc<LayerRaster>> =
         item_layer_specs(item, mt, canvas).iter().filter_map(|(_, spec)| raster_layer_cached(spec, &xform(&m.then_apply(&layer_matrix(spec))), w, h)).collect();
     let x0 = rasters.iter().map(|r| r.x).min()?.max(0);
     let y0 = rasters.iter().map(|r| r.y).min()?.max(0);
@@ -755,6 +801,13 @@ pub fn render_graphic_tight(item: &TrackItem, mt: Tick, canvas: (u32, u32), m: &
     let y1 = rasters.iter().map(|r| r.y + r.img.h as i32).max()?.min(h as i32);
     if x1 <= x0 || y1 <= y0 {
         return None;
+    }
+    // a single moving layer is handed over as it is
+    if rasters.len() == 1 && (rasters[0].x, rasters[0].y, rasters[0].x + rasters[0].img.w as i32, rasters[0].y + rasters[0].img.h as i32) == (x0, y0, x1, y1) {
+        match rasters.pop().map(Arc::try_unwrap)? {
+            Ok(r) => return Some((r.img, x0, y0)),
+            Err(shared) => rasters.push(shared),
+        }
     }
     let mut img = Image::new((x1 - x0) as usize, (y1 - y0) as usize);
     for r in &rasters {

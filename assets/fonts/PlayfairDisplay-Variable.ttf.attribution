@@ -1,0 +1,8 @@
+asset:        PlayfairDisplay-Variable.ttf
+title:        PlayfairDisplay Variable (title typeface)
+author:       Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display"
+source:       https://github.com/google/fonts/tree/main/ofl/playfairdisplay
+license:      OFL-1.1
+license-file: assets/fonts/licenses/PlayfairDisplay-OFL.txt
+added:        2026-12-27 by Copilot (agent) for Ayush Sharma
+notes:        Unmodified font file (variable; renamed), embedded via include_bytes! in the text engine (crates/text/src/fonts/bundled.rs) for titles.

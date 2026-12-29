@@ -1,0 +1,8 @@
+asset:        Poppins-Black.ttf
+title:        Poppins Black (title typeface)
+author:       Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
+source:       https://github.com/google/fonts/tree/main/ofl/poppins
+license:      OFL-1.1
+license-file: assets/fonts/licenses/Poppins-OFL.txt
+added:        2026-12-27 by Copilot (agent) for Ayush Sharma
+notes:        Unmodified font file, embedded via include_bytes! in the text engine (crates/text/src/fonts/bundled.rs) for titles.

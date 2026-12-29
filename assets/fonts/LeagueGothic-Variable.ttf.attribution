@@ -1,0 +1,8 @@
+asset:        LeagueGothic-Variable.ttf
+title:        LeagueGothic Variable (title typeface)
+author:       Copyright 2010 The League Gothic Project Authors (https://github.com/theleagueof/league-gothic)
+source:       https://github.com/google/fonts/tree/main/ofl/leaguegothic
+license:      OFL-1.1
+license-file: assets/fonts/licenses/LeagueGothic-OFL.txt
+added:        2026-12-27 by Copilot (agent) for Ayush Sharma
+notes:        Unmodified font file (variable; renamed), embedded via include_bytes! in the text engine (crates/text/src/fonts/bundled.rs) for titles.

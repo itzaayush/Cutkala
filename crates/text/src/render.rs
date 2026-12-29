@@ -13,13 +13,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use skrifa::instance::{LocationRef, Size};
+use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{GlyphId, MetadataProvider};
 
 use crate::fonts::{self, FaceId};
 use crate::layout::{Glyph, Layout};
-use crate::raster::{IDENTITY, Mask, Path, Xform, apply, compose, fill, fill_into, xform_scale};
+use crate::raster::{Edges, IDENTITY, Mask, Path, Xform, apply, compose, fill, fill_into, xform_scale};
 
 /// Slant of synthetic italic (tan 12°).
 pub const SYNTH_ITALIC_SLANT: f32 = 0.2126;
@@ -66,7 +66,7 @@ fn outline(face: FaceId, gid: u32) -> Option<Arc<Vec<Cmd>>> {
     let v = f.font().and_then(|font| {
         let g = font.outline_glyphs().get(GlyphId::new(gid))?;
         let mut rec = Rec(Vec::new());
-        g.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), &mut rec).ok()?;
+        g.draw(DrawSettings::unhinted(Size::unscaled(), f.location()), &mut rec).ok()?;
         Some(Arc::new(rec.0))
     });
     let mut m = c.lock().unwrap_or_else(PoisonError::into_inner);
@@ -191,6 +191,44 @@ pub fn glyph_mask(g: &Glyph, px: f32, frac: f32) -> Option<Arc<GlyphMask>> {
     }
     m.bytes = m.bytes.saturating_add(bytes);
     v
+}
+
+/// How large glyph `g` is drawn under `m` and where it stands: `(size, turn, position)`, the outline
+/// at `size` pixels being turned by `turn` (without a shift). With `snap` that is what [`draw`]
+/// does to still text: quarter pixels across, whole pixels down.
+pub fn glyph_at_rest(g: &Glyph, m: &Xform, snap: bool) -> (f32, Xform, (f32, f32)) {
+    let at = apply(m, g.x, g.y);
+    if !is_axis_uniform(m) {
+        return (g.size, [m[0], m[1], m[2], m[3], 0.0, 0.0], at);
+    }
+    if !snap {
+        return (g.size * m[0], IDENTITY, at);
+    }
+    let phases = f32::from(HORIZONTAL_PHASES);
+    let left = at.0.floor();
+    ((g.size * m[0] * 8.0).round().max(1.0) / 8.0, IDENTITY, (left + ((at.0 - left) * phases).round() / phases, at.1.round()))
+}
+
+/// The outline of glyph `g` for `size` pixels or a little less, whatever its own size: the edges
+/// and the scale that brings them to `size`. Cached, so growing or spreading letters cost no new
+/// outlines.
+pub fn glyph_edges(g: &Glyph, size: f32) -> (Arc<Edges>, f32) {
+    type Key = (FaceId, u32, u32, bool, bool);
+    static C: OnceLock<Mutex<HashMap<Key, Arc<Edges>>>> = OnceLock::new();
+    // twice as fine as needed, so letters stay round when they grow
+    let drawn = (size.max(1.0) * 2.0).log2().ceil().exp2();
+    let key = (g.face, g.id, drawn as u32, g.synth_bold, g.synth_italic);
+    let cache = C.get_or_init(Default::default);
+    if let Some(e) = cache.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
+        return (e.clone(), size / drawn);
+    }
+    let e = Arc::new(Edges::of(&glyph_path(&Glyph { x: 0.0, y: 0.0, size: drawn, ..*g }, &IDENTITY)));
+    let mut c = cache.lock().unwrap_or_else(PoisonError::into_inner);
+    if c.len() >= 8192 {
+        c.clear();
+    }
+    c.insert(key, e.clone());
+    (e, size / drawn)
 }
 
 /// Whether `m` is a uniform positive scale plus translation (the glyph-cache path applies).

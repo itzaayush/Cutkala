@@ -528,3 +528,52 @@ fn style_runs_that_own_no_glyph_cost_no_colour_group() {
     assert!(t.elapsed() < std::time::Duration::from_secs(15), "{:?}", t.elapsed());
     assert!(ink_box(&img).is_some(), "the letter is still drawn");
 }
+
+/// Boxes of words that overlap are one shape: nowhere more opaque than a single box.
+#[test]
+fn overlapping_word_boxes_get_no_darker() {
+    let mut e = new_text_layer("one     two\nthree", Vec2::new(60.0, 80.0), 50.0);
+    for (k, v) in [
+        ("fill", ParamValue::Bool(false)),
+        ("background", ParamValue::Bool(true)),
+        ("background_opacity", ParamValue::Float(50.0)),
+        ("background_size", ParamValue::Float(20.0)),
+        ("background_radius", ParamValue::Float(12.0)),
+    ] {
+        set(&mut e, k, v);
+    }
+    let area = |fit: u32| {
+        let mut e = e.clone();
+        set(&mut e, "background_fit", ParamValue::Choice(fit));
+        let mut img = Image::new(400, 260);
+        render_graphic_layers(&[e], Tick::ZERO, (400, 260), &Affine::IDENTITY, &mut img);
+        let alpha = img.px.iter().skip(3).step_by(4);
+        assert!(alpha.clone().all(|a| *a < 0.501), "fit {fit}");
+        alpha.sum::<f32>()
+    };
+    let [whole, lines, words] = [0, 1, 2].map(area);
+    assert!(whole > lines * 1.05 && lines > words, "{whole} {lines} {words}");
+}
+
+/// Still text of older projects looks as it did before titles could move.
+#[test]
+fn still_text_is_drawn_as_ever() {
+    let looks: [(&[&str], [f64; 3]); 3] = [
+        (&[], [5501.999, 147.719, 114.5295]),
+        (&["stroke", "shadow"], [20166.8056, 150.5732, 117.202]),
+        (&["background", "underline"], [34465.1691, 154.2253, 115.3255]),
+    ];
+    for (on, want) in looks {
+        let mut e = new_text_layer("Still fine\nas ever", Vec2::new(40.3, 100.7), 61.0);
+        on.iter().for_each(|k| set(&mut e, k, ParamValue::Bool(true)));
+        let mut img = Image::new(400, 260);
+        render_graphic_layers(&[e], Tick::ZERO, (400, 260), &Affine::IDENTITY, &mut img);
+        let mut got = [0.0f64; 3];
+        for (i, p) in img.px.chunks_exact(4).enumerate() {
+            let a = f64::from(p[3]);
+            got = [got[0] + a, got[1] + a * (i % 400) as f64, got[2] + a * (i / 400) as f64];
+        }
+        let got = [got[0], got[1] / got[0], got[2] / got[0]];
+        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-4 * b), "{on:?}: {got:?}");
+    }
+}
