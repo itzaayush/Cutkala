@@ -32,6 +32,7 @@ pub mod effects;
 pub(crate) mod fft;
 pub mod loudness;
 pub(crate) mod oversample;
+pub mod beats;
 pub mod remix;
 pub mod resample;
 mod smooth;

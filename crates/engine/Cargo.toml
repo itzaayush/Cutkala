@@ -61,7 +61,7 @@ image = { version = "0.25", default-features = false, features = ["png", "gif"] 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 dirs = "7"
 # Speech models continue where a stopped download ended (craft-asr's own transport starts anew).
-ureq = { version = "3", optional = true }
+ureq = { version = "3", features = ["platform-verifier"], optional = true }
 
 [dev-dependencies]
 filmcraft-testkit = { workspace = true }

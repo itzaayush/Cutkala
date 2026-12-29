@@ -214,6 +214,8 @@ pub(crate) fn fetch(models_dir: &Path, m: &ModelInfo, prog: &filmcraft_export::P
     lock.try_lock().map_err(|_| failed(&"another download of this model is running"))?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(true)
+        // the certificates the computer trusts, as its browser does: also behind a company's proxy
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
         .timeout_connect(Some(std::time::Duration::from_secs(20)))
         .timeout_recv_response(Some(std::time::Duration::from_secs(60)))
         .timeout_per_read(Some(std::time::Duration::from_secs(60)))
