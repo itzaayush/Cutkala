@@ -67,6 +67,7 @@ pub mod header;
 pub mod i18n;
 pub mod jobs;
 pub mod links;
+mod look;
 pub mod menu_model;
 pub mod menus;
 pub mod native_dialogs;

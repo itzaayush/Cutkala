@@ -12,25 +12,15 @@ use craft::theme::{AppDefaults, AppSizes, ComponentSet, ContrastChoice, Mode, Mo
 use craft::theme_store::{Accepted, DirSource, SelectionChange, StoreOptions, SuiteClient, SuiteDir, SuiteWatch};
 use craft::timeline::ui::{HeaderLayout, Letterbox, MarkerNames, MarkerPlacement, SwitchFaces};
 use craft::ui::bars::BreadcrumbLook;
-use craft::ui::buttons::{ActiveLook, LinkLook, PushButtonLook, SwitchTones, TextToggleLook};
-use craft::ui::choice::ChoiceLook;
+use craft::ui::buttons::{LinkLook, PushButtonLook, SwitchTones};
 use craft::ui::contract::{FormControls, HeadCaptionColon, UncaptionedRows};
-use craft::ui::controls::disclosure::DropdownArrow;
-use craft::ui::dialog::{DialogHeaderLook, DialogTitleAlign, PromptLook, RevertAnswerLook, SaveQuestionLook};
+use craft::ui::dialog::RevertAnswerLook;
 use craft::ui::fonts::{EmbeddedFace, Family, FontFetcher, FontRef, I18nScripts, SEMIBOLD, ServedFace, UiFonts};
-use craft::ui::list::{ChosenOption, CommandHighlight};
-use craft::ui::menu::{ContextMenuShortcuts, MenuIcons, ValueMark};
-use craft::ui::patterns::form_dialogs::FormLook;
-use craft::ui::patterns::form_dialogs::{GuideOrientationChoice, OrientationControl, OrientationOrder};
-use craft::ui::patterns::panels::InspectorEmptyLook;
 use craft::ui::rails::FlyoutReleaseAway;
-use craft::ui::runtime::env::{RootEnv, SignSpacing, SystemState};
+use craft::ui::runtime::env::{RootEnv, SystemState};
 use craft::ui::runtime::focus::DialogFocus;
-use craft::ui::sections::{DialogButtonLook, DialogFooterLook, SectionHeaderLook};
-use craft::ui::style::{HandleHover, InlineHover, ModalBackdrop};
-use craft::ui::tabs::{DialogTabLook, DocumentTabLook};
+use craft::ui::style::HandleHover;
 use craft::ui::text::{NumberLook, NumberPrecision};
-use craft::ui::value_drag::DialLook;
 use filmcraft_engine::settings::{AppearancePrefs, DEFAULT_HIGHLIGHT};
 use serde::Deserialize as _;
 
@@ -56,7 +46,7 @@ const JBMONO: &str = "jbmono";
 
 /// The app's size overrides (`sizes.json`), parsed once; a bad file is logged and ignored
 /// (`sizes_json_parses` fails CI on one).
-static SIZES: LazyLock<Arc<AppSizes>> = LazyLock::new(|| Arc::new(AppSizes::parse_or_default(include_bytes!("sizes.json"))));
+static SIZES: LazyLock<Arc<AppSizes>> = LazyLock::new(|| Arc::new(AppSizes::parse_or_default(&std::env::var("CUTKALA_SIZES").ok().and_then(|p| std::fs::read(p).ok()).unwrap_or_else(|| include_bytes!("sizes.json").to_vec()))));
 
 /// The craft-fonts faces this build embedded (empty without `CRAFT_FONTS_DIR`), as the font stack
 /// takes them.
@@ -103,7 +93,11 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     };
     let slot = chosen.theme.slot(mode);
     let theme = if slot.is_app_default() { defaults.theme.slot(mode).clone() } else { slot.clone() };
-    let mut env = RootEnv::new().mode(chosen.mode).contrast(chosen.contrast).density(chosen.size).theme(theme).set(chosen.set).accent(accent(highlight));
+    let mut env = RootEnv::new().mode(chosen.mode).contrast(chosen.contrast).density(chosen.size).theme(theme.clone()).set(chosen.set);
+    if let Some(ours) = crate::look::theme_for(&theme, mode == Mode::Dark) {
+        env = env.library_theme(ours);
+    }
+    env = env.accent(accent(highlight));
     env.motion = chosen.motion;
     env.text_size = chosen.text_size;
     env.sizes = Arc::clone(&SIZES);
@@ -112,26 +106,15 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     env.dialog_focus = DialogFocus::Unfocused;
     // Production's pages and canvases stand on a plain surface, with no pattern over the surround.
     env.canvas_pattern = false;
-    env.values.set(DocumentTabLook::Underline);
     // Production titled a group of options with a bare bold caption (Working Color Space, Synchronize Point, Audio,
     // Camera Names); Interpret's one plain caption with a colon follows that one way.
     env.values.set(HeadCaptionColon::Bare);
-    // A dialog's categories are filled tabs, apart from the underlined tabs of the panels.
-    env.values.set(DialogTabLook::Filled);
-    // Production's Add Guide offered the orientation as radio buttons, Vertical first.
-    env.values.set(GuideOrientationChoice::new(OrientationControl::Radios, OrientationOrder::VerticalFirst));
-    // Production's safe graphics notice was a small window: its title in the body weight over the message, a little
-    // more room above the buttons, and the buttons in the field's well with its edge.
-    env.values.set(craft::ui::notices::NoticeCardLook::Window);
     // The status bar's message reads small and quiet under the panels.
     env.values.set(craft::ui::bars::StatusMessageLook::Caption);
-    // Production's Events rows lay straight on the panel, with no well under them.
-    env.values.set(craft::ui::list::LogListLook::Plain);
     // Production's gap between docked panels was plain at rest, its line showing only under the pointer.
     env.values.set(craft::ui::docking::SplitterRest::Clear);
     env.values.set(NumberPrecision::Stepped);
-    // Production wrote a space before its percent and degree signs, as before its other units ("100 %", "0.0 °").
-    env.values.set(SignSpacing::Spaced);
+    env.values.set(craft::ui::style::TrackFill::Accent);
     env.values.set(MarkerNames::Tooltip);
     // Production drew the marker flags in the Timeline's ruler and on the monitors' scrub bars, over the work-area bar's
     // top edge, where a press took the marker (L-marker).
@@ -140,20 +123,10 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     env.values.set(Letterbox::Surface);
     // Each scope's plot fills its cell, its name over the plot.
     env.values.set(craft::imaging::ui::ScopeCells::Plot);
-    // Production's vectorscopes: a ring ticked in degrees, a half ring and the axes, hairline targets.
-    env.values.set(craft::imaging::ui::VectorscopeGraticule::Degrees);
     // Production's monitor rulers wrote their left numbers upright, cut at the strip's edge.
     env.values.set(craft::ui::canvas::RulerNumbers::Upright);
     // Production's canvases showed no values beside the pointer while a shape was drawn or moved.
     env.values.set(craft::ui::canvas::ShowReadouts(false));
-    // The timeline's and the monitors' zoom bars had a round grip at each end of the thumb.
-    env.values.set(craft::ui::style::ZoomEnds::Grips);
-    // Production's scroll areas showed a solid bar, its thumb the bar's whole thickness on a tinted track, at rest too.
-    env.values.set(craft::ui::style::ScrollBarRest::Solid);
-    // Production's sliders showed the groove alone, with no fill up to the thumb.
-    env.values.set(craft::ui::style::TrackFill::Plain);
-    // Production's colour wells were desktop colour buttons, wider than high (Effect Controls, Label Colors).
-    env.values.set(craft::ui::choice::SwatchWidth::Wide);
     // Production wrote a colour's hex with its '#' in the field ("#2f6bdf").
     env.values.set(craft::ui::text::HexPrefix::Hash);
     // Its hex field asked for six digits: three ("FF8") were no colour yet.
@@ -175,8 +148,6 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     env.values.set(HeaderLayout::LabelTarget);
     // Production's path names its current place in the plain text of its ancestors.
     env.values.set(BreadcrumbLook::Plain);
-    // Production's start page stands a page margin from the window's edges (q842).
-    env.values.set(craft::ui::shell::GreetingInset::PageMargin);
     // Production's menus and pick lists opened from the status bar's and the monitors' small controls had the rows of
     // every other menu, not the small controls' (row 1832).
     env.values.set(craft::ui::runtime::env::LayerSize::Root);
@@ -186,63 +157,16 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     // A row counts a column or a captioned field in it at the width it asks for, so a narrow bin footer moves its
     // actions below its view modes and slider rather than past the panel's edge.
     env.values.set(craft::ui::layout::RowUnitCount::Asked);
-    // Production's Project list kept the label chips in a strip of their own before the Name column, so a name had the
-    // column's whole width.
-    env.values.set(craft::ui::table::LabelChips::Strip);
-    // Production's inspectors with nothing selected show only their quiet message in the middle, with no header.
-    env.values.set(InspectorEmptyLook::Caption);
-    // An icon toggle or a segment that is on shows the pressed fill with its glyph in the text colour, as most of
-    // FilmCraft's toggles and switchers did.
-    env.values.set(ActiveLook::Pressed);
-    // A toggle with a text label that is on (a pinned edge, Comparison View) is a solid accent tile with its label in
-    // the ink that reads on it, and its label alone while off, as production's labelled toggles were.
-    env.values.set(TextToggleLook::new(ActiveLook::Solid).flat());
-    // Production's controls: check boxes and radio buttons a dark well whose mark alone shows the state, small filled
-    // buttons, numbers written with their unit in the interface face, the filled dropdown triangle, a grey menu
-    // highlight, the chosen entry of an open choice list filled with the accent (egui's selection) where a list's
-    // selected rows stay grey, dialogs with a centred title over an undimmed window, form headings in plain text with
-    // their notes muted, a form's check boxes and uncaptioned rows at the row start, under the captions, and a form's
-    // selects and text fields filling the width their captions leave.
-    env.values.set(ChoiceLook::Well);
-    env.values.set(ChosenOption::Accent);
     env.values.set(PushButtonLook::Filled);
-    env.values.set(DialogButtonLook::Filled);
     env.values.set(NumberLook::Inline);
-    env.values.set(DropdownArrow::Triangle);
-    env.values.set(CommandHighlight::Hover);
-    env.values.set(DialogTitleAlign::Centre);
-    // Production's dialogs were egui windows: the title on a title bar of the hover fill with a rule under it across the
-    // window, the body a row under it, and Cancel then OK at the start of the foot, OK in the look of the others.
-    env.values.set(DialogHeaderLook::Band);
-    env.values.set(DialogFooterLook::Start);
-    // Production's dials (the mixer's pan knobs): an open ring and a pointer in its ink, brighter under the pointer.
-    env.values.set(DialLook::Ring);
-    env.values.set(ModalBackdrop::Clear);
-    env.values.set(FormLook::Plain);
     env.values.set(UncaptionedRows::Start);
-    // Production's hot numbers took no hover fill: the pointer lit their text and underlined it (L-sync7a).
-    env.values.set(InlineHover::Plain);
     env.values.set(FormControls::Fill);
-    // Production's right-click menus show no shortcut column; its menu bar's menus do.
-    env.values.set(ContextMenuShortcuts::Hidden);
-    // Production's menus are text only: no row shows an icon (row 240).
-    env.values.set(MenuIcons::Hidden);
-    // A value menu marks its current value with the chosen option's fill and no glyph, as production's did.
-    env.values.set(ValueMark::Fill);
     // FilmCraft's panels, windows and wells take the theme's colours: egui's own style follows the theme.
     env.values.set(craft::ui::runtime::egui::style::EguiStyle::Theme);
     // A focused part takes Delete only when it declares it, so Delete after a click on a timeline clip stays the app's command.
     env.values.set(craft::ui::runtime::focus::DeleteRouting::Declared);
-    // Production's Project panel set its header rows tight under the tabs and its footer against the list.
-    env.values.set(craft::browse::ui::MediaBinChrome::Tight);
     // Production's History greyed the steps Redo would bring back in its weak ink, far below the done steps.
     env.values.set(craft::ui::patterns::panels::RedoStepInk::Disabled);
-    // Production's section headers were one wide button a control high: the whole row took the hover fill.
-    env.values.set(SectionHeaderLook::Row);
-    // Production's prompts were message boxes apart from its form dialogs: the title at the start, roomier, wider.
-    env.values.set(PromptLook::Message);
-    // Its save question (Save Project) was one of its form dialogs, the title on the centre (row 1582).
-    env.values.set(SaveQuestionLook::Dialog);
     // Its Revert question was a plain No beside an accented Yes, with nothing focused (row 1840).
     env.values.set(RevertAnswerLook::Accent);
     // A drag-opened tool flyout stays open when the press is released away from it, as production's.
@@ -253,16 +177,8 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     env.values.set(craft::ui::patterns::presets::BuiltInMark::Untagged);
     // Production's Label Color Presets row ended with Delete, after the file buttons.
     env.values.set(craft::ui::patterns::presets::NamedPresetIconOrder::DeleteLast);
-    // Production drew a disabled primary button (Add to timeline with no text) as a disabled plain one (q836).
-    env.values.set(craft::ui::style::DisabledSolidLook::Neutral);
-    // Production's voice-over card said its phase words ('● Recording', 'Post-roll') at 20 px, the 14 px title at 143%.
-    env.values.set(craft::ui::display::StatusCardTitleSize::new(143));
-    // Production's Progress panel ended a running job's bar with a cross a tool glyph wide, in the icon ink.
-    env.values.set(craft::timeline::ui::JobCancelGlyph::Large);
     // Production's job status read 'Exporting… 40%' before its bar, then the cancel cross.
     env.values.set(craft::ui::bars::StatusProgressLayout::Caption);
-    // Production's menus set a row's shortcut at its label's size, as a native menu does.
-    env.values.set(craft::ui::menu::MenuShortcutType::Label);
     // Its pick lists headed a group with a muted caption, as its menus did.
     env.values.set(craft::ui::pickers::PickListHeading::Caption);
     // A dialog's paragraphs ran across the width other content gave the dialog, not the line length.
@@ -283,11 +199,6 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     // Production's transport: its own media glyphs, larger than a tool strip's on roomier buttons set apart, lit toggles in
     // the accent ink, a More menu when narrow.
     env.values.set(craft::timeline::ui::TransportLook::Media);
-    // Production's meters: a green that shades up to the warning level, one black well holding the bars and the small
-    // faint scale, the names centred under the bars and the loudness values in figures against the readout's end.
-    env.values.set(craft::audio::ui::meter::MeterLook::Video);
-    // Production's export queue: names wrap over the status, Up, Down, Cancel or Retry and Remove under each item.
-    env.values.set(craft::timeline::ui::RenderQueueLook::Stacked);
     // Production's property graphs drew a dragged key where the pointer took it, reading its value, until the drop.
     env.values.set(craft::timeline::ui::GraphKeyDrag::Preview);
     // Production's keyframes: small grey diamonds, filled-triangle navigators, an accent diamond at a key, a stopwatch.

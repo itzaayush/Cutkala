@@ -357,11 +357,11 @@ impl FilmcraftApp {
         // the panel menu button is production's ≡. The focused panel's group is outlined, as
         // production framed it.
         let config = DockConfig::default()
-            .tab_look(PanelTabLook::Underline)
+            .tab_look(PanelTabLook::Pill)
             .panel_menu_icon(craft::behavior::IconId::new("menu"))
             // The three-line mark at the icon size, as production's 12 × 9 hamburger beside the tabs.
             .panel_menu_glyphs(craft::ui::style::GlyphRole::Tool)
-            .current_outline(true)
+            .current_outline(false)
             // Production's panel menus opened with Close Panel, Undock Panel and Maximize Frame, then the panel's rows.
             .menu_order(craft::ui::docking::DockMenuOrder::DockFirst)
             .side_edge_zones(true)
@@ -392,6 +392,7 @@ impl FilmcraftApp {
             previous_program,
             scopes_ran_early: false,
             program_visited: false,
+            bodies: Vec::new(),
         };
         let mut area = DockArea::new(DOCK_KEY, Bind::given(workspace), &specs, &mut panels, config).current_panel(focused);
         if let Some(panel) = maximized {
@@ -409,7 +410,11 @@ impl FilmcraftApp {
         for (panel, mut child, rect) in std::mem::take(&mut panels.deferred_scopes) {
             panels::show(panels.app, &mut child, panel, rect);
         }
-        let FilmPanels { seq_events, scopes_ran_early, .. } = panels;
+        let FilmPanels { seq_events, scopes_ran_early, bodies, .. } = panels;
+        let header = craft::ui::runtime::env::Env::of(&child).tokens.tokens().size.panel_header;
+        for body in bodies {
+            crate::look::round_card(&child, Rect::from_min_max(body.min - egui::vec2(0.0, header), body.max));
+        }
         // Scopes that ran before Program saw the last pass's selection: draw them again once it changed.
         if scopes_ran_early && previous_program != (self.program_shown, self.program_plan_requested) {
             ctx.request_repaint();
@@ -577,6 +582,8 @@ struct FilmPanels<'a> {
     active: Option<u64>,
     /// What the sequence tabs reported this pass.
     seq_events: Vec<DocumentTabsEvent<u64>>,
+    /// The bodies of the docked panels shown this pass.
+    bodies: Vec<Rect>,
 }
 
 impl FilmPanels<'_> {
@@ -612,6 +619,9 @@ impl DockPanels<PanelKind> for FilmPanels<'_> {
     fn body(&mut self, panel: &PanelKind, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
         crate::framework::app_style(ui);
         let rect = ui.max_rect();
+        if self.app.ui.dock.is_docked(*panel) && !ui.is_sizing_pass() {
+            self.bodies.push(rect);
+        }
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt(("panel", panel.id())));
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
         // The Timeline is FilmCraft's document view: Tab stays in egui for it; the edit chords run as commands.
