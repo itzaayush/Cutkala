@@ -82,6 +82,7 @@ pub mod sequence_tabs;
 mod shuttle;
 pub mod source_playback;
 pub mod state;
+mod strips;
 pub mod updates_ui;
 mod value_edit;
 pub mod widgets;

@@ -4,11 +4,13 @@ Usage: python playback.py <config> [scenario ...]
   laptop   all cores, NVIDIA graphics
   m2nv     M2-like cores (4 fast + 4 small), NVIDIA graphics (stronger than an M2)
   m2intel  M2-like cores, Intel graphics (weaker than an M2)
+Put the word "scrub" before the scenarios to only scrub.
 
 Set CUTKALA_SAMPLES to the folder with the test clips, and CUTKALA_APP to test another build.
 """
 
 import json
+import math
 import os
 import random
 import statistics
@@ -115,42 +117,74 @@ def _get(o, keys):
     return o
 
 
-def scrub(app, name, jumps=25):
+def scrub(app, name, jumps=40, moves=240):
+    """Jump about, then drag: how long until a picture for the new spot, and until its exact frame?"""
     layers, speed, res = SCENARIOS[name]
     reel(app, layers, speed)
     app.call("ui.set", {"playbackRes": res})
-    rng, waits, late = random.Random(7), [], 0
+    deadline = time.time() + 30
+    while _strips(app)["waiting"] and time.time() < deadline:
+        time.sleep(0.1)
+    time.sleep(1)
+    rng, first, exact, late = random.Random(7), [], [], 0
     for _ in range(jumps):
-        frame = rng.randrange(0, 13 * 30)
+        frame, seen = rng.randrange(0, 12 * 30), None
         t = time.time()
         app.cmd("playhead.set", {"frame": frame})
         while time.time() - t < 6:
             m = app.stats()["monitor"]
+            if seen is None and frame in (m["frame"], m.get("stripFrame")):
+                seen = time.time() - t
             if m["frame"] == frame:
                 break
         else:
             late += 1
-        waits.append((time.time() - t) * 1000)
-    waits.sort()
-    pick = lambda q: round(waits[min(len(waits) - 1, int(q * len(waits)))])
-    return {"scenario": name, "jumps": jumps, "median ms": pick(0.5), "95% ms": pick(0.95), "never arrived": late,
-            "mean ms": round(statistics.mean(waits))}
+        exact.append((time.time() - t) * 1000)
+        first.append((seen or 6) * 1000)
+        time.sleep(0.25)
+    # A drag: a new spot each display refresh. A move is answered once a picture for it, or for a later one, shows.
+    asked, answered = [], {}
+    for i in range(moves):
+        frame = round((0.5 - 0.5 * math.cos(i / moves * 4 * math.pi)) * 11 * 30) + i % 2
+        app.cmd("playhead.set", {"frame": frame})
+        asked.append((time.time(), frame))
+        m = app.stats()["monitor"]
+        now = time.time()
+        for j in range(i, -1, -1):
+            if asked[j][1] in (m["frame"], m.get("stripFrame")):
+                for k in range(j, -1, -1):
+                    if k in answered:
+                        break
+                    answered[k] = (now - asked[k][0]) * 1000
+                break
+        time.sleep(max(0, asked[i][0] + 1 / 60 - time.time()))
+    drag = [answered.get(i, 6000.0) for i in range(moves - 10)]
+    pick = lambda v, q: round(sorted(v)[min(len(v) - 1, int(q * len(v)))])
+    return {"scenario": name, "jumps": jumps, "picture median ms": pick(first, 0.5), "picture 95% ms": pick(first, 0.95),
+            "exact median ms": pick(exact, 0.5), "exact 95% ms": pick(exact, 0.95), "never arrived": late,
+            "drag picture median ms": pick(drag, 0.5), "drag picture 95% ms": pick(drag, 0.95), "strips": _strips(app)}
+
+
+def _strips(app):
+    return app.stats()["frames"].get("strips") or {"ready": 0, "waiting": 0}
 
 
 def main():
-    config, wanted = sys.argv[1], sys.argv[2:] or list(SCENARIOS)
+    config, wanted = sys.argv[1], sys.argv[2:]
+    only_scrub = wanted[:1] == ["scrub"]
+    wanted = wanted[only_scrub:] or list(SCENARIOS)
     out = {"config": config, "playback": [], "scrub": []}
     app = App(EXE, os.path.join(OUT, "profile"), **CONFIGS[config])
     try:
         app.call("ui.resize", {"width": 1700, "height": 1000})
-        for name in wanted:
+        for name in [] if only_scrub else wanted:
             try:
                 r = play(app, name)
             except RuntimeError as e:
                 r = {"scenario": name, "error": str(e)[:300]}
             out["playback"].append(r)
             print(json.dumps(r), flush=True)
-        for name in ("4K60 plain", "4K60 LUT", "HDR phone LUT"):
+        for name in ("4K60 plain", "4K60 LUT", "HDR phone LUT", "H.265 phone plain", "H.265 phone LUT"):
             if name in wanted:
                 r = scrub(app, name)
                 out["scrub"].append(r)

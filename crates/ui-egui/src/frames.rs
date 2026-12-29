@@ -39,6 +39,25 @@ pub enum Target {
     /// flattened over black, and the monitors' Transparency Grid and Alpha display mode need the
     /// frame's alpha.
     SequenceLive(ItemId),
+    /// [`Target::SequencePlan`] and [`Target::Item`] drawn from the clips' strips
+    /// ([`crate::strips`]): the picture nearest to the key's frame, shown while that one decodes.
+    SequenceStrip(ItemId, filmcraft_render::plan::DeviceCaps),
+    ItemStrip(ItemId),
+}
+
+impl Target {
+    /// The strip picture that stands in for this target's frames.
+    pub fn strip(self) -> Option<Target> {
+        match self {
+            Target::SequencePlan(seq, caps) => Some(Target::SequenceStrip(seq, caps)),
+            Target::Item(item) => Some(Target::ItemStrip(item)),
+            _ => None,
+        }
+    }
+
+    pub fn is_strip(self) -> bool {
+        matches!(self, Target::SequenceStrip(..) | Target::ItemStrip(_))
+    }
 }
 
 /// Item jobs at this priority or a larger number are background work: thumbnails of the Project
@@ -187,6 +206,10 @@ struct Shared {
     thumbnail_resume: Mutex<Option<Instant>>,
     /// The cancel flag of the background job last started ([`FrameServer::yield_thumbnails`]).
     thumbnail_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    strips: crate::strips::Strips,
+    /// The strip picture finished last, whether it could be drawn or not.
+    strip_done: Mutex<Option<FrameKey>>,
+    strip_cv: Condvar,
 }
 
 /// Cumulative frame-job statistics (`perf.stats`): cheap enough to keep on all the time.
@@ -422,6 +445,8 @@ struct PlanCache {
 impl PlanCache {
     const MAX: usize = 96;
     const BUDGET: usize = 1 << 30;
+    /// Strip pictures kept: a drag asks for one per refresh and shows the newest.
+    const STRIPS: usize = 8;
 
     fn get(&mut self, k: &FrameKey) -> Option<Arc<GpuPlan>> {
         self.clock += 1;
@@ -438,6 +463,13 @@ impl PlanCache {
         self.bytes += b;
         if let Some((_, _, old)) = self.map.insert(k, (Arc::new(p), self.clock, b)) {
             self.bytes -= old;
+        }
+        if k.target.is_strip() {
+            let mut strips: Vec<(u64, FrameKey)> = self.map.iter().filter(|(k, _)| k.target.is_strip()).map(|(k, v)| (v.1, *k)).collect();
+            strips.sort_unstable_by_key(|x| std::cmp::Reverse(x.0));
+            for (_, k) in strips.into_iter().skip(Self::STRIPS) {
+                self.bytes -= self.map.remove(&k).map_or(0, |v| v.2);
+            }
         }
         if self.map.len() > Self::MAX || self.bytes > Self::BUDGET {
             let mut v: Vec<(u64, FrameKey, usize)> = self.map.iter().map(|(k, v)| (v.1, *k, v.2)).collect();
@@ -692,6 +724,9 @@ fn preroll_frames(frame: i64, step: i64) -> impl Iterator<Item = i64> {
 /// need on release.
 pub const SCRUB_KEEP_S: f64 = 2.0;
 
+/// The longest the UI pass waits for a strip picture it asked for ([`FrameServer::request_strip`]).
+const STRIP_WAIT: Duration = Duration::from_millis(5);
+
 /// How many revisions behind the project a playing monitor's picture may be while the frame due
 /// is not ready at the current one (#1673). A value dragged during playback makes a revision per
 /// UI pass, so no frame was ever ready at the current revision and the picture froze until the
@@ -848,7 +883,7 @@ impl FrameServer {
     /// queue (what a backlog looks like to the UI, for tests; on the web the UI pass runs them with
     /// [`FrameServer::pump`]). The scheduling still plans for at least one worker.
     pub fn new(pool: Arc<MediaPool>, services: Arc<dyn Services>, previews: Arc<PreviewStore>, workers: usize) -> Self {
-        let shared = Arc::new(Shared {
+        let shared = Arc::new_cyclic(|me: &std::sync::Weak<Shared>| Shared {
             queue: Mutex::new(VecDeque::new()),
             cv: Condvar::new(),
             done: Mutex::new(Cache { map: HashMap::new(), bytes: 0, budget: 768 << 20, clock: 0, on_screen: VecDeque::new(), playing: VecDeque::new() }),
@@ -866,6 +901,12 @@ impl FrameServer {
             thumbnail_busy: AtomicBool::new(false),
             thumbnail_resume: Mutex::new(None),
             thumbnail_cancel: Mutex::new(None),
+            strips: {
+                let me = me.clone();
+                crate::strips::Strips::new(move || me.upgrade().is_some_and(|sh| thumbnail_wait(&sh).is_some()))
+            },
+            strip_done: Mutex::new(None),
+            strip_cv: Condvar::new(),
         });
         let repaint: Arc<Mutex<Option<egui::Context>>> = Arc::new(Mutex::new(None));
         // exactly `workers` threads: a server of none keeps its queue (a backlog, for tests), where
@@ -953,7 +994,7 @@ impl FrameServer {
     /// Whether the exact frame (image or plan) is ready.
     pub fn is_ready(&self, k: &FrameKey) -> bool {
         match k.target {
-            Target::SequencePlan(..) => self.shared.plans.lock().unwrap_or_else(PoisonError::into_inner).map.contains_key(k),
+            Target::SequencePlan(..) | Target::SequenceStrip(..) => self.shared.plans.lock().unwrap_or_else(PoisonError::into_inner).map.contains_key(k),
             _ => self.shared.done.lock().unwrap_or_else(PoisonError::into_inner).map.contains_key(k),
         }
     }
@@ -1038,6 +1079,50 @@ impl FrameServer {
     pub fn request_in_view(&self, key: FrameKey, time: Tick, scale: f32, project: &Arc<Project>, view: u32) {
         let view = view.min(SHARED_VIEW - 1);
         self.request_job(FrameRequest { key, time, scale, project, priority: 0, prefetch: false, scrub: true, catch_up: None, view, shown: true, due: None });
+    }
+
+    /// Have strips made for the project's clips ([`crate::strips`]), kept under `folder`.
+    pub(crate) fn want_strips(&self, project: &Arc<Project>, folder: impl FnOnce() -> Option<std::path::PathBuf>) {
+        self.shared.strips.want(project, &self.pool, &self.services, folder);
+    }
+
+    /// (strips ready, being made or waiting, bytes they take).
+    pub fn strip_counts(&self) -> (usize, usize, usize) {
+        self.shared.strips.counts()
+    }
+
+    /// Ask for the strip picture that stands in for the frame `exact`, and return its key. Only the
+    /// newest one asked for of a picture waits; it is drawn ahead of everything else.
+    pub fn request_strip(&self, exact: FrameKey, time: Tick, scale: f32, project: &Arc<Project>) -> Option<FrameKey> {
+        let key = FrameKey { target: exact.target.strip()?, ..exact };
+        if self.is_ready(&key) {
+            return Some(key);
+        }
+        let mut q = self.shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        let finished = *self.shared.strip_done.lock().unwrap_or_else(PoisonError::into_inner) == Some(key);
+        if finished || self.shared.in_flight.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|(k, ..)| *k == key) {
+            return Some(key);
+        }
+        q.retain(|j| j.key.target != key.target);
+        q.push_front(Job {
+            key,
+            queued: Instant::now(),
+            cancel: Default::default(),
+            prefetch: false,
+            catch_up: None,
+            time,
+            scale,
+            project: project.clone(),
+            prio: 0,
+            view: 0,
+            due: None,
+        });
+        drop(q);
+        self.shared.cv.notify_one();
+        // Drawing it takes a millisecond or two: waiting for that shows it in this pass, not the next.
+        let done = self.shared.strip_done.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = self.shared.strip_cv.wait_timeout_while(done, STRIP_WAIT, |done| *done != Some(key));
+        Some(key)
     }
 
     fn request_job(&self, request: FrameRequest<'_>) {
@@ -1623,6 +1708,12 @@ fn run_job(sh: &Shared, job: &Job, pool: &Arc<MediaPool>, services: &Arc<dyn Ser
                     if job.cancel.load(Ordering::Relaxed) {
                         return false;
                     }
+                    if job.key.target.is_strip() {
+                        strip_job(sh, job, pool, services);
+                        *sh.strip_done.lock().unwrap_or_else(PoisonError::into_inner) = Some(job.key);
+                        sh.strip_cv.notify_all();
+                        return false;
+                    }
                     if let Target::SequencePlan(seq, caps) = job.key.target {
                         let (plan, pv) = plan_job(job, seq, caps, pool, services, previews);
                         loading = filmcraft_media::pending::take();
@@ -1726,6 +1817,32 @@ fn provider(job: &Job, pool: &Arc<MediaPool>, services: &Arc<dyn Services>) -> J
     JobProvider { inner: pool.provider(job.project.clone(), services.clone()) }
 }
 
+/// Draw a strip picture ([`FrameServer::request_strip`]). A frame with a clip whose strip is not
+/// made yet gives none.
+fn strip_job(sh: &Shared, job: &Job, pool: &Arc<MediaPool>, services: &Arc<dyn Services>) {
+    let provider =
+        crate::strips::StripProvider { inner: pool.provider(job.project.clone(), services.clone()), strips: &sh.strips, missing: AtomicBool::new(false) };
+    let whole = || !provider.missing.load(Ordering::Relaxed);
+    match job.key.target {
+        Target::SequenceStrip(seq, caps) => {
+            let opts = filmcraft_render::RenderOptions { scale: job.scale, captions: true, ..Default::default() };
+            let plan = filmcraft_render::plan::plan_frame(&job.project, seq, job.time, opts, caps, &provider);
+            if whole() {
+                let prepared = filmcraft_gpu::prepare_with(&plan, sh.raw16.load(Ordering::Relaxed));
+                sh.plans.lock().unwrap_or_else(PoisonError::into_inner).insert(job.key, GpuPlan { plan, prepared, from_preview: false });
+            }
+        }
+        Target::ItemStrip(item) => {
+            let img = filmcraft_render::render_item(&job.project, item, job.time, job.scale, &provider);
+            if let Some(img) = img.filter(|_| whole()) {
+                let rgba = Rgba { w: img.w, h: img.h, px: img.over_black_with_alpha_rgba8() };
+                sh.done.lock().unwrap_or_else(PoisonError::into_inner).insert(job.key, Arc::new(rgba));
+            }
+        }
+        _ => {}
+    }
+}
+
 fn plan_job(
     job: &Job,
     seq: ItemId,
@@ -1797,6 +1914,7 @@ fn render_job(job: &Job, pool: &Arc<MediaPool>, services: &Arc<dyn Services>, pr
         Target::MulticamAngle(item, angle) => {
             filmcraft_render::multicam::render_angle_thumbnail(&job.project, item, angle as usize, job.time, job.scale, &provider)
         }
+        Target::SequenceStrip(..) | Target::ItemStrip(_) => return None,
     };
     if job.cancel.load(Ordering::Relaxed) {
         return None;
