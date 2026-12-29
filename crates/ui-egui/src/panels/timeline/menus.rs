@@ -247,6 +247,7 @@ fn separated(groups: Vec<Vec<Node>>) -> Vec<Node> {
 /// The submenu of speeds: rows of `clip.speedDuration`.
 const QUICK_SPEED: &str = "clip.speed";
 
+/// What is used every day, short enough for a 13-inch screen; the rest is in [`CLIP_SUBMENUS`].
 pub(crate) const CLIP_MENU: &[&[(&str, &str)]] = &[
     &[
         ("Cut", "edit.cut"),
@@ -256,36 +257,53 @@ pub(crate) const CLIP_MENU: &[&[(&str, &str)]] = &[
         ("Clear", "edit.clear"),
         ("Ripple Delete", "edit.rippleDelete"),
     ],
-    &[("Steady", "picture.steady"), ("Remove Background", "picture.background")],
-    &[("Edit Original", "edit.editOriginal"), ("Replace With Clip From Source Monitor", "clip.replaceFromSource")],
-    &[
-        ("Enable", "clip.enable"),
-        ("Link", "clip.link"),
-        ("Group", "clip.group"),
-        ("Ungroup", "clip.ungroup"),
-        ("Synchronize…", "clip.synchronize"),
-        ("Merge Clips…", "clip.mergeClips"),
-        ("Nest…", "clip.nest"),
-        ("Make Subsequence", "sequence.makeSubsequence"),
-        ("Reveal Nested Sequence", "sequence.revealNested"),
-        ("Multi-Camera", "clip.multicam"),
-    ],
-    &[("Label", "edit.label")],
-    &[("Add Marker", "markers.add")],
+    &[("Speed", QUICK_SPEED), ("Speed/Duration…", "clip.speedDuration"), ("Freeze Frame", "menu.freeze")],
+    &[("Steady", "picture.steady"), ("Remove Background", "picture.background"), ("Fill frame", "clip.fillFrame"), ("Fit to frame", "clip.fitToFrame")],
     &[("Cross Dissolve on Cuts", "sequence.dissolveCuts"), ("Dip to Black on Cuts", "sequence.dipCuts")],
-    &[("Speed", QUICK_SPEED), ("Speed/Duration…", "clip.speedDuration"), ("Scene Edit Detection…", "clip.sceneEditDetection")],
-    &[("Lower Music Under Speech", "essentialSound.duckMusic")],
-    &[("Find Beats", "beats.find"), ("Cut at Beats", "beats.split"), ("Cut to the Beat", "beats.cutTo")],
-    &[
-        ("Frame Hold Options…", "clip.frameHoldOptions"),
-        ("Add Frame Hold", "clip.frameHold"),
-        ("Insert Frame Hold Segment", "clip.insertFrameHoldSegment"),
-        ("Field Options…", "clip.fieldOptions"),
-        ("Scale to Frame Size", "clip.scaleToFrameSize"),
-        ("Fit to frame", "clip.fitToFrame"),
-        ("Fill frame", "clip.fillFrame"),
-    ],
-    &[("Reveal in Project", "clip.revealInProject"), ("Join Through Edits", "sequence.joinThroughEdits")],
+    &[("Music and Beats", "menu.music"), ("Group and Nest", "menu.group"), ("Label", "edit.label")],
+    &[("Enable", "clip.enable"), ("Link", "clip.link"), ("Add Marker", "markers.add"), ("More", "menu.more")],
+];
+
+/// The submenus of [`CLIP_MENU`], by the command id that stands for them there.
+pub(crate) const CLIP_SUBMENUS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "menu.freeze",
+        &[("Add Frame Hold", "clip.frameHold"), ("Insert Frame Hold Segment", "clip.insertFrameHoldSegment"), ("Frame Hold Options…", "clip.frameHoldOptions")],
+    ),
+    (
+        "menu.music",
+        &[
+            ("Find Beats", "beats.find"),
+            ("Cut at Beats", "beats.split"),
+            ("Cut to the Beat", "beats.cutTo"),
+            ("Lower Music Under Speech", "essentialSound.duckMusic"),
+        ],
+    ),
+    (
+        "menu.group",
+        &[
+            ("Group", "clip.group"),
+            ("Ungroup", "clip.ungroup"),
+            ("Nest…", "clip.nest"),
+            ("Make Subsequence", "sequence.makeSubsequence"),
+            ("Reveal Nested Sequence", "sequence.revealNested"),
+            ("Synchronize…", "clip.synchronize"),
+            ("Merge Clips…", "clip.mergeClips"),
+            ("Multi-Camera", "clip.multicam"),
+            ("Join Through Edits", "sequence.joinThroughEdits"),
+        ],
+    ),
+    (
+        "menu.more",
+        &[
+            ("Reveal in Project", "clip.revealInProject"),
+            ("Edit Original", "edit.editOriginal"),
+            ("Replace With Clip From Source Monitor", "clip.replaceFromSource"),
+            ("Scene Edit Detection…", "clip.sceneEditDetection"),
+            ("Scale to Frame Size", "clip.scaleToFrameSize"),
+            ("Field Options…", "clip.fieldOptions"),
+        ],
+    ),
 ];
 
 /// The clip menu for the right-clicked `clip`, or for the time area away from the clips: every row of [`CLIP_MENU`]
@@ -298,45 +316,46 @@ fn clip_nodes(app: &FilmcraftApp, clip: Option<ClipId>) -> Vec<Node> {
     // Unlink when any selected clip is linked, as the command and the Clip menu say (#1103)
     let linked = filmcraft_engine::commands::link_unlinks(&app.session, selection);
     let any = !selection.is_empty();
-    let groups = CLIP_MENU
-        .iter()
-        .map(|group| {
-            group
-                .iter()
-                .map(|&(label, cmd)| match cmd {
-                    "edit.label" => label_node(app, label, any),
-                    "clip.multicam" => multicam_nodes(app, label, &picked),
-                    QUICK_SPEED => speed_node(label, &picked),
-                    "beats.cutTo" => beat_node(label, any && app.session.is_enabled(cmd)),
-                    "picture.steady" => crate::panels::picture::steady_node(app, &picked),
-                    "picture.background" => crate::panels::picture::background_node(app, &picked),
-                    _ => {
-                        let key = format!("timeline.clipMenu.{cmd}");
-                        let enabled = any && app.session.is_enabled(cmd);
-                        let item = match cmd {
-                            "clip.enable" => plain(cmd, label, key).check(all_enabled),
-                            // One command links and unlinks, and leaves the right-clicked clip selected after an Unlink.
-                            "clip.link" => {
-                                let label = if linked { tl!("Unlink") } else { I18N.t(lang(), label) };
-                                let command = match clip {
-                                    Some(clip) => CommandRef::with_params("timeline.linkClip", json!({"clip": clip.0})),
-                                    None => CommandRef::new(cmd),
-                                };
-                                Item::new(command, label.to_string()).key(key)
-                            }
-                            "beats.find" => {
-                                let label = I18N.t(lang(), label).to_string();
-                                Item::new(CommandRef::with_params(cmd, json!({"wait": false, "again": true})), label).key(key)
-                            }
-                            _ => plain(cmd, label, key),
+    let row = |label: &str, cmd: &str| -> Node {
+        match cmd {
+            "edit.label" => label_node(app, label, any),
+            "clip.multicam" => multicam_nodes(app, label, &picked),
+            QUICK_SPEED => speed_node(label, &picked),
+            "beats.cutTo" => beat_node(label, any && app.session.is_enabled(cmd)),
+            "picture.steady" => crate::panels::picture::steady_node(app, &picked),
+            "picture.background" => crate::panels::picture::background_node(app, &picked),
+            _ => {
+                let key = format!("timeline.clipMenu.{cmd}");
+                let enabled = any && app.session.is_enabled(cmd);
+                let item = match cmd {
+                    "clip.enable" => plain(cmd, label, key).check(all_enabled),
+                    // One command links and unlinks, and leaves the right-clicked clip selected after an Unlink.
+                    "clip.link" => {
+                        let label = if linked { tl!("Unlink") } else { I18N.t(lang(), label) };
+                        let command = match clip {
+                            Some(clip) => CommandRef::with_params("timeline.linkClip", json!({"clip": clip.0})),
+                            None => CommandRef::new(cmd),
                         };
-                        Node::from(item.enabled(enabled))
+                        Item::new(command, label.to_string()).key(key)
                     }
-                })
-                .collect()
-        })
-        .collect();
-    separated(groups)
+                    "beats.find" => {
+                        let label = I18N.t(lang(), label).to_string();
+                        Item::new(CommandRef::with_params(cmd, json!({"wait": false, "again": true})), label).key(key)
+                    }
+                    _ => plain(cmd, label, key),
+                };
+                Node::from(item.enabled(enabled))
+            }
+        }
+    };
+    let node = |&(label, cmd): &(&str, &str)| match CLIP_SUBMENUS.iter().find(|(id, _)| *id == cmd) {
+        Some((_, rows)) => {
+            let children = rows.iter().map(|(label, cmd)| row(label, cmd)).collect();
+            Node::submenu(I18N.t(lang(), label).to_string(), children).keyed(format!("timeline.clipMenu.{cmd}")).enabled(any)
+        }
+        None => row(label, cmd),
+    };
+    separated(CLIP_MENU.iter().map(|group| group.iter().map(node).collect()).collect())
 }
 
 /// The Label submenu: the user's label names and colours, then the custom colours.
