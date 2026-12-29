@@ -897,8 +897,9 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
                 Ratio(0.52),
                 hsplit(
                     Ratio(0.42),
-                    tabs(&[Project, MediaBrowser, Effects, Markers, History], 0),
-                    tabs(&[Luts, TextStudio, LumetriColor, EffectControls, Properties, EssentialGraphics, EssentialSound, Text, Source], 0),
+                    tabs(&[Project, MediaBrowser, Effects, Markers, EssentialSound], 0),
+                    // few enough that their names can be read on a laptop
+                    tabs(&[Luts, TextStudio, LumetriColor, EffectControls, Properties, Text, Source], 0),
                 ),
                 bottom_editing(),
             ),

@@ -12,7 +12,7 @@ use craft::ui::choice::Segmented;
 use craft::ui::contract::{ActivateOn, Bind, CollectionEvent, Entry, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _};
 use craft::ui::display::{Shade, Text};
 use craft::ui::form::Field;
-use craft::ui::layout_components::{Row, Stack};
+use craft::ui::layout_components::Row;
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::tile_grid::{CardText, ColumnRule, GridZoom, Tile, TileGrid};
 use filmcraft_engine::text_studio::{self as studio, theme_card};
@@ -22,13 +22,11 @@ use filmcraft_project::{HexColor, ParamValue};
 use serde_json::{Value, json};
 
 use super::previews::{Card, Picture, hash_of};
-use super::{Knob, Naming, TextStudio, Title, hex, page, part, run, under};
+use super::{Knob, Naming, TextStudio, Title, few, hex, more, page, part, run, under};
 use crate::FilmcraftApp;
 use crate::panels::graphics::Ctx;
 
 const SHAPE: f32 = 1.6;
-/// The room of the theme cards: two rows and the start of a third, so it shows that it scrolls.
-const ROOM: f32 = 250.0;
 
 pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let title = Title::of(app);
@@ -36,8 +34,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
         part(app, ui, "themes", tl!("Themes"), |app, ui| {
             themes(state, app, ui, title.as_ref());
         });
-        let used = title.as_ref().and_then(|t| studio::made_from(t.item.graphic.as_deref())).map(|(_, theme)| theme.to_string());
-        let shown = used.and_then(|id| state.library.themes.iter().find(|t| t.id == id)).or_else(|| state.library.theme()).cloned();
+        let shown = shown_theme(state, title.as_ref()).filter(|t| studio::is_mine(&t.id)).cloned();
         if let Some(theme) = shown {
             part(app, ui, "own", tl!("Change This Theme"), |app, ui| own(state, app, ui, &theme, title.is_some()));
         }
@@ -47,9 +44,8 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
             return;
         };
         let Some(mut cx) = Ctx::of(app, title.clip, &title.item, title.layer) else { return };
-        let accent =
-            state.library.theme().map(|t| (t.ink(Ink::Accent).hex(), t.ink(Ink::Second).hex(), t.ink(Ink::Surface).hex(), t.ink(Ink::OnSurface).hex()));
-        let (accent, second, surface, on_surface) = accent.unwrap_or_default();
+        let [accent, second, surface, on_surface, plain] =
+            [Ink::Accent, Ink::Second, Ink::Surface, Ink::OnSurface, Ink::Text].map(|ink| state.library.theme().map_or(HexColor([255; 3]), |t| t.ink(ink)));
         let mut set = None;
         let choice = |cx: &Ctx<'_>, id: &str| match cx.value(id) {
             ParamValue::Choice(c) => c,
@@ -124,13 +120,26 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
         });
         part(app, ui, "box", tl!("Box Behind"), |_, ui| {
             let on = flag(&cx, "background");
-            let kind = if on { choice(&cx, "background_fit") + 1 } else { 0 };
+            // shown in this order: whole text, each line, each word
+            const FITS: [u32; 3] = [3, 1, 2];
+            let kind = if on { FITS.iter().position(|f| *f == choice(&cx, "background_fit")).unwrap_or(0) as u32 + 1 } else { 0 };
             choose(ui, "box", tl!("Behind"), kind, &[tl!("Off"), tl!("All"), tl!("Each Line"), tl!("Each Word")], |k| {
+                // boxes around single words need room between them
+                const APART: f64 = 330.0;
+                let gaps = match number(&cx, "word_spacing") {
+                    now if k == 3 && now < APART => APART,
+                    now if k != 3 && now == APART => 0.0,
+                    now => now,
+                };
+                let fit = FITS[k.max(1) as usize - 1];
+                let theirs = cx.value("fill_color").as_color();
                 set = Some(match k {
-                    0 => json!({"background": false}),
-                    k if on => json!({"background_fit": k - 1}),
+                    // words meant for the box may not be seen without it
+                    0 if theirs == Some(rgba(on_surface)) => json!({"background": false, "word_spacing": gaps, "fill_color": plain}),
+                    0 => json!({"background": false, "word_spacing": gaps}),
+                    _ if on => json!({"background_fit": fit, "word_spacing": gaps}),
                     // a box in the theme's colours, with words that read on it
-                    k => json!({"background": true, "background_fit": k - 1, "background_color": surface, "background_opacity": 100,
+                    _ => json!({"background": true, "background_fit": fit, "word_spacing": gaps, "background_color": surface, "background_opacity": 100,
                         "background_size": size * 0.22, "background_radius": size * 0.12, "fill_color": on_surface}),
                 });
             });
@@ -200,34 +209,38 @@ fn shapes(ui: &mut egui::Ui, shapes: Vec<(usize, String, [f32; 4])>, cx: &mut Ct
     }
 }
 
+/// The theme the title was made with, else the one new titles take.
+fn shown_theme<'a>(state: &'a TextStudio, title: Option<&Title>) -> Option<&'a TextTheme> {
+    let used = title.and_then(|t| studio::made_from(t.item.graphic.as_deref())).map(|(_, theme)| theme);
+    used.and_then(|id| state.library.themes.iter().find(|t| t.id == id)).or_else(|| state.library.theme())
+}
+
 fn themes(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, title: Option<&Title>) {
-    let used = title.and_then(|t| studio::made_from(t.item.graphic.as_deref())).map(|(_, theme)| theme.to_string());
-    let current = used.or_else(|| state.library.theme().map(|t| t.id.clone()));
-    let all = &state.library.themes;
+    let current = shown_theme(state, title).map(|t| t.id.clone());
+    let cards = state.library.themes.len();
+    let grid = TileGrid::new(tl!("Themes"))
+        .automation_key("textStudio.themeGrid")
+        .aspect(SHAPE)
+        .zoom(GridZoom::Fixed(0.8))
+        .column_rule(ColumnRule::FillRow)
+        .card()
+        .card_text(CardText::Library)
+        .natural_height(true)
+        .select(SelectMode::None)
+        .activate(ActivateOn::Click)
+        .current(current.clone());
+    let at = state.library.themes.iter().position(|t| Some(&t.id) == current.as_ref());
+    let shown = few(ui, grid.column_width(ui), cards, at, state.all[1]);
+    let all = &state.library.themes[..shown];
     let source = keyed(all, |t| t.id.clone());
     let (over, previews) = (under(), &state.previews);
     let mut visible = Vec::new();
-    let mut shown = None;
-    Stack::new().fill_width().room_height(ROOM).show(ui, |ui, _| {
-        shown = Some(
-            TileGrid::new(tl!("Themes"))
-                .automation_key("textStudio.themeGrid")
-                .aspect(SHAPE)
-                .zoom(GridZoom::Fixed(0.8))
-                .column_rule(ColumnRule::FillRow)
-                .card()
-                .card_text(CardText::Library)
-                .select(SelectMode::None)
-                .activate(ActivateOn::Click)
-                .current(current.clone())
-                .show_items(ui, &source, &mut |_, cx| {
-                    let theme = &all[cx.at];
-                    visible.push(cx.at);
-                    let name = crate::i18n::t(&theme.name).to_string();
-                    let tile = Tile::new(name.clone()).automation_key(format!("textStudio.theme.{}", theme.id)).tooltip(name);
-                    previews.face(tile, &format!("theme:{}", theme.id), cx.at, SHAPE, &over)
-                }),
-        );
+    let out = grid.show_items(ui, &source, &mut |_, cx| {
+        let theme = &all[cx.at];
+        visible.push(cx.at);
+        let name = crate::i18n::t(&theme.name).to_string();
+        let tile = Tile::new(name.clone()).automation_key(format!("textStudio.theme.{}", theme.id)).tooltip(name);
+        previews.face(tile, &format!("theme:{}", theme.id), cx.at, SHAPE, &over)
     });
     let ctx = ui.ctx().clone();
     for theme in visible.into_iter().filter_map(|at| all.get(at)) {
@@ -237,30 +250,29 @@ fn themes(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, tit
         state.previews.still(&ctx, app.playback.playing, Card { id, key, size: (256, 160), make: Box::new(make) });
     }
     let (mut picked, mut chosen) = (None, None);
-    if let Some(out) = shown {
-        if let Some(request) = &out.response.menu {
-            let id = request.key.clone();
-            Menu::context(tl!("Theme menu"), &out.response.response).show(ui, |ui, _| {
-                let mut entry = |ui: &mut egui::Ui, label: &str, action: &'static str| {
-                    if MenuItem::new(label.to_string()).automation_key(format!("textStudio.themeMenu.{action}")).show(ui).ran {
-                        chosen = Some((action, id.clone()));
-                    }
-                };
-                entry(ui, tl!("Use for All Titles"), "all");
-                entry(ui, tl!("Save to a File…"), "export");
-                if studio::is_mine(&id) {
-                    entry(ui, tl!("Rename…"), "rename");
-                    entry(ui, tl!("Delete Theme"), "delete");
+    if let Some(request) = &out.response.menu {
+        let id = request.key.clone();
+        Menu::context(tl!("Theme menu"), &out.response.response).show(ui, |ui, _| {
+            let mut entry = |ui: &mut egui::Ui, label: &str, action: &'static str| {
+                if MenuItem::new(label.to_string()).automation_key(format!("textStudio.themeMenu.{action}")).show(ui).ran {
+                    chosen = Some((action, id.clone()));
                 }
-            });
-        }
-        for event in out.response.events {
-            if let CollectionEvent::Activate(id) = event {
-                picked = Some(id);
+            };
+            entry(ui, tl!("Use for All Titles"), "all");
+            entry(ui, tl!("Save to a File…"), "export");
+            if studio::is_mine(&id) {
+                entry(ui, tl!("Rename…"), "rename");
+                entry(ui, tl!("Delete Theme"), "delete");
             }
+        });
+    }
+    for event in out.response.events {
+        if let CollectionEvent::Activate(id) = event {
+            picked = Some(id);
         }
     }
     Row::new().wrap(true).show(ui, |ui, _| {
+        more(ui, "themes", cards, shown, &mut state.all[1]);
         if Button::new(tl!("Use for All Titles"))
             .enabled(app.session.active_sequence().is_some() && current.is_some())
             .tooltip(tl!("Give every title of this sequence these colours and fonts"))
@@ -269,6 +281,15 @@ fn themes(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, tit
             .clicked()
         {
             chosen = current.clone().map(|id| ("all", id));
+        }
+        if let Some(id) = current.as_ref().filter(|id| !studio::is_mine(id))
+            && Button::new(tl!("Change…"))
+                .tooltip(tl!("Make a copy of this theme with your own colours and fonts"))
+                .automation_key("textStudio.themeCopy")
+                .show(ui)
+                .clicked()
+        {
+            chosen = Some(("copy", id.clone()));
         }
         if Button::new(tl!("Open a File…")).tooltip(tl!("Add a theme saved to a file")).automation_key("textStudio.themeImport").show(ui).clicked() {
             app.pick_ui(PickRequest::open("text theme").filter(tl!("Text Theme"), &["json"]), |app, picked| {
@@ -287,6 +308,12 @@ fn themes(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, tit
         Some(("all", id)) => {
             if let Some(done) = run(app, "text.applyTheme", json!({"theme": id, "scope": "sequence"})) {
                 app.ui.status = tlf!("Titles restyled: {n}", n = done["titles"]);
+            }
+        }
+        Some(("copy", id)) => {
+            let name = state.library.themes.iter().find(|t| t.id == id).map(|t| crate::i18n::t(&t.name).to_string()).unwrap_or_default();
+            if let Some(done) = run(app, "text.saveTheme", json!({"theme": id, "name": tlf!("My {name}", name = name)})) {
+                run(app, "text.applyTheme", json!({"theme": done["theme"], "scope": if title.is_some() { "selection" } else { "none" }}));
             }
         }
         Some(("rename", id)) => {
@@ -308,21 +335,9 @@ fn themes(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, tit
     }
 }
 
-/// The colours and fonts of a theme, changed in place when it is the user's own.
+/// The colours and fonts of a theme of the user's own, changed in place.
 fn own(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, theme: &TextTheme, selected: bool) {
     let scope = if selected { "selection" } else { "none" };
-    if !studio::is_mine(&theme.id) {
-        Text::new(tlf!("“{name}” came with Cutkala. Make a copy to change its colours and fonts.", name = crate::i18n::t(&theme.name)))
-            .shade(Shade::Muted)
-            .show(ui);
-        if Button::new(tl!("Make My Own Copy")).automation_key("textStudio.themeCopy").show(ui).clicked() {
-            let name = tlf!("My {name}", name = crate::i18n::t(&theme.name));
-            if let Some(done) = run(app, "text.saveTheme", json!({"theme": theme.id, "name": name})) {
-                run(app, "text.applyTheme", json!({"theme": done["theme"], "scope": scope}));
-            }
-        }
-        return;
-    }
     let mut draft = state.draft.take().filter(|d| d.id == theme.id).unwrap_or_else(|| theme.clone());
     let mut events: Vec<EditEvent<()>> = Vec::new();
     type Pick = (&'static str, fn(&TextTheme) -> HexColor, fn(&mut TextTheme, HexColor));

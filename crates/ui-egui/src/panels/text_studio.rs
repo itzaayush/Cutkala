@@ -65,6 +65,8 @@ pub struct TextStudio {
     colours: [Srgba; 2],
     /// A theme of the user's own while one of its controls is dragged.
     draft: Option<TextTheme>,
+    /// The fonts, themes and movements show all of their cards, not only two rows.
+    all: [bool; 3],
     naming: Option<(Naming, String)>,
     library: Library,
     previews: Previews,
@@ -83,6 +85,7 @@ impl Default for TextStudio {
             side: 0,
             colours: [Srgba::rgb(0.95, 0.42, 0.24), Srgba::rgb(0.98, 0.8, 0.35)],
             draft: None,
+            all: [false; 3],
             naming: None,
             library: Library::default(),
             previews: Previews::default(),
@@ -323,6 +326,26 @@ fn name_row(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     }
     if !cancel {
         state.naming = Some((what, name));
+    }
+}
+
+/// How many cards of a gallery show: two rows of columns `column` wide, more when the current one is
+/// further down, or all.
+fn few(ui: &egui::Ui, column: f32, cards: usize, current: Option<usize>, all: bool) -> usize {
+    const GAP: f32 = 12.0;
+    let columns = ((ui.available_width() + GAP) / (column + GAP)).floor().max(1.0) as usize;
+    let rows = current.map_or(2, |at| at / columns + 1).max(2);
+    if all { cards } else { (rows * columns).min(cards) }
+}
+
+/// The button that opens and closes such a gallery.
+fn more(ui: &mut egui::Ui, key: &str, cards: usize, shown: usize, all: &mut bool) {
+    if !*all && shown == cards {
+        return;
+    }
+    let label = if *all { tl!("Show Fewer").to_string() } else { tlf!("Show All {n}", n = cards) };
+    if Button::new(label).automation_key(format!("textStudio.more.{key}")).show(ui).clicked() {
+        *all = !*all;
     }
 }
 

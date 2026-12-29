@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::colour::colour_row;
 use super::previews::{Card, Picture, dusk, hash_of};
-use super::{Knob, TextStudio, Title, nothing, page, part, play_once, run, styles, under};
+use super::{Knob, TextStudio, Title, few, more, nothing, page, part, play_once, run, styles, under};
 use crate::FilmcraftApp;
 use crate::panels::graphics::Ctx;
 
@@ -174,10 +174,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
 /// The movements to pick from, the one under the pointer moving; the one clicked.
 fn tiles(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, side: usize, current: u32) -> Option<u32> {
     let names: Vec<(u32, &str)> = [MOVE_OPTS, MOVE_OPTS, LOOP_OPTS, HIGHLIGHT_OPTS][side].iter().enumerate().map(|(i, n)| (i as u32, *n)).collect();
-    let source = keyed(&names, |(i, _)| *i);
-    let (over, previews) = (under(), &state.previews);
-    let mut visible = Vec::new();
-    let out = TileGrid::new(tl!("Movements"))
+    let grid = TileGrid::new(tl!("Movements"))
         .automation_key("textStudio.moves")
         .aspect(SHAPE)
         .zoom(GridZoom::Fixed(0.72))
@@ -187,13 +184,18 @@ fn tiles(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, side: us
         .natural_height(true)
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
-        .current(Some(current))
-        .show_items(ui, &source, &mut |kind, cx| {
-            visible.push(cx.at);
-            let name = crate::i18n::t(names[cx.at].1).to_string();
-            let tile = Tile::new(name.clone()).automation_key(format!("textStudio.move.{kind}")).tooltip(name);
-            previews.face(tile, &format!("move:{side}:{kind}"), cx.at, SHAPE, &over)
-        });
+        .current(Some(current));
+    let shown = few(ui, grid.column_width(ui), names.len(), Some(current as usize), state.all[2]);
+    let source = keyed(&names[..shown], |(i, _)| *i);
+    let (over, previews) = (under(), &state.previews);
+    let mut visible = Vec::new();
+    let out = grid.show_items(ui, &source, &mut |kind, cx| {
+        visible.push(cx.at);
+        let name = crate::i18n::t(names[cx.at].1).to_string();
+        let tile = Tile::new(name.clone()).automation_key(format!("textStudio.move.{kind}")).tooltip(name);
+        previews.face(tile, &format!("move:{side}:{kind}"), cx.at, SHAPE, &over)
+    });
+    more(ui, "moves", names.len(), shown, &mut state.all[2]);
     if let Some(theme) = state.library.theme().cloned() {
         let (ctx, playing) = (ui.ctx().clone(), app.playback.playing);
         let look = hash_of((serde_json::to_string(&theme).unwrap_or_default(), filmcraft_text::fonts::generation()));

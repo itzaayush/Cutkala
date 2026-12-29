@@ -19,7 +19,7 @@ use filmcraft_text::fonts::{BUNDLED, Face, MOODS, resolve};
 use serde_json::{Value, json};
 
 use super::previews::{Card, Picture, hash_of};
-use super::{Knob, TextStudio, Title, nothing, page, part, run, styles, under};
+use super::{Knob, TextStudio, Title, few, more, nothing, page, part, run, styles, under};
 use crate::FilmcraftApp;
 use crate::panels::graphics::Ctx;
 
@@ -68,16 +68,13 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
         let family = text(&cx, "font");
         let style = text(&cx, "font_style");
         let mut picked = None;
-        part(app, ui, "font", tl!("Font"), |app, ui| {
+        part(app, ui, "look", tl!("Look"), |_, ui| {
             Field::new(tl!("Font")).show(ui, |ui, _| {
                 let out = FontPicker::new(tl!("Font"), Bind::given(family.clone()), Catalog::global()).automation_key("textStudio.font").show(ui);
                 for event in out.edit.events {
                     cx.edit("font", event.map(Value::from), json!(family));
                 }
             });
-            fonts(state, app, ui, &family, &mut picked);
-        });
-        part(app, ui, "look", tl!("Look"), |_, ui| {
             look(ui, &mut cx, &face(&family, &style));
         });
         part(app, ui, "spacing", tl!("Spacing"), |_, ui| {
@@ -87,6 +84,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
             Knob::new("word_spacing", (-20.0, 150.0), 0.0, " %").typed(-100.0, 1000.0).scale(10.0).show(ui, &mut cx, tl!("Word Spacing"));
             Knob::new("leading", (-40.0, 120.0), 0.0, " %").typed(-200.0, 400.0).scale(size / 100.0).show(ui, &mut cx, tl!("Line Spacing"));
             Knob::new("paragraph_spacing", (0.0, 200.0), 0.0, " %").typed(-200.0, 400.0).scale(size / 100.0).show(ui, &mut cx, tl!("Paragraph Spacing"));
+            Field::new(tl!("Even Lines")).show(ui, |ui, _| cx.check(ui, "balance", tl!("Even Lines")));
         });
         if cx.flag("underline") {
             part(app, ui, "underline", tl!("Underline"), |_, ui| {
@@ -94,6 +92,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
                 Knob::new("underline_offset", (-50.0, 50.0), 0.0, " %").typed(-500.0, 500.0).show(ui, &mut cx, tl!("Distance"));
             });
         }
+        part(app, ui, "font", tl!("Fonts by Mood"), |app, ui| fonts(state, app, ui, &family, &mut picked));
         let font = picked.map(|family: &str| {
             // the old font's style may be missing in this one
             let regular = filmcraft_text::families().into_iter().any(|(f, styles)| f == family && styles.iter().any(|s| s == "Regular"));
@@ -120,10 +119,8 @@ fn fonts(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, current:
     Segmented::new(tl!("Mood"), Bind::bound(&mut state.mood), &moods).size(ControlSize::Sm).automation_key("textStudio.mood").show(ui);
     let mood = MOODS.get(state.mood).copied().unwrap_or(MOODS[0]);
     let fonts: Vec<_> = BUNDLED.iter().filter(|f| f.mood == mood).collect();
-    let source = keyed(&fonts, |f| f.family.to_string());
-    let (over, previews) = (under(), &state.previews);
-    let mut visible = Vec::new();
-    let out = TileGrid::new(tl!("Fonts"))
+    let cards = fonts.len();
+    let grid = TileGrid::new(tl!("Fonts"))
         .automation_key("textStudio.fonts")
         .aspect(SHAPE)
         .zoom(GridZoom::Fixed(1.0))
@@ -133,18 +130,24 @@ fn fonts(state: &mut TextStudio, app: &FilmcraftApp, ui: &mut egui::Ui, current:
         .natural_height(true)
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
-        .current(Some(current.to_string()))
-        .show_items(ui, &source, &mut |_, cx| {
-            let font = fonts[cx.at];
-            visible.push(cx.at);
-            let tile = Tile::new(font.family).automation_key(format!("textStudio.font.{}", font.family));
-            previews.face(tile, &format!("font:{}", font.family), cx.at, SHAPE, &over)
-        });
+        .current(Some(current.to_string()));
+    let shown = few(ui, grid.column_width(ui), cards, fonts.iter().position(|f| f.family == current), state.all[0]);
+    let fonts = &fonts[..shown];
+    let source = keyed(fonts, |f| f.family.to_string());
+    let (over, previews) = (under(), &state.previews);
+    let mut visible = Vec::new();
+    let out = grid.show_items(ui, &source, &mut |_, cx| {
+        let font = fonts[cx.at];
+        visible.push(cx.at);
+        let tile = Tile::new(font.family).automation_key(format!("textStudio.font.{}", font.family));
+        previews.face(tile, &format!("font:{}", font.family), cx.at, SHAPE, &over)
+    });
     for event in out.response.events {
         if let CollectionEvent::Activate(family) = event {
             *picked = fonts.iter().map(|f| f.family).find(|f| *f == family);
         }
     }
+    more(ui, "fonts", cards, shown, &mut state.all[0]);
     let ink = ui.visuals().strong_text_color();
     let ink = HexColor([ink.r(), ink.g(), ink.b()]);
     let ctx = ui.ctx().clone();
