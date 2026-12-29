@@ -66,8 +66,8 @@
     "overlay.ghost": "#ffffff",
     "overlay.guide": "#ff8a4c",
     "overlay.guide_drag": "#ffa578",
-    "data.clip_caption": "#ffffff",
-    "data.clip_caption_selected": "#ffffff",
+    "data.clip_caption": "#7a5a3a",
+    "data.clip_caption_selected": "#94703f",
     "data.selection": "#ffffff",
     "data.pane_gap": "#0b0b0c",
     "line.frame": "#262628"
@@ -100,7 +100,39 @@
     "overlay.ghost": "#ffffff",
     "overlay.guide": "#d95a1a",
     "overlay.guide_drag": "#d95a1a",
-    "data.clip_caption": "#ffffff",
-    "data.clip_caption_selected": "#ffffff"
+    "data.clip_caption": "#8a6440",
+    "data.clip_caption_selected": "#744f2c"
+  },
+  "editing": {
+    "dark": {
+      "surface.chrome": "#161617",
+      "surface.lane": "#101011",
+      "text.on_strong": "#ffffff",
+      "accent.strong": "#2c2c2f",
+      "accent.border": "#00000000",
+      "line.focus": "#ff8a4c",
+      "line.control_edge": "#3a3a3e",
+      "line.divider": "#1d1d1f",
+      "overlay.line": "#ffc2a0",
+      "data.pane_gap": "#161617",
+      "data.red": "#b8574f",
+      "data.green": "#4d8f6c",
+      "data.yellow": "#e8b765"
+    },
+    "light": {
+      "surface.chrome": "#fbfbfa",
+      "surface.lane": "#f1f0ed",
+      "text.on_strong": "#ffffff",
+      "accent.strong": "#e6e3de",
+      "accent.border": "#00000000",
+      "line.focus": "#d95a1a",
+      "line.control_edge": "#c9c6c0",
+      "line.divider": "#e5e3de",
+      "overlay.line": "#d95a1a",
+      "data.pane_gap": "#fbfbfa",
+      "data.red": "#cf6f64",
+      "data.green": "#5ba07c",
+      "data.yellow": "#b98324"
+    }
   }
 }

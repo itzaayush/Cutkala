@@ -116,7 +116,8 @@ impl LabelPrefs {
     pub(crate) fn sanitize_labels(&mut self) {
         for l in Label::ALL {
             let c = self.colors.entry(label_id(l)).or_insert_with(|| default_label_color(l));
-            if parse_hex(&c.color).is_none() {
+            // Preferences keep all sixteen colours; the first set, saved unchanged, follows the built-in one.
+            if parse_hex(&c.color).is_none_or(|rgb| rgb == FIRST_COLORS[l as usize]) {
                 c.color = hex(l.rgb());
             }
             c.name = c.name.chars().take(64).collect();
@@ -125,6 +126,26 @@ impl LabelPrefs {
         self.preset = self.preset.chars().take(LABEL_NAME_MAX).collect();
     }
 }
+
+/// The built-in colours of [`Label::ALL`] before Cutkala's own.
+const FIRST_COLORS: [[u8; 3]; 16] = [
+    [0x38, 0x0e, 0xa7],
+    [0x1d, 0x4a, 0x64],
+    [0x35, 0x54, 0x18],
+    [0x6b, 0x1c, 0x82],
+    [0x23, 0x53, 0x5a],
+    [0x40, 0x4a, 0x11],
+    [0x80, 0x18, 0x36],
+    [0x80, 0x3f, 0x17],
+    [0x59, 0x0d, 0xb0],
+    [0x19, 0x2d, 0x94],
+    [0x1f, 0x4d, 0x45],
+    [0x79, 0x1c, 0x56],
+    [0x6c, 0x5b, 0x47],
+    [0x29, 0x5c, 0x2d],
+    [0x58, 0x3d, 0x14],
+    [0x6e, 0x66, 0x28],
+];
 
 /// The label colour preset FilmCraft ships with: the labels' own names and colours.
 pub const DEFAULT_LABEL_PRESET: &str = "Default";

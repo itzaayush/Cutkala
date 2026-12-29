@@ -10,7 +10,7 @@ use craft::theme::TypeRole;
 use craft::timeline::ClipInfo;
 use craft::timeline::ui::{ClipFace, eased_thumbnail_tiles};
 use craft::ui::primitives::{ContentPainterCx, HAlign, TextRun};
-use egui::{Color32, Rect, Shape, Stroke, pos2, vec2};
+use egui::{Color32, CornerRadius, Rect, Shape, Stroke, pos2, vec2};
 use filmcraft_engine::sequence_tools::{DuplicateFrames, duplicate_frames};
 use filmcraft_project::{ClipId, ItemId, TrackItem, TrackKind};
 use filmcraft_time::{Tick, TimeRange};
@@ -264,6 +264,7 @@ fn leading_trim_tile(it: &TrackItem, stored: &TrackItem, offset: Tick) -> bool {
 
 /// Video thumbnails under the name band: the head frame, head and tail, or frames side by side across the clip (Show
 /// Video Thumbnails in the wrench menu).
+#[allow(clippy::too_many_arguments)]
 fn thumbnails(
     app: &FilmcraftApp,
     cx: &ContentPainterCx<'_>,
@@ -272,12 +273,18 @@ fn thumbnails(
     stored: &TrackItem,
     rate: filmcraft_time::FrameRate,
     visible: Rect,
+    rounded: Option<(Rect, CornerRadius)>,
 ) {
     let body = face.picture;
-    let th = Rect::from_min_max(pos2(body.min.x + 1.0, body.min.y), pos2(body.max.x - 1.0, body.max.y - 1.0));
+    // Rounded clips are filled from top to bottom, their name on a shade over the pictures.
+    let th = match rounded {
+        Some((block, _)) => Rect::from_x_y_ranges(body.x_range(), block.y_range()),
+        None => Rect::from_min_max(pos2(body.min.x + 1.0, body.min.y), pos2(body.max.x - 1.0, body.max.y - 1.0)),
+    };
     if th.width() <= 0.0 || th.height() <= 0.0 {
         return;
     }
+    let mut painted = false;
     let aspect = app.session.project.item(it.item).and_then(|pi| match &pi.kind {
         filmcraft_project::ItemKind::Media(m) => m.info.video.as_ref().map(|v| v.width as f32 / v.height as f32),
         filmcraft_project::ItemKind::Sequence(s) => Some(s.settings.width as f32 / s.settings.height as f32),
@@ -305,11 +312,43 @@ fn thumbnails(
             } else {
                 app.tl.thumbs.want(cx.painter.ctx(), key)
             };
-            if let Some(texture) = texture {
-                cx.picture(texture, Rect::from_min_size(pos2(x, th.min.y), vec2(w, th.height())), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), 0.0);
+            let Some(texture) = texture else { continue };
+            let tile = Rect::from_min_size(pos2(x, th.min.y), vec2(w, th.height()));
+            match rounded {
+                Some((block, corners)) => {
+                    if let Some(shape) = rounded_tile(texture, tile, block, corners) {
+                        cx.data_shapes([shape]);
+                        painted = true;
+                    }
+                }
+                None => cx.picture(texture, tile, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), 0.0),
             }
         }
+        if let Some((block, corners)) = rounded.filter(|_| painted) {
+            let shade = Rect::from_min_max(block.min, pos2(block.max.x, (block.min.y + 30.0).min(block.max.y)));
+            cx.data_shapes([crate::retouch::shade_down(shade, corners, Color32::from_black_alpha(170))]);
+        }
     });
+}
+
+/// The part of `tile` inside `block`, with the block's corners where it reaches them.
+fn rounded_tile(texture: egui::TextureId, tile: Rect, block: Rect, corners: CornerRadius) -> Option<Shape> {
+    let part = tile.intersect(block);
+    if !part.is_positive() {
+        return None;
+    }
+    let uv = Rect::from_min_max(
+        pos2((part.min.x - tile.min.x) / tile.width(), (part.min.y - tile.min.y) / tile.height()),
+        pos2((part.max.x - tile.min.x) / tile.width(), (part.max.y - tile.min.y) / tile.height()),
+    );
+    let (starts, ends) = (part.min.x <= block.min.x + 0.5, part.max.x >= block.max.x - 0.5);
+    let corners = CornerRadius {
+        nw: if starts { corners.nw } else { 0 },
+        sw: if starts { corners.sw } else { 0 },
+        ne: if ends { corners.ne } else { 0 },
+        se: if ends { corners.se } else { 0 },
+    };
+    Some(egui::epaint::RectShape::filled(part, corners, Color32::WHITE).with_texture(texture, uv).into())
 }
 
 /// The ink of a clip's fx badge on the clip's `fill`: the warning hue for standard effects, the name's ink as secondary
@@ -341,6 +380,7 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
     }) else {
         return;
     };
+    let rounded = super::finish::round_fill(cx, face, visible);
     let previewed = app.tl.preview.item(id);
     let it = previewed.unwrap_or(stored);
     let body = face.name_band.union(face.picture);
@@ -348,7 +388,7 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
     let rate = seq.settings.frame_rate;
     cx.clipped(visible, |cx| {
         if tr.kind == TrackKind::Video && app.ui.timeline.show_thumbnails && w > 20.0 && it.enabled {
-            thumbnails(app, cx, face, it, stored, rate, visible);
+            thumbnails(app, cx, face, it, stored, rate, visible, rounded.map(|(_, block, corners)| (block, corners)));
         }
         if tr.kind == TrackKind::Audio
             && app.ui.timeline.show_waveforms
@@ -360,7 +400,8 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
         let sx = cx.style_cx();
         let tokens = &sx.tokens;
         // fx badge at the end of the name band: the warning tone for standard effects, quieter for changed intrinsics
-        if (it.has_standard_effects() || it.has_modified_intrinsics()) && w > 40.0 {
+        // (a changed position or scale is no news in a reel, where every clip is fitted: only the library's look marks it)
+        if (it.has_standard_effects() || (it.has_modified_intrinsics() && rounded.is_none())) && w > 40.0 {
             // The badge stands on the clip's label fill, as the lane paints it.
             let palette = super::label_palette(app).0;
             let fill = palette[usize::from(info.label.unwrap_or_default().0) % palette.len()];
@@ -374,12 +415,27 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
         let media_dur = app.session.project.item(it.item).map(|i| i.duration());
         let no_head = it.source_in <= Tick::ZERO;
         let no_tail = media_dur.is_some_and(|d| d.0 > 0 && it.source_out() >= d - rate.frame_duration());
-        let tri = tokens.stroke.heavy;
+        // on a rounded clip only while it is selected, when its ends matter
+        let marked = rounded.is_none() || app.session.state.selection.contains(&id);
+        let (no_head, no_tail) = (no_head && marked, no_tail && marked);
+        let tri = if rounded.is_some() { 0.0 } else { tokens.stroke.heavy };
         let white = sx.color(tokens.color.text.on_strong).egui();
-        if no_head && w > 12.0 {
+        if let Some((_, block, _)) = rounded.filter(|_| w > 40.0) {
+            for (reached, x, inward) in [(no_head, block.min.x, 1.0), (no_tail, block.max.x, -1.0)] {
+                if reached {
+                    let tip = pos2(x + inward * 6.0, block.max.y - 9.0);
+                    let back = tip + vec2(inward * 5.0, 0.0);
+                    cx.data_shapes([
+                        Shape::line_segment([tip - vec2(0.0, 4.0), tip + vec2(0.0, 4.0)], Stroke::new(1.5, white)),
+                        Shape::convex_polygon(vec![tip + vec2(inward * 1.5, 0.0), back - vec2(0.0, 3.0), back + vec2(0.0, 3.0)], white, Stroke::NONE),
+                    ]);
+                }
+            }
+        }
+        if no_head && w > 12.0 && tri > 0.0 {
             cx.data_shapes([Shape::convex_polygon(vec![body.min, body.min + vec2(tri, 0.0), body.min + vec2(0.0, tri)], white, Stroke::NONE)]);
         }
-        if no_tail && w > 12.0 {
+        if no_tail && w > 12.0 && tri > 0.0 {
             let tr = pos2(body.max.x, body.min.y);
             cx.data_shapes([Shape::convex_polygon(vec![tr, tr + vec2(0.0, tri), tr - vec2(tri, 0.0)], white, Stroke::NONE)]);
         }
@@ -405,6 +461,9 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
             }
         }
     });
+    if let Some(rounded) = rounded {
+        super::finish::note(app, cx, info, rounded);
+    }
 }
 
 #[cfg(test)]

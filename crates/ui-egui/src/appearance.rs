@@ -94,7 +94,9 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     let slot = chosen.theme.slot(mode);
     let theme = if slot.is_app_default() { defaults.theme.slot(mode).clone() } else { slot.clone() };
     let mut env = RootEnv::new().mode(chosen.mode).contrast(chosen.contrast).density(chosen.size).theme(theme.clone()).set(chosen.set);
-    if let Some(ours) = crate::look::theme_for(&theme, mode == Mode::Dark) {
+    let ours = crate::look::theme_for(&theme, mode == Mode::Dark);
+    let skin = if ours.is_some() { crate::look::Skin::Cutkala } else { crate::look::Skin::Library };
+    if let Some(ours) = ours {
         env = env.library_theme(ours);
     }
     env = env.accent(accent(highlight));
@@ -141,6 +143,10 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     env.values.set(craft::timeline::ui::GraphInks::Video);
     // Mute lights green, Solo yellow and Record red, as production's track headers, mixer strips and transport did, and
     // the track headers letter Mute and Solo (M, S).
+    env.values.set(skin);
+    // What is merely on keeps to a quiet fill; the accent is for what is active now.
+    env.values.set(craft::ui::buttons::ActiveLook::Pressed);
+    env.values.set(craft::ui::style::ScrollBarSize::Slim);
     env.values.set(SwitchTones::Status);
     env.values.set(SwitchFaces::Letters);
     // Production's targeting switch shows the track's label (V1, A1), filled while targeted, with the track's name

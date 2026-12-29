@@ -305,9 +305,9 @@ fn time_default() -> craft::timeline::TimeView {
     craft::timeline::TimeView::new(filmcraft_time::Tick::ZERO, 40.0)
 }
 
-/// Production's thumbnail default, which is not the framework's.
+/// A clip shows its pictures from end to end.
 fn thumbnail_mode_default() -> craft::timeline::ui::ThumbnailMode {
-    craft::timeline::ui::ThumbnailMode::Head
+    craft::timeline::ui::ThumbnailMode::Continuous
 }
 
 impl Default for TimelineView {

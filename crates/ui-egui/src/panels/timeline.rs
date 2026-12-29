@@ -11,6 +11,8 @@ use craft::timeline::ui::ruler::{RenderBarState, RenderSpan};
 use craft::timeline::ui::stack;
 use craft::timeline::ui::view::WheelScroll;
 use craft::timeline::ui::{Timeline, TimelineTool};
+use craft::ui::contract::ShowContainer as _;
+use craft::ui::layout_components::Stack;
 use egui::Rect;
 use filmcraft_project::{ItemId, Label, Sequence};
 use filmcraft_time::TimeRange;
@@ -24,6 +26,7 @@ mod drops;
 mod edits;
 mod empty;
 mod fades;
+mod finish;
 pub(super) mod lines;
 mod menus;
 pub(super) mod model;
@@ -55,6 +58,8 @@ pub struct TlState {
     pub duplicates: clips::DuplicateCache,
     /// The thumbnail tiles the clip painter wants and the textures `clips::pump` uploaded for them.
     pub thumbs: clips::ThumbWants,
+    /// The clips painted in the pass under way, for the outlines and moves drawn over them.
+    pub(crate) painted: std::cell::RefCell<Vec<finish::PaintedClip>>,
     /// The live gesture preview.
     pub preview: preview::Preview,
     /// The open Timeline menu.
@@ -226,8 +231,8 @@ fn work_area_tip(seq: &Sequence) -> String {
 }
 
 /// The render bar under the ruler: the engine's render state of each stretch of `seq` (or the one a control hold
-/// set), green for a rendered preview, yellow for one that should play in real time and red for one that needs
-/// rendering. A stretch that plays natively draws nothing.
+/// set), green for a rendered preview and red for one that needs rendering. A stretch that plays by itself, or should
+/// play in real time, asks nothing of the user and draws nothing.
 fn render_bar(app: &mut FilmcraftApp, seq: ItemId) -> Vec<RenderSpan> {
     use filmcraft_engine::previews::BarState;
     let project = &app.session.project;
@@ -245,8 +250,7 @@ fn render_bar(app: &mut FilmcraftApp, seq: ItemId) -> Vec<RenderSpan> {
     bar.iter()
         .filter_map(|span| {
             let (state, tooltip) = match span.state {
-                BarState::None => return None,
-                BarState::Yellow => (RenderBarState::RealTime, tl!("Unrendered: should play back in real time")),
+                BarState::None | BarState::Yellow => return None,
                 BarState::Red => (RenderBarState::NeedsRender, tl!("Unrendered: render to play back in real time")),
                 BarState::Green => (RenderBarState::Rendered, tl!("Rendered preview")),
             };
@@ -275,9 +279,9 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let palette = label_palette(app);
     let render_bar = render_bar(app, seq_id);
     let storage = model::Storage::new(app, seq);
-    let (output, (view, v_scroll, a_scroll)) = {
+    let scope = crate::look::editing(ui);
+    let shown = {
         let shared: &FilmcraftApp = app;
-        let mut model = model::SequenceModel::new(shared, seq, &storage);
         let tv = &shared.ui.timeline;
         let prefs = &shared.session.prefs;
         let follow = match prefs.timeline.auto_scroll.as_str() {
@@ -293,45 +297,58 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         let nest_on = !shared.session.state.sequences_as_clips;
         // A sequence with no saved view is fitted when it is first shown.
         let fit = tv.fit_requested;
-        let output = craft::ui::runtime::env::with_env(
-            ui,
-            |scope| {
-                scope.values.set(palette);
-                // Tracks scrolled under the ruler or over the Mix row show a thin line and the slightest shade at that
-                // edge, so the clips there stay clear.
-                scope.values.set(craft::ui::style::ScrollFades::Slight);
-            },
-            |ui| {
-                let timeline = Timeline::new(tl!("Timeline"), &mut model)
-                    .automation_key("timeline")
-                    .fit(fit)
-                    // The ids scripts read a track's lock, output and mute switches by (timeline.track.V1.locked).
-                    .switch_parts([(stack::LOCK, "locked"), (stack::OUTPUT, "enabled"), (stack::MUTE, "muted")])
-                    .tool(timeline_tool(shared.ui.tool))
-                    .snap(shared.session.state.snapping)
-                    .linked_selection(shared.session.state.linked_selection)
-                    .no_modifier_trims(prefs.trim.selection_tool_roll_ripple)
-                    .follow(follow, shared.playback.playing)
-                    .header_width(ColumnWidth::Fixed(tv.header_w))
-                    .divider(tv.split)
-                    .content(move |cx, face, visible, info| clips::paint(shared, cx, face, visible, info))
-                    .wheel_scroll(wheel)
-                    .toolbar_lead(move |ui: &mut egui::Ui| std::iter::once(toolbar::nest(ui, nest_on)).chain(toolbar::transitions(ui)).collect())
-                    .split_marks(split)
-                    .render_bar(&render_bar)
-                    .work_area_tooltip(work_area_tip(seq))
-                    .gesture_bands(drops::move_bands(shared.tl.preview.new_tracks()))
-                    .drops::<crate::drag::DragPayload>(drops::rule(shared))
-                    .drops::<craft::ui::runtime::drag::OsFiles>(drops::files_rule(shared));
-                match tip {
-                    Some(tip) => timeline.drag_tip(tip),
-                    None => timeline,
-                }
-                .show_at(ui, rect)
-            },
-        );
-        (output, model.finish())
+        let area = |ui: &mut egui::Ui| {
+            let mut model = model::SequenceModel::new(shared, seq, &storage);
+            let touches = crate::look::is_ours(ui).then(|| {
+                shared.tl.painted.borrow_mut().clear();
+                (crate::retouch::Since::now(ui), finish::Heads::of(ui, &craft::timeline::TimelineModel::tracks(&model)))
+            });
+            let timeline = Timeline::new(tl!("Timeline"), &mut model)
+                .automation_key("timeline")
+                .fit(fit)
+                // The ids scripts read a track's lock, output and mute switches by (timeline.track.V1.locked).
+                .switch_parts([(stack::LOCK, "locked"), (stack::OUTPUT, "enabled"), (stack::MUTE, "muted")])
+                .tool(timeline_tool(shared.ui.tool))
+                .snap(shared.session.state.snapping)
+                .linked_selection(shared.session.state.linked_selection)
+                .no_modifier_trims(prefs.trim.selection_tool_roll_ripple)
+                .follow(follow, shared.playback.playing)
+                .header_width(ColumnWidth::Fixed(tv.header_w))
+                .divider(tv.split)
+                .content(move |cx, face, visible, info| clips::paint(shared, cx, face, visible, info))
+                .wheel_scroll(wheel)
+                .toolbar_lead(move |ui: &mut egui::Ui| std::iter::once(toolbar::nest(ui, nest_on)).chain(toolbar::transitions(ui)).collect())
+                .split_marks(split)
+                .render_bar(&render_bar)
+                .work_area_tooltip(work_area_tip(seq))
+                .gesture_bands(drops::move_bands(shared.tl.preview.new_tracks()))
+                .drops::<crate::drag::DragPayload>(drops::rule(shared))
+                .drops::<craft::ui::runtime::drag::OsFiles>(drops::files_rule(shared));
+            let output = match tip.clone() {
+                Some(tip) => timeline.drag_tip(tip),
+                None => timeline,
+            }
+            .show_at(ui, rect);
+            if let Some((since, heads)) = touches {
+                let head_bottom = output.toolbar.as_ref().map_or(rect.top(), |toolbar| toolbar.settings.rect.bottom() + 4.0);
+                finish::apply(shared, ui, rect, since, &heads, &output.rows, head_bottom);
+            }
+            (output, model.finish())
+        };
+        Stack::new().fill().theme(scope).show_at(ui, rect, |ui, _| {
+            craft::ui::runtime::env::with_env(
+                ui,
+                |scope| {
+                    scope.values.set(palette.clone());
+                    // Tracks scrolled under the ruler or over the Mix row show a thin line and the slightest shade at that
+                    // edge, so the clips there stay clear.
+                    scope.values.set(craft::ui::style::ScrollFades::Slight);
+                },
+                area,
+            )
+        })
     };
+    let Some((output, (view, v_scroll, a_scroll))) = shown.inner else { return };
     let tv = &mut app.ui.timeline;
     (tv.time, tv.v_scroll, tv.a_scroll) = (view, v_scroll, a_scroll);
 
