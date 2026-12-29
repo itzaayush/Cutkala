@@ -10,6 +10,23 @@ use candle_nn::{Conv1d, Conv1dConfig, LayerNorm};
 
 use crate::weights::{Dims, Weights};
 
+/// Run `f` on threads of this crate's own, a few fewer than there are cores: on the threads everybody
+/// shares, the editor's picture would wait for the recogniser.
+pub(crate) fn apart<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+    let threads = candle_core::utils::get_num_threads().saturating_sub(2).max(1);
+    let pool = POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(threads).thread_name(|i| format!("speech-{i}")).build().ok());
+    match pool {
+        Some(pool) => pool.install(f),
+        None => f(),
+    }
+}
+
+/// `a` × `b`; one row at a time is too little work to hand over.
+fn product(a: &Tensor, b: &Tensor) -> Result<Tensor> {
+    if a.device().is_cpu() && a.dim(2)? > 16 { apart(|| a.matmul(b)) } else { a.matmul(b) }
+}
+
 struct Linear {
     w: QMatMul,
     b: Option<Tensor>,
@@ -67,11 +84,11 @@ impl Attention {
     fn gather(&self, x: &Tensor, (k, v): &(Tensor, Tensor), mask: Option<&Tensor>) -> Result<(Tensor, Tensor)> {
         let q = self.split(&self.query.forward(x)?)?;
         let scale = (q.dim(3)? as f64).powf(-0.5);
-        let mut qk = (q * scale)?.matmul(k)?;
+        let mut qk = product(&(q * scale)?, k)?;
         if let Some(mask) = mask {
             qk = qk.broadcast_add(mask)?;
         }
-        let o = candle_nn::ops::softmax_last_dim(&qk)?.matmul(v)?;
+        let o = product(&candle_nn::ops::softmax_last_dim(&qk)?, v)?;
         Ok((self.join(&o)?, qk))
     }
 }

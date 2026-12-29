@@ -134,19 +134,22 @@ impl Weights {
         use rayon::prelude::*;
         let file = candle_core::safetensors::SliceSafetensors::new(data)?;
         let names: Vec<String> = file.tensors().into_iter().map(|(name, _)| name).collect();
-        let tensors = names
-            .par_iter()
-            .filter_map(|name| Some((name, own_name(name)?)))
-            .map(|(name, own)| {
-                let t = file.load(name, &Device::Cpu)?.to_dtype(DType::F32)?;
-                // whisper.cpp quantises the same tensors: every matrix but the positions and the filters
-                let matrix = t.rank() == 2 && !own.contains("positional") && t.dim(1)?.is_multiple_of(GgmlDType::Q8_0.block_size());
-                let dtype = if matrix { GgmlDType::Q8_0 } else { GgmlDType::F32 };
-                let q = QTensor::quantize(&t, dtype)?;
-                let q = if device.is_cpu() { q } else { storage(&q.data()?, dtype, t.dims(), device)? };
-                Ok((own, q))
-            })
-            .collect::<Result<HashMap<_, _>>>()?;
+        let read = || {
+            names
+                .par_iter()
+                .filter_map(|name| Some((name, own_name(name)?)))
+                .map(|(name, own)| {
+                    let t = file.load(name, &Device::Cpu)?.to_dtype(DType::F32)?;
+                    // whisper.cpp quantises the same tensors: every matrix but the positions and the filters
+                    let matrix = t.rank() == 2 && !own.contains("positional") && t.dim(1)?.is_multiple_of(GgmlDType::Q8_0.block_size());
+                    let dtype = if matrix { GgmlDType::Q8_0 } else { GgmlDType::F32 };
+                    let q = QTensor::quantize(&t, dtype)?;
+                    let q = if device.is_cpu() { q } else { storage(&q.data()?, dtype, t.dims(), device)? };
+                    Ok((own, q))
+                })
+                .collect::<Result<HashMap<_, _>>>()
+        };
+        let tensors = crate::net::apart(read)?;
         Ok(Weights { dims: dims.check()?, device: device.clone(), tensors })
     }
 

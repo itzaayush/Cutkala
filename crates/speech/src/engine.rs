@@ -13,7 +13,7 @@ use std::sync::{Mutex, PoisonError};
 use candle_core::{Device, Tensor};
 use craft_asr::transcribe::models::ModelInfo;
 use craft_asr::transcribe::whisper::tokenizer::{Tokenizer, group_words};
-use craft_asr::transcribe::{Options, ProgressFn, SAMPLE_RATE, SpeechError, Transcriber, Transcript, Word, mel, sample_tick, vad};
+use craft_asr::transcribe::{Options, ProgressFn, SAMPLE_RATE, SpeechError, Transcriber, Transcript, Word, mel, sample_tick, seconds_tick, vad};
 
 use crate::net::{Memory, Net, trust};
 use crate::weights::{Dims, Weights};
@@ -39,7 +39,6 @@ pub struct Whisper {
     tok: Tokenizer,
     heads: &'static [(usize, usize)],
     never: Vec<u32>,
-    pool: Option<rayon::ThreadPool>,
 }
 
 /// One part as it was written.
@@ -120,13 +119,7 @@ impl Whisper {
         if heads.iter().any(|(l, h)| *l >= net.dims.text_layers || *h >= net.dims.text_heads) {
             return Err(SpeechError::Model("not one of the models this app knows".into()));
         }
-        Ok(Whisper { id: info.id.into(), net, tok, heads, never, pool: None })
-    }
-
-    /// Use at most `threads` threads on the processor.
-    pub fn with_threads(mut self, threads: usize) -> Self {
-        self.pool = rayon::ThreadPoolBuilder::new().num_threads(threads).thread_name(|i| format!("speech-{i}")).build().ok();
-        self
+        Ok(Whisper { id: info.id.into(), net, tok, heads, never })
     }
 
     pub fn on_graphics_chip(&self) -> bool {
@@ -140,14 +133,21 @@ impl Whisper {
         if frames == FRAMES { Ok(mel) } else { Err(SpeechError::Model("the spectrogram has the wrong size".into())) }
     }
 
-    /// The likeliest language of window `i`. Urdu is Hindi here unless it is asked for: the two sound
-    /// alike, and people who speak Hindi want Devanagari.
-    fn language(&self, memory: &Memory, i: usize) -> candle_core::Result<String> {
-        let mut m = memory.window(i)?;
-        let hidden = self.net.write(&[self.tok.sot], 1, &mut m, &mut |_, _| Ok(()))?;
-        let scores = self.net.scores(&hidden, 0)?;
-        let best = self.tok.languages.iter().max_by(|a, b| scores[0][a.1 as usize].total_cmp(&scores[0][b.1 as usize]));
-        Ok(best.map_or("en", |l| if l.0 == "ur" { "hi" } else { &l.0 }).to_string())
+    /// The likeliest language of the windows together: one of them may be the music before the speech.
+    /// Urdu is Hindi here unless it is asked for: the two sound alike, and people who speak Hindi want
+    /// Devanagari.
+    fn language(&self, memory: &Memory, windows: usize) -> candle_core::Result<String> {
+        let mut likely = vec![0f32; self.tok.languages.len()];
+        for i in 0..windows {
+            let mut m = memory.window(i)?;
+            let hidden = self.net.write(&[self.tok.sot], 1, &mut m, &mut |_, _| Ok(()))?;
+            let scores = self.net.scores(&hidden, 0)?;
+            let own: Vec<f32> = self.tok.languages.iter().map(|l| scores[0][l.1 as usize]).collect();
+            let sum = log_sum(&own).unwrap_or(0.0);
+            likely.iter_mut().zip(own).for_each(|(all, v)| *all += (v - sum).exp());
+        }
+        let best = self.tok.languages.get(largest(&likely)).map_or("en", |l| if l.0 == "ur" { "hi" } else { &l.0 });
+        Ok(best.to_string())
     }
 
     /// Write down all windows of `memory`. `heat` above 0 leaves the choice of words partly to chance.
@@ -306,8 +306,7 @@ impl Whisper {
             let mut memory = self.net.listen(&Tensor::cat(&sounds, 0).map_err(model)?).map_err(model)?;
             drop(sounds);
             if language.is_none() {
-                let longest = (0..parts.len()).max_by_key(|i| parts[*i].1 - parts[*i].0).unwrap_or(0);
-                language = Some(self.language(&memory, longest).map_err(model)?);
+                language = Some(self.language(&memory, parts.len()).map_err(model)?);
             }
             let spoken = language.as_deref().and_then(|l| self.tok.language_token(l)).unwrap_or(self.tok.sot + 1);
             let prompt = [self.tok.sot, spoken, self.tok.transcribe, self.tok.no_timestamps];
@@ -342,6 +341,10 @@ impl Whisper {
                         texts[i] = other;
                     }
                 }
+                let said = self.tok.decode(&texts[i].tokens).split_whitespace().count();
+                if made_up(&texts[i], said, (b - a) as f32 / RATE as f32) {
+                    continue;
+                }
                 let found = self.words(&memory, i, &prompt, &texts[i].tokens, b - a).map_err(model)?;
                 words.extend(found.into_iter().map(|(text, s, e)| Word::new(text, sample_tick((a + s) as i64), sample_tick((a + e) as i64))));
             }
@@ -352,6 +355,7 @@ impl Whisper {
         words.sort_by_key(|w| w.start);
         let mut t = Transcript { language, source: self.id.clone(), speakers: Vec::new(), words };
         t.normalize();
+        shorten(audio, &mut t.words);
         vad::tighten_words(audio, &mut t.words);
         if opts.diarize && !t.words.is_empty() {
             if !progress(0.98, "Labelling speakers") {
@@ -400,10 +404,45 @@ fn draw(row: &[f32], heat: f32, dice: &mut u64) -> usize {
     largest(row)
 }
 
+/// Whether a part's text is what the model writes when it hears music or noise: next to nothing for a
+/// long time, a loop with little before it, or words it does not believe in itself.
+fn made_up(w: &Written, words: usize, seconds: f32) -> bool {
+    let few = (words as f32) < seconds * 0.35;
+    w.sure < -1.0 || w.sure < -0.4 && few || w.loops && (words < 4 || w.sure < -0.7)
+}
+
+/// A pause belongs to the word before it or after it when all that is known is where the next word
+/// begins, and with music under it the level doesn't show it. Nobody takes that long to say a word: it
+/// stands at the louder end of its time.
+fn shorten(audio: &[f32], words: &mut [Word]) {
+    let sample = |t: craft_time::Tick| (t.0 / craft_asr::transcribe::TICKS_PER_SAMPLE).max(0) as usize;
+    // steps between samples: voices have more of them than the bass of a song
+    let loud = |a: usize, b: usize| {
+        let part = audio.get(a.min(audio.len())..b.min(audio.len())).unwrap_or(&[]);
+        part.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>() / part.len().max(1) as f32
+    };
+    for w in words {
+        let longest = seconds_tick(0.35 + 0.09 * w.text.chars().count() as f64);
+        if w.end - w.start <= longest {
+            continue;
+        }
+        let (from, to, n) = (sample(w.start), sample(w.end), sample(longest));
+        if loud(to - n, to) > loud(from, from + n) * 1.5 {
+            w.start = w.end - longest;
+        } else {
+            w.end = w.start + longest;
+        }
+    }
+}
+
 /// Whether the tokens end in the same few again and again; then how many to keep.
 fn repeats(tokens: &[u32]) -> Option<usize> {
-    (1..=10).find_map(|n| {
-        let times = if n == 1 { 10 } else { 5 };
+    (1..=24).find_map(|n| {
+        let times = match n {
+            1 => 10,
+            2..=10 => 5,
+            _ => 4,
+        };
         let tail = tokens.len().checked_sub(n * times)?;
         let tail = &tokens[tail..];
         let distinct: HashSet<_> = tail.chunks_exact(n).collect();
@@ -424,6 +463,36 @@ mod tests {
         }
         assert_eq!(repeats(&tokens), Some(6));
         assert_eq!(repeats(&[4; 10]), Some(1));
+    }
+
+    #[test]
+    fn what_music_makes_the_model_write_is_left_out() {
+        let written = |sure, loops| Written { sure, loops, ..Written::default() };
+        assert!(made_up(&written(-0.49, false), 2, 21.0), "Thank you.");
+        assert!(made_up(&written(-0.92, false), 1, 18.0) && made_up(&written(-2.2, true), 1, 18.0));
+        assert!(!made_up(&written(-0.05, false), 60, 25.0) && !made_up(&written(-0.3, false), 2, 1.5));
+        assert!(!made_up(&written(-0.46, true), 80, 28.0), "a loop at the end of real speech");
+    }
+
+    #[test]
+    fn a_word_beside_a_pause_is_not_drawn_out() {
+        // a hum all along, a voice from 1 to 1.4 s and from 5 to 5.5 s
+        let audio: Vec<f32> = (0..6 * RATE)
+            .map(|i| {
+                let t = i as f32 / RATE as f32;
+                let voice = (1.0..1.4).contains(&t) || (5.0..5.5).contains(&t);
+                (t * 600.0).sin() * 0.05 + if voice { (t * 9000.0).sin() * 0.1 } else { 0.0 }
+            })
+            .collect();
+        let said = |text: &str, a, b| Word::new(text, seconds_tick(a), seconds_tick(b));
+        let near = |t: craft_time::Tick, s: f64| (t - seconds_tick(s)).0.abs() < seconds_tick(0.3).0;
+        let mut after = vec![said("friend.", 1.0, 1.4), said("This", 1.4, 5.5)];
+        shorten(&audio, &mut after);
+        assert!(near(after[1].start, 5.0) && after[1].end == seconds_tick(5.5));
+        assert_eq!((after[0].start, after[0].end), (seconds_tick(1.0), seconds_tick(1.4)));
+        let mut before = vec![said("you.", 1.0, 5.0), said("This", 5.0, 5.5)];
+        shorten(&audio, &mut before);
+        assert!(before[0].start == seconds_tick(1.0) && near(before[0].end, 1.5));
     }
 
     #[test]

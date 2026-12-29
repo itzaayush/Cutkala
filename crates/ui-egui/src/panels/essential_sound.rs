@@ -177,12 +177,12 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let tab = usize::from(app.ui.essential_sound_tab != "Browse");
     let mut next_tab = tab;
     let actions = Actions::default();
-    let disclosure = Disclosure { collapsed: RefCell::new(app.ui.collapsed_fx.clone()), expanded: RefCell::new(app.ui.expanded_fx.clone()) };
+    let listening = filmcraft_engine::beats::running(&app.session);
+    let listening = listening.and_then(|id| app.session.jobs.iter().find(|j| j.id == id)).map(|j| j.progress.fraction().clamp(0.0, 1.0));
+    let disclosure = Disclosure { collapsed: RefCell::new(app.ui.collapsed_fx.clone()), expanded: RefCell::new(app.ui.expanded_fx.clone()), listening };
     // The footer shows for any selection holding a typed clip, whichever comes first.
     let footer_state = items.iter().find_map(|item| item.essential.clone());
     let mut preset_state = std::mem::take(&mut app.ui.essential_sound_presets);
-    let listening = filmcraft_engine::beats::running(&app.session);
-    let listening = listening.and_then(|id| app.session.jobs.iter().find(|j| j.id == id)).map(|j| j.progress.fraction().clamp(0.0, 1.0));
     Panel::new(tl!("Essential Sound"))
         // Only a footer with the clip's controls in it is ruled off: an empty Edit tab shows no rule.
         .footer_edge(if tab == 1 && footer_state.is_some() { FooterEdge::Ruled } else { FooterEdge::Open })
@@ -215,9 +215,6 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                 TitleRow::new(title).strength(HeaderStrength::Section).show(ui);
                 if same_type && let Some(st) = &typed {
                     typed_body(ui, &actions, st, &items, &presets, &mut preset_state, &disclosure);
-                    if st.kind == AudioType::Music {
-                        beats(ui, &actions, &items, listening);
-                    }
                 } else {
                     // A selection of clips of different types asks for one type; an untyped one asks for a type.
                     let prompt = if same_type {
@@ -385,6 +382,8 @@ fn preset_row(ui: &mut egui::Ui, actions: &Actions, state: &mut PresetState<Stri
 struct Disclosure {
     collapsed: RefCell<Vec<String>>,
     expanded: RefCell<Vec<String>>,
+    /// How far the search for beats is, while it runs.
+    listening: Option<f32>,
 }
 
 /// Beats: Find Beats, or the tempo and which beats are shown and cut at. Automation ids: `beats.find`,
@@ -448,7 +447,7 @@ fn typed_body(
     state: &mut PresetState<String>,
     disclosure: &Disclosure,
 ) {
-    let Disclosure { collapsed, expanded } = disclosure;
+    let Disclosure { collapsed, expanded, listening } = disclosure;
     // The type and Clear Audio Type share one row, the button at its end, as production lays them out.
     Row::new().fill_width().align(RowAlign::SpaceBetween).show(ui, |ui, _| {
         TitleRow::new(crate::i18n::t(st.kind.label()).to_string()).icon(icon(st.kind).into()).fill(false).show(ui);
@@ -457,6 +456,9 @@ fn typed_body(
         }
     });
     preset_row(ui, actions, state, st, presets);
+    if st.kind == AudioType::Music {
+        beats(ui, actions, items, *listening);
+    }
     for sec in st.kind.sections() {
         let state_key = format!("essentialSound:{}", sec.label());
         let default_open = !matches!(sec, Section::Loudness | Section::Pan | Section::Duration);
