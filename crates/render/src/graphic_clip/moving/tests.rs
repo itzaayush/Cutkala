@@ -216,18 +216,32 @@ fn how_long_a_moving_title_takes() {
                 let mean = took.iter().sum::<f64>() / took.len() as f64;
                 eprintln!("{w}x{h} {name}, {} by {by}: {mean:.2} ms, at most {most:.2}; preparing {first:.1}", MOVE_OPTS[kind as usize]);
             }
-            // keyframes on the letter spacing: a new layout every frame
-            let mut spec = eval_layer(&layer(text, w, h, size, &look), Tick::ZERO, (w as u32, h as u32)).unwrap();
-            let m = xform(&layer_matrix(&spec));
-            for animated in [Animated::Place, Animated::Nothing] {
-                spec.animated = animated;
-                let t = std::time::Instant::now();
-                for i in 0..48 {
-                    let LayerContent::Text(t) = &mut spec.content else { unreachable!() };
-                    t.tracking = i as f32 * 0.7 + animated as u8 as f32 * 0.1;
-                    raster_layer_cached(&spec, &m, w, h);
-                }
-                eprintln!("{w}x{h} {name}, spacing keyframes ({animated:?}): {:.2} ms", t.elapsed().as_secs_f64() * 1e3 / 48.0);
+            // keyframes on the letters themselves: a new layout every frame
+            for id in ["tracking", "size", "weight", "color"] {
+                let mut spec = eval_layer(
+                    &layer(text, w, h, size, &[&look[..], &[("font", ParamValue::Text("Outfit".into()))]].concat()),
+                    Tick::ZERO,
+                    (w as u32, h as u32),
+                )
+                .unwrap();
+                let m = xform(&layer_matrix(&spec));
+                spec.animated = if id == "color" { Animated::Look } else { Animated::Place };
+                let mut took: Vec<f64> = (0..48)
+                    .map(|i| {
+                        let LayerContent::Text(t) = &mut spec.content else { unreachable!() };
+                        match id {
+                            "tracking" => t.tracking = i as f32 * 0.7,
+                            "size" => t.size = (size * (0.7 + 0.01 * i as f64)) as f32,
+                            "weight" => t.weight = 300.0 + 10.0 * i as f32,
+                            _ => spec.appearance.fill = Some([i as f32 / 48.0, 1.0, 1.0, 1.0]),
+                        }
+                        let t = std::time::Instant::now();
+                        raster_layer_cached(&spec, &m, w, h);
+                        t.elapsed().as_secs_f64() * 1e3
+                    })
+                    .collect();
+                took.sort_by(f64::total_cmp);
+                eprintln!("{w}x{h} {name}, {id} keyframes: {:.2} ms, at most {:.2}", took[24], took[47]);
             }
         }
     }
