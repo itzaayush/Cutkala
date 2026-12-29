@@ -1371,7 +1371,10 @@ mod tests {
             if f == "Obsolete" {
                 continue;
             }
-            let listed = d.id == fill.id || d.id == crate::sphere::REFRAME || crate::picture::comes_first(d.id) || CATALOGUE.iter().any(|(cf, names)| *cf == f && names.contains(&d.name));
+            let listed = d.id == fill.id
+                || d.id == crate::sphere::REFRAME
+                || crate::picture::comes_first(d.id)
+                || CATALOGUE.iter().any(|(cf, names)| *cf == f && names.contains(&d.name));
             assert!(listed, "{} in {f} is not in Premiere's list", d.name);
         }
         for name in LEGACY_NAMES {

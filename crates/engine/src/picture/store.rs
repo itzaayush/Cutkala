@@ -536,7 +536,9 @@ impl Calm {
     pub(super) fn next(&mut self, time: Tick, mask: Mask, (w, h, rgba): (usize, usize, &[u8])) -> Option<(Tick, Mask)> {
         let light = (0..mask.w * mask.h).map(|i| {
             let (x, y) = ((i % mask.w) * w / mask.w, (i / mask.w) * h / mask.h);
-            rgba.get((y * w + x) * 4..).and_then(|p| p.first_chunk::<3>()).map_or(0, |[r, g, b]| ((u32::from(*r) + 2 * u32::from(*g) + u32::from(*b)) / 4) as u8)
+            rgba.get((y * w + x) * 4..)
+                .and_then(|p| p.first_chunk::<3>())
+                .map_or(0, |[r, g, b]| ((u32::from(*r) + 2 * u32::from(*g) + u32::from(*b)) / 4) as u8)
         });
         let light = light.collect();
         self.waiting.push_back((time, mask, light));
