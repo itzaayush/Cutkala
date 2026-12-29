@@ -825,7 +825,7 @@ const OLD_TOOLS_WIDTH: f32 = 64.0;
 /// What it was before the tools had room on both sides.
 const NARROW_TOOLS_WIDTH: f32 = 40.0;
 /// The width of the Audio Meters in the built-in workspaces, in points.
-const METERS_WIDTH: f32 = 128.0;
+const METERS_WIDTH: f32 = 104.0;
 
 /// The default layout of a named workspace.
 pub fn workspace(name: &str) -> Layout {

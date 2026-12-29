@@ -499,7 +499,41 @@ pub(super) fn note(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, info: &ClipInf
 
 #[cfg(test)]
 mod tests {
-    use super::short_time;
+    use super::*;
+
+    /// A clip whose neighbour's gap was closed with the mouse slides from where it was shown, and stands after a while;
+    /// the same edit from the keyboard moves it at once.
+    #[test]
+    fn clips_slide_only_after_an_edit_made_with_the_mouse() {
+        let second = |s: i64| Tick(s * filmcraft_time::TICKS_PER_SECOND);
+        let clip = |start| PaintedClip {
+            id: ClipId(1),
+            fill: 0,
+            after: 1,
+            block: Rect::from_min_size(pos2(0.0, 0.0), vec2(10.0, 10.0)),
+            corners: CornerRadius::ZERO,
+            track: TrackId(1),
+            start,
+        };
+        let pass = |ctx: &egui::Context, glide: &mut Glide, project: &Arc<filmcraft_project::Project>, start, time, events: Vec<egui::Event>| {
+            let mut out = ctx.run_ui(egui::RawInput { time: Some(time), events, ..Default::default() }, |ui| glide.note(project, &[clip(start)], ui.ctx(), true));
+            out.textures_delta.clear();
+            glide.left(time) * glide.from.get(&ClipId(1)).copied().unwrap_or(0.0)
+        };
+        let button = |pressed| egui::Event::PointerButton { pos: pos2(5.0, 5.0), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let key = egui::Event::Key { key: egui::Key::Delete, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        let (before, after, undone) = (Arc::default(), Arc::default(), Arc::default());
+        let ctx = egui::Context::default();
+        let mut glide = Glide::default();
+        assert_eq!(pass(&ctx, &mut glide, &before, second(5), 1.0, vec![button(true)]), 0.0);
+        assert_eq!(pass(&ctx, &mut glide, &before, second(5), 1.05, vec![button(false)]), 0.0);
+        let begins = pass(&ctx, &mut glide, &after, second(3), 1.1, vec![]);
+        assert!((begins - 2.0).abs() < 1e-6, "from two seconds later: {begins}");
+        let halfway = pass(&ctx, &mut glide, &after, second(3), 1.1 + GLIDE_SECONDS / 2.0, vec![]);
+        assert!(halfway > 0.0 && halfway < 1.0, "{halfway}");
+        assert_eq!(pass(&ctx, &mut glide, &after, second(3), 1.1 + GLIDE_SECONDS, vec![]), 0.0);
+        assert_eq!(pass(&ctx, &mut glide, &undone, second(5), 1.4, vec![key]), 0.0, "a key moves it at once");
+    }
 
     #[test]
     fn ruler_times_drop_what_says_nothing() {

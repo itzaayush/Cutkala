@@ -339,8 +339,8 @@ fn status_label(dropped: bool) -> (&'static str, &'static str, craft::theme::var
 /// The room of the status mark after the time: kept while nothing plays, so nothing moves on Play and Stop.
 const STATUS: f32 = 26.0;
 /// The line with the time and playback, and the quieter line under it where one is needed.
-const LINE: f32 = 46.0;
-const QUIET_LINE: f32 = 34.0;
+const LINE: f32 = 40.0;
+const QUIET_LINE: f32 = 32.0;
 /// From this width up everything stands on one line.
 const ONE_LINE: f32 = 860.0;
 
@@ -352,12 +352,15 @@ pub(crate) fn controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, 
     let width = ui.available_width();
     let one_line = width >= ONE_LINE;
     let place = |ui: &mut egui::Ui, height: f32| craft::ui::layout::place_in_flow(ui, egui::vec2(width, height)).shrink2(egui::vec2(12.0, 0.0));
-    let line = place(ui, LINE);
+    // The strip above keeps room for its zoom bar, which rests out of sight: the line stands a little into it.
+    let line = place(ui, LINE).translate(egui::vec2(0.0, -4.0));
     let quiet_line = if one_line { line } else { place(ui, QUIET_LINE) };
     if ui.is_sizing_pass() || !craft::ui::runtime::measure::effect(ui.ctx(), "monitor controls") {
         return;
     }
-    let time_end = timecode(app, ui, which, strip, line);
+    // The figures begin where the strip does: a field pads its text.
+    let pad = craft::ui::runtime::env::Env::of(ui).tokens.tokens().space.pad.control;
+    let time_end = timecode(app, ui, which, strip, line.translate(egui::vec2(-pad, 0.0)));
     let length_begin = duration(ui, strip, line);
     if !source && app.program_playing() {
         let dropped = app.playback.meter.counts().1 > 0;
@@ -374,7 +377,7 @@ pub(crate) fn controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, 
         let x = if least <= most { line.center().x.clamp(least, most) } else { (least + most) / 2.0 };
         super::monitor_transport::playback(app, ui, which, egui::pos2(x, line.center().y));
     }
-    let (begin, end) = if one_line { (time_end + STATUS + 6.0, length_begin - 10.0) } else { (quiet_line.left() - 6.0, quiet_line.right() + 6.0) };
+    let (begin, end) = if one_line { (time_end + STATUS + 6.0, length_begin - 10.0) } else { (quiet_line.left() - pad, quiet_line.right() + 6.0) };
     let mut room = egui::Rect::from_min_max(egui::pos2(begin, quiet_line.top()), egui::pos2(end, quiet_line.bottom()));
     if !one_line {
         // the line is close under the one above

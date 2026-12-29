@@ -81,6 +81,8 @@ impl PanelSpecs<PanelKind> for FilmSpecs {
         let spec = PanelSpec::new(title).window_kind(kind).allow_native(true).host_body().command_scope(scope);
         match panel {
             PanelKind::Bin(_) => spec.float_size(crate::dock::bin_float_size()),
+            // Their panel is as narrow as the bars: a tab would be cut, so the header names it (`group_header`).
+            PanelKind::AudioMeters => spec.hide_lone_tab(true),
             _ => spec,
         }
     }
@@ -667,6 +669,11 @@ impl DockPanels<PanelKind> for FilmPanels<'_> {
 
     /// The Timeline's sequence tabs, while it shows any, after the group's own tabs.
     fn group_header(&mut self, panels: &[PanelKind], active: usize, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
+        if panels == [PanelKind::AudioMeters] {
+            use craft::ui::contract::Show as _;
+            craft::ui::display::Text::new(tl!("Meters")).role(craft::theme::TypeRole::Label).show(ui);
+            return;
+        }
         if panels.get(active) != Some(&PanelKind::Timeline) || self.open.is_empty() {
             return;
         }
