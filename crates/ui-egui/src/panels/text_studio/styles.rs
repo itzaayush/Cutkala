@@ -1,5 +1,7 @@
 //! The Styles tab: the gallery of ready-made titles.
 
+use std::collections::HashMap;
+
 use craft::behavior::{IconId, keyed};
 use craft::theme::Srgba;
 use craft::theme::variant::Tone;
@@ -87,6 +89,7 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
         }
     }
     let source = keyed(&items, |(_, s): &(String, &studio::Style)| s.id().to_string());
+    let places: HashMap<&str, usize> = items.iter().enumerate().map(|(at, (_, s))| (s.id(), at)).collect();
     let (over, previews) = (under(), &state.previews);
     let mut visible = Vec::new();
     let out = TileGrid::new(tl!("Text Styles"))
@@ -100,15 +103,17 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
         .activate(ActivateOn::Click)
         .groups(&groups)
         .current(made)
-        .show_items(ui, &source, &mut |_, cx| {
-            let (name, style) = &items[cx.at];
-            visible.push(cx.at);
+        .show_items(ui, &source, &mut |id, _| {
+            // the place the grid gives counts the headings too
+            let at = places.get(id.as_str()).copied().unwrap_or_default();
+            let (name, style) = &items[at];
+            visible.push(at);
             let mut tile = Tile::new(name.clone()).automation_key(format!("textStudio.style.{}", style.id())).tooltip(name.clone());
             if favourites.contains(style.id()) {
                 let star = BadgeKind::Glyph(IconId::new("star_filled"));
                 tile = tile.badge(TileBadge::new(BadgeSlot::EndTop, star, Tone::Neutral, Some(tl!("Favourite").into())));
             }
-            previews.face(tile, style.id(), cx.at, SHAPE, &over)
+            previews.face(tile, style.id(), at, SHAPE, &over)
         });
 
     let mut picked = None;
@@ -216,15 +221,23 @@ fn theme_row(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui::Ui, 
     }
 }
 
-/// Add the style at the playhead, or give it to the selected title.
+/// Add the style at the playhead, or give it to the selected title. Words that are only a sample are
+/// left selected in the picture, so that typing replaces them.
 pub(super) fn add(app: &mut FilmcraftApp, id: &str, new: bool) {
     if app.session.active_sequence().is_none() {
         app.ui.status = tl!("Open a sequence to add a title").to_string();
         return;
     }
-    if let Some(done) = run(app, "text.addStyle", json!({"style": id, "new": new}))
-        && done["added"] == json!(true)
-    {
-        app.ui.status = tl!("Title added. Write your words in the Text tab, or double-click the title in the picture.").to_string();
+    let Some(done) = run(app, "text.addStyle", json!({"style": id, "new": new})) else { return };
+    crate::panels::graphics::session::end(app);
+    // at the first frame of its movement there would be nothing to see
+    if let Some(title) = Title::of(app) {
+        let (now, rest) = (app.session.playhead(), app.session.sequence_rate().snap_nearest(studio::settled(&title.item)));
+        if now < rest || now >= title.item.end() {
+            app.session.set_playhead(rest);
+        }
+    }
+    if done["samples"] == json!(true) && crate::panels::keyboard::begin_text_editing(app).is_ok() {
+        app.ui.status = tl!("Type your words now, in the picture").to_string();
     }
 }

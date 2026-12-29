@@ -57,6 +57,9 @@ pub struct TextTheme {
     pub surface: HexColor,
     /// Words in a box of the surface colour.
     pub on_surface: HexColor,
+    /// Words right on the picture; without it the lighter of the words and the paper.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_picture: Option<HexColor>,
     #[serde(default)]
     pub heading: Face,
     #[serde(default)]
@@ -81,10 +84,14 @@ pub enum Ink {
     Lit,
     /// A lit word itself: the accent, unless the other words have nearly that colour.
     Mark,
+    /// Accented words right on the picture: the accent, light enough for dark footage.
+    Bright,
+    /// Accented words in a box of the surface colour.
+    OnCard,
 }
 
 impl Ink {
-    const ALL: [(Ink, &'static str); 8] = [
+    const ALL: [(Ink, &'static str); 10] = [
         (Ink::Text, "text"),
         (Ink::Accent, "accent"),
         (Ink::Second, "second"),
@@ -93,6 +100,8 @@ impl Ink {
         (Ink::OnAccent, "onaccent"),
         (Ink::Lit, "lit"),
         (Ink::Mark, "mark"),
+        (Ink::Bright, "bright"),
+        (Ink::OnCard, "oncard"),
     ];
     pub fn name(self) -> &'static str {
         Ink::ALL.iter().find(|(ink, _)| *ink == self).map_or("text", |(_, name)| name)
@@ -119,11 +128,18 @@ impl TextTheme {
                 };
                 if far(self.accent) >= 0.1 { self.accent } else { self.second }
             }
+            Ink::Bright => readable_behind(self.accent, DARK_FOOTAGE),
+            Ink::OnCard => {
+                [self.accent, self.second].into_iter().find(|c| contrast(*c, self.surface) >= 3.0).unwrap_or_else(|| readable_behind(self.accent, self.surface))
+            }
         }
     }
 
-    /// The lighter of the words and the paper; a theme with neither light gets near-white.
+    /// The colour of words on the picture: the theme's own, else the lighter of the words and the paper; a theme with neither light gets near-white.
     pub fn over_video(&self) -> HexColor {
+        if let Some(own) = self.on_picture {
+            return own;
+        }
         let light = if luminance(self.text) >= luminance(self.surface) { self.text } else { self.surface };
         if luminance(light) >= 0.6 { light } else { HexColor([250, 250, 250]) }
     }
@@ -156,6 +172,7 @@ impl TextTheme {
             second,
             surface: tint(surface),
             on_surface: tint(words),
+            on_picture: None,
             heading: fonts.heading.clone(),
             body: fonts.body.clone(),
             radius: fonts.radius,
@@ -249,6 +266,9 @@ pub fn from_oklch([l, c, h]: [f64; 3]) -> HexColor {
     HexColor(at(chroma).map(|v| (filmcraft_color::linear_to_srgb(v.clamp(0.0, 1.0) as f32) * 255.0).round().clamp(0.0, 255.0) as u8))
 }
 
+/// What accented words on the picture have to stand out from.
+const DARK_FOOTAGE: HexColor = HexColor([0x33; 3]);
+
 pub const DEFAULT_THEME: &str = "clean";
 
 /// The built-in themes. Colours: words, accent, second accent, paper, words on the paper.
@@ -263,6 +283,7 @@ pub fn builtin_themes() -> Vec<TextTheme> {
         second: hex(second),
         surface: hex(surface),
         on_surface: hex(on),
+        on_picture: None,
         heading,
         body,
         radius,
@@ -273,7 +294,7 @@ pub fn builtin_themes() -> Vec<TextTheme> {
         t("clean", "Clean", "Minimal", [0xffffff, 0x4f8cff, 0x9cc0ff, 0x14161b, 0xffffff], f("Inter", 700.0, -20.0), f("Inter", 450.0, 0.0), 0.3),
         t("paper", "Paper", "Minimal", [0x17181a, 0xff5a36, 0x8a8f98, 0xf7f6f3, 0x17181a], f("Manrope", 750.0, -20.0), f("Manrope", 500.0, 0.0), 0.25),
         t("mono", "Black & White", "Minimal", [0xffffff, 0xffffff, 0x9a9a9a, 0x0a0a0a, 0xffffff], f("Geist", 650.0, -25.0), f("Geist", 400.0, 0.0), 0.0),
-        t("swiss", "Swiss", "Bold", [0x111111, 0xe30613, 0x111111, 0xf5f5f0, 0x111111], f("Inter", 800.0, -40.0), f("Inter", 500.0, -5.0), 0.0),
+        t("swiss", "Swiss", "Bold", [0x111111, 0xe30613, 0xf5b301, 0xf5f5f0, 0x111111], f("Inter", 800.0, -40.0), f("Inter", 500.0, -5.0), 0.0),
         t(
             "editorial",
             "Editorial",
@@ -421,6 +442,9 @@ mod tests {
             assert!(contrast(t.ink(Ink::OnAccent), t.accent) >= 4.5, "{}: on accent {:.2}", t.name, contrast(t.ink(Ink::OnAccent), t.accent));
             assert!(contrast(t.ink(Ink::Lit), t.ink(Ink::Text)) >= 3.0, "{}: lit word", t.name);
             assert!(luminance(t.ink(Ink::Text)) >= 0.6, "{}: words over the picture are light", t.name);
+            assert!(contrast(t.ink(Ink::OnCard), t.surface) >= 3.0, "{}: accent on a card", t.name);
+            assert!(contrast(t.ink(Ink::Bright), DARK_FOOTAGE) >= 3.0, "{}: accent on the picture", t.name);
+            assert!(contrast(t.second, DARK_FOOTAGE) >= 2.4, "{}: second accent on the picture {:.2}", t.name, contrast(t.second, DARK_FOOTAGE));
         }
     }
 

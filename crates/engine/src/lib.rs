@@ -33,7 +33,6 @@ pub mod interchange;
 pub mod keyboard;
 mod keyframe_move;
 pub mod lut_library;
-pub mod text_studio;
 pub mod marker_color_commands;
 mod marker_edit;
 mod marker_export;
@@ -41,6 +40,7 @@ mod marker_find;
 pub mod masks;
 pub mod media_browser;
 pub mod media_pool;
+pub mod text_studio;
 
 use media_pool::OfflineChange;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1211,7 +1211,11 @@ impl Session {
         }
         // source graphics: an edited instance updates the shared layers and the other instances;
         // the clip the command names identifies that instance
-        if r.is_ok() && journal && (id.starts_with("graphics.") || id.starts_with("text.") || id == "presets.applyEffect") && !self.project.source_graphics.is_empty() {
+        if r.is_ok()
+            && journal
+            && (id.starts_with("graphics.") || id.starts_with("text.") || id == "presets.applyEffect")
+            && !self.project.source_graphics.is_empty()
+        {
             let edited = commands::clip_p(&params, "clip");
             graphic_templates::sync_source_graphics(self, edited);
         }

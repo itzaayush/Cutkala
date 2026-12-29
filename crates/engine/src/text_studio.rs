@@ -26,7 +26,7 @@ use filmcraft_time::{FrameRate, TICKS_PER_SECOND, Tick, TimeRange};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::commands::{CommandSpec, NamedKeys, always, bad, bool_p, has_seq, str_p};
+use crate::commands::{CommandSpec, NamedKeys, always, bad, bool_p, has_seq, merge_key_p, str_p};
 use crate::graphics::{graphic_source, is_graphic, place_video_clip, target_clip};
 use crate::{EngineError, Result, Session};
 
@@ -55,7 +55,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         spec(
             "text.applyTheme",
             "Apply Text Theme",
-            r#"{"theme":id,"scope":"selection"|"sequence"|"none"? (none: only new titles)}"#,
+            r#"{"theme":id|{…},"scope":"selection"|"sequence"|"none"? (none: only new titles),"merge":bool|key?,"begin":bool?}"#,
             always,
             apply_theme,
             true,
@@ -65,7 +65,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         spec(
             "text.saveTheme",
             "Save Text Theme",
-            r##"{"theme":{…}|id?,"name":str?,"colors":["#rrggbb","#rrggbb"?]? (a palette made from these; `theme` then gives the fonts),"path":file? (read it from a file)}"##,
+            r##"{"theme":{…}|id?,"name":str?,"colors":["#rrggbb","#rrggbb"?]? (a palette made from these; `theme` then gives the fonts),"path":file? (read it from a file),"replace":id? (change this one of your own instead of adding one)}"##,
             always,
             save_theme,
             false,
@@ -191,6 +191,9 @@ fn find_theme(s: &Session, key: &str) -> Option<TextTheme> {
 }
 
 fn theme_p(s: &Session, p: &Value, cmd: &str) -> Result<TextTheme> {
+    if let Some(theme) = p.get("theme").filter(|t| t.is_object()) {
+        return TextTheme::from_json(&theme.to_string()).map_err(|e| bad(cmd, e));
+    }
     match str_p(p, "theme") {
         Some(key) => find_theme(s, key).ok_or_else(|| bad(cmd, format!("no theme `{key}`"))),
         None => Ok(current_theme(s)),
@@ -386,7 +389,11 @@ fn roles_of(w: &Words) -> Roles {
             Shade::Glow => Some(Ink::Accent),
             Shade::None | Shade::Soft => None,
         },
-        lit: (w.highlight > 0).then_some(if w.highlight == 2 { Ink::Lit } else { Ink::Mark }),
+        lit: (w.highlight > 0).then_some(match w.plate {
+            _ if w.highlight == 2 => Ink::Lit,
+            Some(plate) if plate.ink == Ink::Surface => Ink::OnCard,
+            _ => Ink::Mark,
+        }),
         gradient: w.gradient,
         caps: w.caps.is_some(),
         spacing: w.spacing as i32,
@@ -887,16 +894,17 @@ pub fn theme_card(theme: &TextTheme) -> Option<Sample> {
         paint(&mut e, &Roles { cut: Some(cut), fill: Some(Ink::OnSurface), ..Roles::default() }, theme);
         e
     };
-    let dot = |ink: Ink, x: f64| {
-        let mut e = new_shape_layer(1, Vec2::new(x, 58.0), Vec2::new(44.0, 44.0), Vec::new());
+    let strip = |ink: Ink, from: f64, to: f64| {
+        let mut e = new_shape_layer(0, Vec2::new((from + to) / 2.0, 182.0), Vec2::new(to - from, 36.0), Vec::new());
         colour(&mut e, "fill_color", theme.ink(ink));
         e
     };
     let layers = vec![
-        words("Aa", Cut::Heading, (28.0, 108.0), 92.0),
-        words("Words and more", Cut::Body, (30.0, 164.0), 28.0),
-        dot(Ink::Second, 280.0),
-        dot(Ink::Accent, 252.0),
+        words("Aa", Cut::Heading, (26.0, 100.0), 88.0),
+        words("Words and more", Cut::Body, (28.0, 142.0), 27.0),
+        strip(Ink::Accent, 0.0, 150.0),
+        strip(Ink::Second, 150.0, 250.0),
+        strip(Ink::Text, 250.0, 320.0),
     ];
     let mut sample = Sample::new(layers, GraphicMeta::default(), (320, 200), 1.0)?;
     sample.view = [0.0, 0.0, 320.0, 200.0];
@@ -1003,6 +1011,7 @@ fn add_style(s: &mut Session, p: &Value) -> Result<Value> {
         }
     };
     if let Some(clip) = selected {
+        let typed = texts.is_some();
         let words = match texts {
             Some(texts) => Some(texts),
             None => s.active_sequence().and_then(|q| q.find_item(clip)).and_then(|(_, it)| own_words(s, it)),
@@ -1016,10 +1025,11 @@ fn add_style(s: &mut Session, p: &Value) -> Result<Value> {
             st.graphic_layers = vec![layer];
             Ok(())
         })?;
-        return Ok(json!({"clip": clip.0, "layer": layer, "style": style.id(), "theme": theme.id, "added": false}));
+        return Ok(json!({"clip": clip.0, "layer": layer, "style": style.id(), "theme": theme.id, "added": false, "samples": !typed && words.is_none()}));
     }
     let (layers, meta) = style.build(&theme, canvas, texts.as_deref());
     let layer = main_layer(&layers);
+    let samples = texts.is_none();
     let name = words_of(&layers).get(layer_words(&layers, layer)).and_then(|t| t.lines().next().map(str::to_string)).filter(|t| !t.is_empty());
     let name = name.unwrap_or_else(|| style.name().to_string());
     let seconds = style.seconds();
@@ -1036,7 +1046,15 @@ fn add_style(s: &mut Session, p: &Value) -> Result<Value> {
         })?;
         Ok(clip)
     })?;
-    Ok(json!({"clip": clip.0, "layer": layer, "style": style.id(), "theme": theme.id, "added": true}))
+    Ok(json!({"clip": clip.0, "layer": layer, "style": style.id(), "theme": theme.id, "added": true, "samples": samples}))
+}
+
+/// When all words of a title have come in, in the middle of it at the latest.
+pub fn settled(it: &TrackItem) -> Tick {
+    let enters = |e: &&EffectInstance| e.param("in_move").is_some_and(|p| matches!(p.value, ParamValue::Choice(c) if c > 0));
+    let seconds = it.effects.iter().filter(|e| e.effect == TEXT_LAYER).filter(enters).map(|e| num(e, "in_time")).fold(0.0, f64::max);
+    let shapes = if it.effects.iter().any(|e| e.effect == SHAPE_LAYER) { 0.7 } else { 0.0 };
+    it.start + Tick::from_seconds_f64((seconds.max(shapes) + 0.05).min(it.duration.seconds() / 2.0))
 }
 
 /// Which of the words `layer` is.
@@ -1136,7 +1154,11 @@ fn apply_theme(s: &mut Session, p: &Value) -> Result<Value> {
     };
     if !clips.is_empty() {
         let canvas = frame(s)?;
-        s.edit_sequence("Apply Text Theme", |q, _, _| {
+        let merge = merge_key_p(p, || "text.applyTheme".into());
+        if bool_p(p, "begin").unwrap_or(false) {
+            s.history.merge_key = None;
+        }
+        s.edit_sequence_as("Apply Text Theme", merge.as_deref(), |q, _, _| {
             for clip in &clips {
                 let (_, it) = q.find_item_mut(*clip).ok_or(filmcraft_edit::EditError::NoItem(*clip))?;
                 retheme(it, &theme, canvas);
@@ -1145,7 +1167,7 @@ fn apply_theme(s: &mut Session, p: &Value) -> Result<Value> {
         })?;
     }
     let mut kept = prefs(s);
-    if kept.theme != theme.id {
+    if kept.theme != theme.id && !p["theme"].is_object() {
         kept.theme.clone_from(&theme.id);
         keep_prefs(s, &kept)?;
     }
@@ -1233,10 +1255,6 @@ fn delete_style(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn save_theme(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "text.saveTheme";
-    let from = |p: &Value| match p.get("theme") {
-        Some(Value::Object(_)) => TextTheme::from_json(&p["theme"].to_string()).map_err(|e| bad(CMD, e)),
-        _ => theme_p(s, p, CMD),
-    };
     let mut theme = if let Some(path) = str_p(p, "path") {
         let bytes = read(Path::new(path)).map_err(|e| bad(CMD, format!("{path}: {e}")))?;
         let text = String::from_utf8(bytes).map_err(|_| bad(CMD, format!("{path}: not a text file")))?;
@@ -1245,12 +1263,17 @@ fn save_theme(s: &mut Session, p: &Value) -> Result<Value> {
         let colours: Vec<HexColor> =
             colours.iter().map(|c| c.as_str().and_then(HexColor::parse).ok_or_else(|| bad(CMD, "`colors` are #rrggbb"))).collect::<Result<_>>()?;
         let main = *colours.first().ok_or_else(|| bad(CMD, "need a colour"))?;
-        TextTheme::from_colours("My Colours", main, colours.get(1).copied(), &from(p)?)
+        TextTheme::from_colours("My Colours", main, colours.get(1).copied(), &theme_p(s, p, CMD)?)
     } else {
-        from(p)?
+        theme_p(s, p, CMD)?
     };
     if p.get("name").is_some() {
         theme.name = name_p(p, CMD)?;
+    }
+    if let Some(id) = str_p(p, "replace") {
+        theme.id = id.to_string();
+        keep_theme(&mine(s, id, THEMES_DIR, "json", CMD)?, &theme).map_err(|e| bad(CMD, e.to_string()))?;
+        return Ok(json!({"theme": theme.id, "name": theme.name}));
     }
     let dir = library(s, CMD)?.join(THEMES_DIR);
     let stem = free_name(&dir, &theme.name, "json");

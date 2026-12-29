@@ -177,6 +177,15 @@ lines grow to fit the largest run, and each run can have its own fill colour.
 |---|---|
 | `graphics.setCharStyle` | `clip`, `layer`, `start`, `end` (characters; default the whole text), `style` {`font`, `fontStyle`, `size`, `color`, `bold`, `italic`, `underline`, `strikethrough`, `tracking`, `baselineShift`, `caps`}, `clear` (remove styles from the range) |
 
+## Text Studio
+
+The Text Studio panel (a tab of the Reels workspace, Window ▸ Text Studio anywhere) has four parts. **Styles**: ready-made animated
+titles in ten groups; one click adds one at the playhead with its sample words selected for typing, or restyles
+the selected title with its own words. **Text**: words, fonts by mood, boldness and spacing. **Colour**: themes, a
+palette from one or two colours, themes of the user's own, and fill, outline, shadow, glow and box. **Animate**: In, Out,
+Keep Moving and Highlight. A style is described, not drawn: it is laid out for the frame it is added to and stays in the
+part Instagram leaves free on 9:16 (14% top, 35% bottom, 6% sides). Commands: [control-protocol.md](control-protocol.md).
+
 ## Responsive design
 
 **Position (pins).** A layer's edges can be pinned to another layer of the same graphic or to the
