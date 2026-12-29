@@ -5,7 +5,7 @@
 //! (so ½/¼ playback resolution renders the same look). Colour-grading math runs on display-encoded
 //! straight colour where artists expect it (contrast, levels, posterize), linear light elsewhere.
 
-use filmcraft_color::{GradeSpace, linear_to_srgb, luma709, rgb_to_hsl, srgb_to_linear};
+use filmcraft_color::{GradeSpace, linear_to_srgb, luma709, srgb_to_linear};
 use filmcraft_geom::{Affine, Vec2};
 use filmcraft_project::{EffectInstance, ParamValue};
 use filmcraft_time::Tick;
@@ -1282,7 +1282,7 @@ mod tests {
         apply(&mut img, &e, &cx());
         let s = |p: &[f32]| {
             let c = [p[0], p[1], p[2]].map(linear_to_srgb);
-            rgb_to_hsl(c[0], c[1], c[2])[1]
+            filmcraft_color::rgb_to_hsl(c[0], c[1], c[2])[1]
         };
         let (before, after) = (s(&dark_red), s(&img.px));
         assert!((after - before).abs() < 1e-3, "shadow saturation {before} became {after}");
