@@ -203,8 +203,14 @@ const ANALYSIS_CACHE: &[(&str, &str)] = &[("mediaCache", "In the Media Cache"), 
 const TRANSCRIBE_SCOPE: &[(&str, &str)] =
     &[("sequenceClips", "Auto-transcribe only clips in sequences"), ("allImported", "Auto-transcribe all imported clips")];
 
-const MODELS: &[(&str, &str)] =
-    &[("whisper-tiny", "Whisper tiny (fastest)"), ("whisper-base", "Whisper base (balanced)"), ("whisper-small", "Whisper small (most accurate)")];
+const MODELS: &[(&str, &str)] = &[
+    ("whisper-large-v3-turbo-q8", "Whisper large v3 turbo (best, 877 MB)"),
+    ("whisper-small-q8", "Whisper small (fast, 267 MB)"),
+    ("hinglish-apex", "Hinglish: Hindi in Latin letters (1.6 GB)"),
+    ("whisper-tiny", "Whisper tiny (older)"),
+    ("whisper-base", "Whisper base (older)"),
+    ("whisper-small", "Whisper small, uncompressed (older)"),
+];
 
 const AUTO_SCROLL: &[(&str, &str)] = &[("noScroll", "No Scroll"), ("pageScroll", "Page Scroll"), ("smoothScroll", "Smooth Scroll")];
 

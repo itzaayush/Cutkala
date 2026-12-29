@@ -4236,6 +4236,7 @@ dependencies = [
  "filmcraft-project",
  "filmcraft-render",
  "filmcraft-scopes",
+ "filmcraft-speech",
  "filmcraft-sphere",
  "filmcraft-testkit",
  "filmcraft-text",
@@ -4249,6 +4250,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "ureq",
  "web-time",
 ]
 

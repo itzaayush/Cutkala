@@ -122,7 +122,7 @@ pub fn load(cache: &Path, key: &Key) -> Option<Transcript> {
         return None;
     }
     let StoredTranscript { language, source, speakers, words } = entry.transcript;
-    let t = Transcript { language, source, speakers, words };
+    let t = Transcript { language, source, speakers, words, heard: Vec::new() };
     // Entries are stored normalized; one that normalizing would change was altered or damaged.
     let mut normal = t.clone();
     normal.normalize();

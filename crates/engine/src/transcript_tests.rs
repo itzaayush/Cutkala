@@ -219,7 +219,7 @@ fn generate_without_a_transcriber() {
 fn the_selected_speech_model_and_download_refusals() {
     let mut s = Session::default();
     let (m, installed) = crate::transcript::selected_model(&s).expect("the default model is in the catalogue");
-    assert_eq!(m.id, craft_asr::transcribe::models::DEFAULT_MODEL);
+    assert_eq!(m.id, crate::transcript::DEFAULT_MODEL);
     assert!(m.size() > 0);
     assert!(
         !crate::speech_models::licences(m).is_empty() && crate::speech_models::licences(m).iter().all(|l| !l.name.is_empty() && l.url.starts_with("https://")),

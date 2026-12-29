@@ -49,6 +49,17 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
             .show(ui);
     });
     theme_row(state, app, ui, selected.is_some());
+    if matches!(state.section.as_str(), "" | "Captions")
+        && Button::new(tl!("Captions from Speech…"))
+            .tooltip(tl!("Write down what is said and show it word by word"))
+            .automation_key("textStudio.captions")
+            .show(ui)
+            .clicked()
+    {
+        app.ui.text_tab = "Captions".into();
+        app.ui.caption_subtitles = Some(false);
+        app.show_panel(crate::dock::PanelKind::Text);
+    }
     let hint = match &selected {
         Some(t) => tlf!("Click a style to give it to “{name}”", name = t.item.name),
         None => tl!("Click a style to add it at the playhead").to_string(),
@@ -135,6 +146,9 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
                 }
             };
             entry(ui, tl!("Add as a New Title"), "new");
+            if style.section() == "Captions" && filmcraft_engine::auto_captions::titles(&app.session).next().is_some() {
+                entry(ui, tl!("Use for All Captions"), "captions");
+            }
             entry(ui, if starred { tl!("Remove from Favourites") } else { tl!("Add to Favourites") }, "favourite");
             if studio::is_mine(&id) {
                 entry(ui, tl!("Delete Style"), "delete");
@@ -173,6 +187,10 @@ pub(super) fn show(state: &mut TextStudio, app: &mut FilmcraftApp, ui: &mut egui
 
     match chosen {
         Some(("new", id)) => picked = Some((id, true)),
+        Some(("captions", id)) => {
+            run(app, "captions.look", json!({"style": id, "wait": false}));
+            app.ui.caption_choices = None;
+        }
         Some(("favourite", id)) => {
             run(app, "text.setFavourite", json!({"style": id}));
         }

@@ -59,17 +59,50 @@ pub(crate) fn request(app: &mut FilmcraftApp, command: &str, params: Value) -> b
     true
 }
 
-/// Brings the Transcript tab forward, where the notice shows.
+/// Ask to download the model that captions with `params` need, when it isn't here.
+fn request_captions(app: &mut FilmcraftApp, params: &Value) -> bool {
+    use filmcraft_engine::auto_captions::{Choices, plan_for};
+    let kept = filmcraft_engine::text_studio::prefs(&app.session).captions;
+    let named = |key: &str, kept: String| params.get(key).and_then(Value::as_str).map_or(kept, str::to_string);
+    let choices = Choices { language: named("language", kept.language), quality: named("quality", kept.quality), ..Choices::default() };
+    let Some(plan) = plan_for(&app.session, &choices).filter(|plan| !plan.ready) else { return false };
+    // what has been heard already needs no model
+    if plan.sound <= 0.0 || !filmcraft_engine::transcript::speech_available() {
+        return false;
+    }
+    let mut params = params.clone();
+    params["wait"] = json!(false);
+    app.ui.speech_download = Some(SpeechDownload {
+        model: plan.model.id.to_string(),
+        then_command: "captions.make".into(),
+        then_params: params,
+        epoch: app.session.document_epoch,
+        ..Default::default()
+    });
+    show_tab(app);
+    true
+}
+/// Brings the tab forward where the notice shows: Captions for captions, else Transcript.
 fn show_tab(app: &mut FilmcraftApp) {
-    app.ui.text_tab = "Transcript".into();
+    let captions = app.ui.speech_download.as_ref().is_some_and(|d| d.then_command == "captions.make");
+    if captions {
+        app.ui.caption_subtitles = Some(false);
+    }
+    app.ui.text_tab = if captions { "Captions" } else { "Transcript" }.into();
     app.show_panel(crate::dock::PanelKind::Text);
 }
 
-/// `transcript.generate` from the interface (the Transcript tab's Transcribe, a menu or a shortcut) without the speech
+/// `transcript.generate` or `captions.make` from the interface (a button, a menu or a shortcut) without the speech
 /// model: asks to download it first. From `engine.execute` the command goes on to the engine, which says the model is
 /// missing.
 pub(crate) fn route(app: &mut FilmcraftApp, id: &str, params: &Value, menu: bool) -> Option<Result<Value, String>> {
-    if !menu || id != "transcript.generate" || !request(app, id, params.clone()) {
+    let asked = match id {
+        _ if !menu => false,
+        "transcript.generate" => request(app, id, params.clone()),
+        "captions.make" => request_captions(app, params),
+        _ => false,
+    };
+    if !asked {
         return None;
     }
     let model = app.ui.speech_download.as_ref().map(|d| d.model.clone());
@@ -161,11 +194,18 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let progress = d
         .job
         .and_then(|id| app.session.jobs.iter().find(|j| j.id == id))
-        .map(|j| (j.progress.done.load(Ordering::Relaxed), j.progress.total.load(Ordering::Relaxed)));
+        .map(|j| (j.progress.done.load(Ordering::Relaxed), j.progress.total.load(Ordering::Relaxed), j.progress.eta()));
+    let captions = d.then_command == "captions.make";
     let mut pressed = None;
-    if let Some((done, total)) = progress {
+    if let Some((done, total, left)) = progress {
         // no total yet: the job is still checking the files already there
-        let (fraction, message) = if total > 0 {
+        let (fraction, message) = if total > 0
+            && let Some(left) = left
+        {
+            let left = crate::panels::text::maker::about(left.as_secs_f64());
+            let message = tlf!("Downloading {model}: {done} of {total}, about {left} left", model = m.name, done = mb(done), total = mb(total), left);
+            ((done as f32 / total as f32).clamp(0.0, 1.0), message)
+        } else if total > 0 {
             ((done as f32 / total as f32).clamp(0.0, 1.0), tlf!("Downloading {model}: {done} of {total}", model = m.name, done = mb(done), total = mb(total)))
         } else {
             (0.0, tlf!("Downloading {model}: checking the files already here…", model = m.name))
@@ -203,7 +243,11 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         let opened = std::cell::Cell::new(None);
         let mut notice = Notice::new(tone, message)
             .layout(NoticeLayout::Inline)
-            .title(tlf!("Download {model} ({size}) to transcribe", model = m.name, size = mb(m.size())))
+            .title(if captions {
+                tlf!("Download {model} ({size}) to make captions", model = m.name, size = mb(m.size()))
+            } else {
+                tlf!("Download {model} ({size}) to transcribe", model = m.name, size = mb(m.size()))
+            })
             .announce(Politeness::Polite)
             .lines(lines);
         for l in filmcraft_engine::speech_models::licences(m) {
@@ -230,7 +274,11 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         // Download waits while another download of the model still runs or stops
         let offer = !stopping;
         if offer {
-            let label = if d.error.is_empty() { tl!("Download and Transcribe") } else { tl!("Try Again") };
+            let label = match (d.error.is_empty(), captions) {
+                (false, _) => tl!("Try Again"),
+                (true, true) => tl!("Download and Make Captions"),
+                (true, false) => tl!("Download and Transcribe"),
+            };
             notice = notice.action(NoticeAction::new(label).part("download"));
         }
         let shown = notice.action(NoticeAction::new(tl!("Cancel")).part("cancel")).automation_key("speechModel").show(ui);

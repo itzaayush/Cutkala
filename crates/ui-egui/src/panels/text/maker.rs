@@ -1,0 +1,259 @@
+//! The Captions tab's first page: captions made from speech. What they are written in, how careful,
+//! what they look like and how many words each has; one button that makes them; and the captions
+//! themselves, whose words can be corrected in place. Everything runs `captions.*` commands
+//! (`filmcraft_engine::auto_captions`).
+//!
+//! Automation ids: `text.maker.language`, `.quality`, `.style`, `.words`, `.make`, `.remove`,
+//! `text.making` (the notice while it runs; `.cancel`), `text.maker.<clip>.text` and `.goto`.
+
+use craft::behavior::keyed;
+use craft::theme::Variant;
+use craft::theme::variant::Tone;
+use craft::ui::buttons::Button;
+use craft::ui::contract::{
+    Bind, CollectionEvent, Entry, Gap, LabelScheme, Pad, Politeness, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+};
+use craft::ui::display::{Progress, Shade, Text};
+use craft::ui::form::{Field, FieldGroup};
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::list::{LeadColumn, List, ListRow, RowEvent};
+use craft::ui::notices::{Notice, NoticeAction, NoticeLayout};
+use craft::ui::pickers::Select;
+use craft::ui::style::{SurfaceKind, TypeRole};
+use craft::ui::text::{FieldLook, TextField};
+use filmcraft_engine::auto_captions::{self as captions, Choices};
+use filmcraft_time::format_time;
+use serde_json::{Value, json};
+
+use crate::FilmcraftApp;
+
+/// The languages offered, by code and in their own words. Whisper knows more; these are the ones it is
+/// good at and people here ask for.
+const LANGUAGES: &[(&str, &str)] = &[
+    ("en", "English"),
+    ("hi", "हिन्दी (Hindi)"),
+    ("hi-Latn", "Hinglish (Hindi in Latin letters)"),
+    ("bn", "বাংলা (Bengali)"),
+    ("gu", "ગુજરાતી (Gujarati)"),
+    ("kn", "ಕನ್ನಡ (Kannada)"),
+    ("ml", "മലയാളം (Malayalam)"),
+    ("mr", "मराठी (Marathi)"),
+    ("pa", "ਪੰਜਾਬੀ (Punjabi)"),
+    ("ta", "தமிழ் (Tamil)"),
+    ("te", "తెలుగు (Telugu)"),
+    ("ur", "اردو (Urdu)"),
+    ("ar", "العربية (Arabic)"),
+    ("de", "Deutsch"),
+    ("es", "Español"),
+    ("fr", "Français"),
+    ("id", "Bahasa Indonesia"),
+    ("it", "Italiano"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
+    ("nl", "Nederlands"),
+    ("pt", "Português"),
+    ("ru", "Русский"),
+    ("tr", "Türkçe"),
+    ("zh", "中文"),
+];
+
+/// A length of time as people say it.
+pub(crate) fn about(seconds: f64) -> String {
+    if seconds < 90.0 { tlf!("{n} s", n = (seconds.max(1.0)).round()) } else { tlf!("{n} min", n = (seconds / 60.0).ceil()) }
+}
+
+fn chosen(app: &mut FilmcraftApp) -> Choices {
+    let session = &app.session;
+    app.ui.caption_choices.get_or_insert_with(|| filmcraft_engine::text_studio::prefs(session).captions).clone()
+}
+
+/// The captions being made: how far, how long still, and Cancel.
+fn making(app: &mut FilmcraftApp, ui: &mut egui::Ui, id: u64) {
+    use std::sync::atomic::Ordering;
+    let Some(job) = app.session.jobs.iter().find(|j| j.id == id) else { return };
+    let fraction = job.progress.fraction().clamp(0.0, 1.0);
+    let stopping = job.progress.cancel.load(Ordering::Relaxed);
+    let listening = app.session.transcribe_jobs.iter().find(|j| j.job == id);
+    let status = match (listening.map(|j| j.stage()), job.progress.eta()) {
+        (Some(None), _) => tl!("Getting the speech model ready").to_string(),
+        (Some(_), Some(left)) => tlf!("Listening: {percent}%, about {time} left", percent = (fraction * 100.0).round(), time = about(left.as_secs_f64())),
+        (Some(_), None) => tlf!("Listening: {percent}%", percent = (fraction * 100.0).round()),
+        (None, _) => tl!("Building the captions").to_string(),
+    };
+    let shown = Notice::new(Tone::Neutral, status)
+        .layout(NoticeLayout::Inline)
+        .title(tl!("Making captions…"))
+        .announce(Politeness::Polite)
+        .content(Progress::new(fraction).automation_key("text.making.progress"), |_| {})
+        .action(NoticeAction::new(if stopping { tl!("Stopping…") } else { tl!("Cancel") }).enabled(!stopping).part("cancel"))
+        .automation_key("text.making")
+        .show(ui);
+    if shown.action == Some(0) {
+        super::run(app, ui, vec![("jobs.cancel".into(), json!({"job": id}))]);
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+}
+
+/// The choices. What to run for what was changed.
+fn form(app: &mut FilmcraftApp, ui: &mut egui::Ui, choices: &mut Choices, any: bool) -> Vec<(String, Value)> {
+    let mut actions = Vec::new();
+    let languages: Vec<Entry<String>> = std::iter::once(Entry::new("auto".to_string(), tl!("Automatic").to_string()))
+        .chain(LANGUAGES.iter().map(|(code, name)| Entry::new((*code).to_string(), (*name).to_string())))
+        .collect();
+    let qualities = [Entry::new("best".to_string(), tl!("Best").to_string()), Entry::new("fast".to_string(), tl!("Fast").to_string())];
+    let styles: Vec<Entry<String>> = filmcraft_project::text_style::builtin_styles()
+        .iter()
+        .filter(|s| s.section == "Captions")
+        .map(|s| Entry::new(s.id.to_string(), crate::i18n::t(s.name).to_string()))
+        .collect();
+    let counts: Vec<Entry<usize>> = [(1, tl!("1 word")), (2, tl!("2 words")), (3, tl!("3 words")), (4, tl!("4 words")), (0, tl!("Whole lines"))]
+        .map(|(n, t)| Entry::new(n, t.to_string()))
+        .into();
+    let hinglish = choices.language == "hi-Latn";
+    let mut look = choices.style.clone();
+    FieldGroup::new(tl!("Captions from speech")).labels(LabelScheme::Inspector).show(ui, |ui, _| {
+        let row = |ui: &mut egui::Ui, label: &str, body: &mut dyn FnMut(&mut egui::Ui)| {
+            Field::new(label.to_string()).show(ui, |ui, _| body(ui));
+        };
+        row(ui, tl!("Language"), &mut |ui| {
+            Select::new(tl!("Language"), Bind::bound(&mut choices.language), &languages)
+                .sizing(Sizing::FillWidth)
+                .automation_key("text.maker.language")
+                .show(ui);
+        });
+        row(ui, tl!("Quality"), &mut |ui| {
+            Select::new(tl!("Quality"), Bind::bound(&mut choices.quality), &qualities)
+                .enabled(!hinglish)
+                .sizing(Sizing::FillWidth)
+                .automation_key("text.maker.quality")
+                .show(ui);
+        });
+        row(ui, tl!("Look"), &mut |ui| {
+            Select::new(tl!("Look"), Bind::bound(&mut look), &styles).sizing(Sizing::FillWidth).automation_key("text.maker.style").show(ui);
+        });
+        row(ui, tl!("Words at a time"), &mut |ui| {
+            Select::new(tl!("Words at a time"), Bind::bound(&mut choices.words), &counts).sizing(Sizing::FillWidth).automation_key("text.maker.words").show(ui);
+        });
+    });
+    if look != choices.style {
+        choices.style.clone_from(&look);
+        // one click changes the captions that are there
+        if any {
+            actions.push(("captions.look".into(), json!({"style": look, "wait": false})));
+        }
+    }
+    let about = captions::plan_for(&app.session, choices).map(|plan| {
+        let mut parts = vec![plan.model.name.to_string()];
+        if !plan.ready {
+            parts.push(tlf!("{size} to download once", size = crate::panels::settings::mb(plan.model.size())));
+        }
+        if plan.sound > 0.5 {
+            parts.push(tlf!("about {time} for this video", time = about(plan.takes)));
+        }
+        parts.join(" · ")
+    });
+    if let Some(about) = about {
+        Text::new(about).role(TypeRole::Caption).shade(Shade::Muted).automation_key("text.maker.about").show(ui);
+    }
+    let mut make = false;
+    let mut remove = false;
+    Row::new().fill_width().show(ui, |ui, _| {
+        let label = if any { tl!("Make Again") } else { tl!("Make Captions") };
+        let button = Button::new(label).automation_key("text.maker.make");
+        make = if any { button } else { button.variant(Variant::PRIMARY) }.show(ui).clicked();
+        if any {
+            remove = Button::new(tl!("Remove All")).automation_key("text.maker.remove").show(ui).clicked();
+        }
+    });
+    Text::new(tl!("Made on this computer. Your sound is never sent anywhere.")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
+    if make {
+        let params = json!({"language": choices.language, "quality": choices.quality, "style": choices.style, "words": choices.words, "wait": false});
+        actions.push(("captions.make".into(), params));
+    }
+    if remove {
+        actions.push(("captions.clear".into(), json!({})));
+    }
+    actions
+}
+
+/// The captions made, in order: a click on the time goes there, the words are corrected in place.
+fn list(app: &FilmcraftApp, ui: &mut egui::Ui) -> Vec<(String, Value)> {
+    let Some(seq) = app.session.active_sequence() else { return Vec::new() };
+    let (rate, df, display) = (seq.settings.frame_rate, seq.settings.drop_frame, seq.settings.display);
+    let rows: Vec<_> = captions::titles(&app.session).map(|(it, text)| (it.id, it.range(), text)).collect();
+    let places: std::collections::HashMap<_, _> = rows.iter().enumerate().map(|(i, r)| (r.0, i)).collect();
+    let playhead = app.session.playhead();
+    let current = rows.iter().find(|(_, range, _)| range.contains(playhead)).map(|r| r.0);
+    let source = keyed(&rows, |r| r.0);
+    let actions = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, Value)>::new()));
+    let mut shown = None;
+    Stack::new().fill().surface(SurfaceKind::Sunken).pad(Pad::Control).show(ui, |ui, _| {
+        let list = List::new(tl!("Captions from speech")).select(SelectMode::None).striped(true).current(current);
+        shown = Some(list.show_items(ui, &source, &mut |id, cx| {
+            let Some((_, range, text)) = places.get(id).and_then(|i| rows.get(*i)) else { return ListRow::new("") };
+            let (clip, before) = (id.0, (*text).to_string());
+            let field = TextField::new(tl!("Caption words"), Bind::given(before.clone()))
+                .lines(1)
+                .max_lines(4)
+                .look(FieldLook::Inline)
+                .automation_key(format!("text.maker.{clip}.text"));
+            let actions = actions.clone();
+            ListRow::new(before.clone())
+                .state(cx.row.clone())
+                .automation_key(format!("text.maker.{clip}.row"))
+                .lead_key(format!("text.maker.{clip}.goto"))
+                .lead_column(LeadColumn::new("00:00:00:00").time(format_time(range.start, rate, df, display, 48_000)))
+                .label_field(field, move |out| {
+                    if let Some(text) = out.events.committed().filter(|text| **text != before) {
+                        actions.borrow_mut().push(("captions.correct".into(), json!({"clip": clip, "text": text})));
+                    }
+                })
+        }));
+    });
+    let mut out = actions.take();
+    for event in shown.into_iter().flat_map(|s| s.events) {
+        if let CollectionEvent::Item(id, RowEvent::LeadClicked { .. }) = event
+            && let Some((_, range, _)) = places.get(&id).and_then(|i| rows.get(*i))
+        {
+            out.push(("playhead.set".into(), json!({"time": range.start.0})));
+        }
+    }
+    out
+}
+
+pub(super) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
+    let mut choices = chosen(app);
+    let running = captions::running(&app.session);
+    let asking = app.ui.speech_download.as_ref().is_some_and(|d| d.then_command == "captions.make");
+    let any = captions::titles(&app.session).next().is_some();
+    let mut actions = Vec::new();
+    Stack::new().fill().show(ui, |ui, _| {
+        Stack::new().pad(Pad::Regular).fill_width().gap(Gap::Item).show(ui, |ui, _| {
+            if let Some(id) = running {
+                making(app, ui, id);
+            } else if asking {
+                crate::panels::speech_model::show(app, ui);
+            } else {
+                actions.extend(form(app, ui, &mut choices, any));
+            }
+        });
+        if any {
+            actions.extend(list(app, ui));
+        } else if running.is_none() && !asking && app.session.active_sequence().is_some_and(|q| q.caption_tracks.is_empty()) {
+            // subtitles as a track of their own, for files people bring
+            Stack::new().pad(Pad::Regular).fill_width().show(ui, |ui, _| {
+                Text::new(tl!("Or use subtitles as a separate track:")).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+                Row::new().fill_width().show(ui, |ui, _| {
+                    if Button::new(tl!("Import Subtitle File…")).automation_key("text.captions.import").show(ui).clicked() {
+                        actions.push(("captions.import".into(), json!({})));
+                    }
+                    if Button::new(tl!("New Subtitle Track")).automation_key("text.captions.newTrack").show(ui).clicked() {
+                        actions.push(("captions.newTrack".into(), json!({})));
+                    }
+                });
+            });
+        }
+    });
+    app.ui.caption_choices = Some(choices);
+    super::run(app, ui, actions);
+}

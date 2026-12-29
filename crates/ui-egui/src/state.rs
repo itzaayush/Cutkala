@@ -638,6 +638,12 @@ pub struct UiState {
     /// tab. Its job id is not serialized: it lives only in this run.
     #[serde(default)]
     pub speech_download: Option<SpeechDownload>,
+    /// What the Captions tab is set to; read from the Text Studio's preferences at first.
+    #[serde(skip)]
+    pub caption_choices: Option<filmcraft_engine::auto_captions::Choices>,
+    /// The Captions tab shows the subtitle track rather than captions from speech.
+    #[serde(skip)]
+    pub caption_subtitles: Option<bool>,
     /// Open Text Properties dialog (the wrench in the Properties panel's Text section).
     // Kept for readers not yet migrated: UiState::text_props_dialog; remove when they migrate
     #[serde(default)]
@@ -909,6 +915,8 @@ impl Default for UiState {
             show_scopes: false,
             sync_dialog: None,
             speech_download: None,
+            caption_choices: None,
+            caption_subtitles: None,
             text_props_dialog: None,
             transition_duration: TransitionDurationDraft::default(),
             tool: Tool::Selection,
