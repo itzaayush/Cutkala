@@ -62,15 +62,18 @@ fn clip_context_menu_offers_nest_and_make_subsequence() {
     d.ok("ui.click", json!({"id": format!("timeline.clip.{}", a.id.0), "button": "right"}));
     d.frames(3);
     assert!(d.app().session.state.selection.contains(&a.id), "right-click selects the clip");
-    for id in ["edit.cut", "edit.pasteAttributes", "clip.enable", "clip.group", "clip.nest", "sequence.makeSubsequence", "clip.frameHoldOptions"] {
+    for id in ["edit.cut", "edit.pasteAttributes", "clip.enable", "menu.freeze", "menu.music", "menu.more"] {
         assert!(d.has(&format!("timeline.clipMenu.{id}")), "{id}");
     }
+    d.click("timeline.clipMenu.menu.group");
+    assert!(d.has("timeline.clipMenu.clip.group"));
     d.click("timeline.clipMenu.clip.nest");
     assert!(d.dialogs().as_array().unwrap().iter().any(|dialog| dialog["key"] == "nest"), "Nest… asks for the name");
     d.click("nest.cancel");
     let before = d.sequences().len();
     d.ok("ui.click", json!({"id": format!("timeline.clip.{}", a.id.0), "button": "right"}));
     d.frames(3);
+    d.click("timeline.clipMenu.menu.group");
     d.click("timeline.clipMenu.sequence.makeSubsequence");
     assert_eq!(d.sequences().len(), before + 1);
 }

@@ -36,7 +36,9 @@ mod toolbar;
 mod waveforms;
 
 #[cfg(test)]
-pub(crate) use menus::{CLIP_MENU, EDIT_POINT_TYPES};
+#[cfg(test)]
+pub(crate) use menus::{CLIP_MENU, CLIP_SUBMENUS};
+pub(crate) use menus::EDIT_POINT_TYPES;
 pub(crate) use probe::{hit_json, locate};
 pub(crate) use waveforms::request_peaks;
 

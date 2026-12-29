@@ -41,7 +41,8 @@ fn named_targets_are_read_by_the_commands_that_declare_them() {
     let untouched = outcome(&demo().0, Ok(Value::Null)).1;
     let mut checked = 0;
     for spec in command_specs() {
-        if spec.named.is_none() || spec.id.starts_with("file.") || spec.id.starts_with("export.") {
+        // `beats.find` listens in the background the first time and answers from memory the second
+        if spec.named.is_none() || spec.id.starts_with("file.") || spec.id.starts_with("export.") || spec.id == "beats.find" {
             continue;
         }
         let mut cases: Vec<(&str, Value)> = Vec::new();

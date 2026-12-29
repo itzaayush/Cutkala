@@ -121,6 +121,7 @@ fn reveal_in_project_scrolls_to_and_selects_a_clip_in_an_open_folder() {
 
         d.ok("ui.click", json!({"id": format!("timeline.clip.{clip}"), "button": "right"}));
         d.frames(3);
+        d.click("timeline.clipMenu.menu.more");
         d.click("timeline.clipMenu.clip.revealInProject");
         d.frames(4);
         assert_eq!(d.app().session.state.project_selection, vec![item], "{mode:?}");
@@ -137,7 +138,9 @@ fn the_clip_menu_offers_multi_camera_and_reveal_in_project() {
     };
     d.ok("ui.click", json!({"id": format!("timeline.clip.{clip}"), "button": "right"}));
     d.frames(3);
+    d.click("timeline.clipMenu.menu.group");
     assert!(d.has("timeline.clipMenu.clip.multicam"));
+    d.click("timeline.clipMenu.menu.more");
     assert!(d.has("timeline.clipMenu.clip.revealInProject"));
     d.click("timeline.clipMenu.clip.revealInProject");
     assert_eq!(d.app().session.state.project_selection, vec![item]);
