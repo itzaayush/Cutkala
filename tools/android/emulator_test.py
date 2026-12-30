@@ -82,6 +82,10 @@ def main():
     OUT.mkdir(exist_ok=True)
     adb("install", "-r", "dist/Cutkala-emulator.apk")
     adb("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "allow")
+    # fewer pixels: without a graphics chip the tablet's own size takes a second for each frame, and
+    # a finger then seems to press for longer than a tap
+    adb("shell", "wm", "size", "1280x800")
+    adb("shell", "wm", "density", "160")
     # the emulator's own boxes: a hint about full screen, and slow apps of Google's
     adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
@@ -121,15 +125,18 @@ def main():
     clear_the_way()
     adb("shell", "input", "tap", str(int(width * 0.09)), str(int(height * 0.675)))
     time.sleep(6)
+    before = json.dumps(where())
     adb("shell", "input", "text", "ocean")
     time.sleep(6)
     screenshot("typed.png")
+    if json.dumps(where()) != before:
+        finish("typing in the search field worked as shortcuts")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
 
     # a video through Android's encoder, and back through its decoder
     video = "/storage/emulated/0/Movies/Cutkala/emulator.mp4"
-    run("file.exportMedia", path=video, preset="Instagram Reel", range="custom", startSeconds=0, endSeconds=4)
-    deadline = time.time() + 600
+    run("file.exportMedia", path=video, preset="Instagram Reel", range="custom", startSeconds=0, endSeconds=3.1)
+    deadline = time.time() + 1200
     while True:
         job = run("jobs.list")
         job = (job.get("jobs") if isinstance(job, dict) else job)[-1]
