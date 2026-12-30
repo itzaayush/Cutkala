@@ -43,6 +43,34 @@ jobs:
           path: dist/Cutkala.dmg
           if-no-files-found: error
 
+  windows:
+    name: Build the Windows app
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      # Inno Setup, which makes the installer, comes with the machine.
+      - name: Build Cutkala-Setup.exe and Cutkala-Portable.zip
+        shell: pwsh
+        run: ./packaging/windows/package.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Cutkala-Windows-Setup
+          path: dist/Cutkala-Setup.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Cutkala-Windows-Portable
+          path: dist/Cutkala-Portable.zip
+          if-no-files-found: error
+
   test:
     name: Test on Apple Silicon
     runs-on: macos-latest
