@@ -3180,7 +3180,6 @@ dependencies = [
  "filmcraft-ui-egui",
  "jni",
  "log",
- "ndk-context",
  "rfd",
  "serde_json",
  "winit",

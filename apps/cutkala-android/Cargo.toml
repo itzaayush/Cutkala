@@ -36,6 +36,5 @@ winit = { version = "0.30", default-features = false }
 cpal = { git = "https://github.com/storytold/cpal", rev = "46a1628163deed5c3304e042897cf061df6e6ab1" }
 chrono = { workspace = true, features = ["clock"] }
 jni = "0.22"
-ndk-context = "0.1"
 log = { workspace = true }
 serde_json = { workspace = true }

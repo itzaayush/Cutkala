@@ -82,6 +82,8 @@ def main():
     c.call("engine.execute", command="file.openDemoProject", params={})
     time.sleep(8)
     screenshot("project.png")
+    if "Method not found" in adb("logcat", "-d", check=False):
+        finish("Rust and MainActivity.kt do not agree")
     run = lambda command, **params: c.call("engine.execute", command=command, params=params)
     print("commands work:", str(run("jobs.list"))[:200])
 
@@ -120,6 +122,8 @@ def main():
     # a phone's size
     adb("shell", "wm", "size", "1080x2340")
     adb("shell", "wm", "density", "420")
+    # with a camera in the screen
+    adb("shell", "cmd", "overlay", "enable", "com.android.internal.display.cutout.emulation.tall", check=False)
     adb("shell", "settings", "put", "system", "user_rotation", "0")
     time.sleep(12)
     screenshot("phone.png")

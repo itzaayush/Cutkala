@@ -8,8 +8,11 @@ use craft::platform::clipboard::{ClipboardBackend, ClipboardError, ClipboardImag
 use jni::objects::{JObject, JString, JValue};
 use jni::strings::JNIString;
 use jni::{Env, JavaVM};
+use winit::platform::android::activity::AndroidApp;
 
 static CTX: OnceLock<egui::Context> = OnceLock::new();
+/// Kept, and the activity with it: the pointer to it is good for as long as this is.
+static APP: Mutex<Option<AndroidApp>> = Mutex::new(None);
 static INSETS: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 static LEFT: AtomicBool = AtomicBool::new(false);
 static TYPED: Mutex<Vec<Typed>> = Mutex::new(Vec::new());
@@ -25,6 +28,12 @@ pub fn set_context(ctx: egui::Context) {
     let _ = CTX.set(ctx);
 }
 
+/// The activity the calls go to. The ndk-context crate knows only the application, which has none
+/// of these methods.
+pub fn set_app(app: AndroidApp) {
+    *APP.lock().unwrap_or_else(PoisonError::into_inner) = Some(app);
+}
+
 fn wake() {
     if let Some(ctx) = CTX.get() {
         ctx.request_repaint();
@@ -35,16 +44,14 @@ fn wake() {
 
 /// Run `f` with the activity. A Java exception is logged and cleared, never carried on.
 fn with<R>(what: &str, f: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> jni::errors::Result<R>) -> Option<R> {
-    let context = ndk_context::android_context();
-    if context.vm().is_null() || context.context().is_null() {
-        return None;
-    }
+    // a clone, so that calls from several threads do not wait for each other
+    let app = APP.lock().unwrap_or_else(PoisonError::into_inner).clone()?;
     // SAFETY: GameActivity's glue registered the process's one Java VM before `android_main`.
-    let vm = unsafe { JavaVM::from_raw(context.vm().cast()) };
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
     let result = vm.attach_current_thread(|env| {
-        // SAFETY: the activity's global reference, which the glue keeps for as long as this code runs;
+        // SAFETY: the activity's global reference, which `app` keeps for as long as this code runs;
         // the `JObject` made here does not free it.
-        let activity = unsafe { JObject::from_raw(env, context.context().cast()) };
+        let activity = unsafe { JObject::from_raw(env, app.activity_as_ptr().cast()) };
         let r = f(env, &activity);
         if env.exception_check() {
             env.exception_describe();

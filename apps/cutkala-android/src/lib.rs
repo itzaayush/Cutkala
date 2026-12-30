@@ -31,6 +31,7 @@ const VERSION: &str = env!("FILMCRAFT_BUILT_VERSION");
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // the entry point's fixed name, which GameActivity looks for
 fn android_main(app: AndroidApp) {
+    java::set_app(app.clone());
     let data = app.internal_data_path().unwrap_or_else(|| PathBuf::from("/data/local/tmp/cutkala"));
     let _ = set_data_dir_override(data.clone());
     let logger: &'static AppLogger = Box::leak(Box::new(AppLogger::new(LogNames::new("cutkala"), Filter::parse("warn,cutkala*=info,filmcraft*=info"), true)));
@@ -83,7 +84,8 @@ fn create(cc: &eframe::CreationContext) -> Result<Shell, Box<dyn std::error::Err
     let frame = craft::window::policy::decide_for_family(
         craft::window::Prefix::new("FILMCRAFT"),
         craft::host::target::Backend::from_env(),
-        craft::window::policy::TitleBarPref::default(),
+        // no window buttons: Android has its own ways out of an app
+        craft::window::policy::TitleBarPref::System,
         craft::window::policy::CaptionFamily::Windows,
     );
     filmcraft_ui_egui::framework::install(&cc.egui_ctx, filmcraft_ui_egui::os_window::app_id(), services, frame).map_err(|e| format!("the interface could not be installed: {e}"))?;
@@ -146,7 +148,13 @@ impl eframe::App for Shell {
         let scale = ctx.pixels_per_point().max(0.1);
         let [left, top, right, bottom] = java::insets().map(|px| px as f32 / scale);
         let side = |v: f32| v.round().clamp(0.0, 4000.0);
-        raw.safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32 { left: side(left), top: side(top), right: side(right), bottom: side(bottom) }));
+        if let Some(screen) = &mut raw.screen_rect {
+            let free = egui::Rect::from_min_max(screen.min + egui::vec2(side(left), side(top)), screen.max - egui::vec2(side(right), side(bottom)));
+            if free.width() > 50.0 && free.height() > 50.0 {
+                *screen = free;
+            }
+        }
+        raw.safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32::ZERO));
         raw.events.extend(java::take_typed());
         raw.events.extend(java::take_mouse(scale, ctx.input(|i| i.modifiers)));
         self.app.raw_input_hook(ctx, raw);

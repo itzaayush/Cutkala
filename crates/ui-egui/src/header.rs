@@ -205,10 +205,13 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
             if clicked(&appearance) {
                 crate::panels::settings::cycle_appearance(app, &ctx);
             }
-            let full = quiet("maximize_2", tl!("Full screen").into(), tl!("Full screen").into(), "header.fullscreen").show(ui);
-            if clicked(&full) {
-                let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
+            // on Android the app always fills the screen
+            if !cfg!(target_os = "android") {
+                let full = quiet("maximize_2", tl!("Full screen").into(), tl!("Full screen").into(), "header.fullscreen").show(ui);
+                if clicked(&full) {
+                    let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
+                }
             }
         })
         .show(ui, |ui, _| {
