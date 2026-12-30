@@ -521,7 +521,7 @@ fn download_model(s: &mut Session, p: &Value) -> Result<Value> {
     if model_installed() {
         return Ok(json!({"model": PERSON_MODEL.id, "installed": true, "job": null}));
     }
-    if !cfg!(feature = "speech-download") {
+    if !crate::speech_models::CAN_FETCH {
         return Err(bad(CMD, "model downloads are not available in this build"));
     }
     let Some(in_flight) = crate::transcript::InFlight::start(PERSON_MODEL.id) else { return Err(bad(CMD, "the model is already being downloaded")) };
@@ -529,9 +529,9 @@ fn download_model(s: &mut Session, p: &Value) -> Result<Value> {
     let (id, prog, res) = (job.id, job.progress.clone(), job.result.clone());
     let run = move || {
         let _in_flight = in_flight;
-        #[cfg(feature = "speech-download")]
+        #[cfg(any(feature = "speech-download", target_os = "android"))]
         let r = crate::speech_models::fetch(&dir, &PERSON_MODEL, &prog);
-        #[cfg(not(feature = "speech-download"))]
+        #[cfg(not(any(feature = "speech-download", target_os = "android")))]
         let r: std::result::Result<(), String> = Err(format!("can't download into {}", dir.display()));
         *prog.status.lock().unwrap_or_else(|e| e.into_inner()) = r.as_ref().map_or_else(Clone::clone, |()| "Downloaded".to_string());
         *res.lock().unwrap_or_else(|e| e.into_inner()) = Some(r.map(|()| Default::default()));

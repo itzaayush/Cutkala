@@ -8,8 +8,13 @@
 
 use std::path::Path;
 
-use craft_asr::transcribe::models::{ModelInfo, model_dir};
+pub use craft_asr::transcribe::models::ModelInfo;
+use craft_asr::transcribe::models::model_dir;
 use serde::Serialize;
+
+/// Whether this build can bring a model in: over the network, or on Android from what the browser
+/// downloaded.
+pub const CAN_FETCH: bool = cfg!(any(feature = "speech-download", target_os = "android"));
 
 /// One licence the download notice and `transcript.models` disclose for a model.
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -192,6 +197,67 @@ pub fn remove(models_dir: &Path, m: &ModelInfo) -> std::io::Result<u64> {
     Ok(freed)
 }
 
+/// Where Android's browsers put what they download.
+#[cfg(target_os = "android")]
+const DOWNLOADS: &str = "/storage/emulated/0/Download";
+
+/// A file of the right size in `folder`, whatever the browser called it. Its checksum comes later.
+#[cfg(any(target_os = "android", test))]
+fn arrived_in(folder: &Path, size: u64) -> Vec<std::path::PathBuf> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries.map(|e| e.path()).filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == size)).collect()
+}
+
+/// What the browser still has to download before [`fetch`] can bring `m` in. Always empty where the
+/// app has the network itself: on Android it has no permission for it.
+pub fn for_the_browser(m: &ModelInfo) -> Vec<&'static str> {
+    #[cfg(target_os = "android")]
+    if let Some(dir) = crate::transcript::models_dir().map(|d| model_dir(&d, m)) {
+        let here = |f: &craft_asr::transcribe::models::ModelFile| std::fs::metadata(dir.join(f.name)).is_ok_and(|md| md.len() == f.size);
+        return m.files.iter().filter(|f| !here(f) && arrived_in(Path::new(DOWNLOADS), f.size).is_empty()).map(|f| f.url).collect();
+    }
+    let _ = m;
+    Vec::new()
+}
+
+/// Bring `m` in from the browser's downloads, each file once its SHA-256 is right.
+#[cfg(target_os = "android")]
+pub(crate) fn fetch(models_dir: &Path, m: &ModelInfo, prog: &filmcraft_export::Progress) -> std::result::Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let dir = model_dir(models_dir, m);
+    prog.total.store(m.size(), Ordering::Relaxed);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut done = 0;
+    for file in m.files {
+        bring(&dir.join(file.name), Path::new(DOWNLOADS), file.size, file.sha256)
+            .map_err(|e| format!("{}: {e}. Download it in the browser again.", file.name))?;
+        done += file.size;
+        prog.done.store(done, Ordering::Relaxed);
+        if prog.cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
+    }
+    Ok(())
+}
+
+/// Copy the file with this size and checksum from `folder` to `to`, unless it is there.
+#[cfg(any(target_os = "android", test))]
+fn bring(to: &Path, folder: &Path, size: u64, sum: &str) -> std::result::Result<(), String> {
+    let right = |p: &Path| craft_asr::manifest::sha256_file(p).is_ok_and(|(n, s)| n == size && s.eq_ignore_ascii_case(sum));
+    if right(to) {
+        return Ok(());
+    }
+    let found = arrived_in(folder, size);
+    let Some(from) = found.iter().find(|p| right(p)) else {
+        return Err(if found.is_empty() { "it is not in the Download folder" } else { "it arrived damaged" }.into());
+    };
+    let part = to.with_extension("part");
+    std::fs::copy(from, &part).and_then(|_| std::fs::rename(&part, to)).map_err(|e| {
+        let _ = std::fs::remove_file(&part);
+        e.to_string()
+    })
+}
+
 /// Download catalogue model `m` into its folder, reporting bytes to `prog` as they arrive and stopping
 /// when `prog.cancel` is set. The download job is the consent: the notice (or the agent) showed the
 /// size, source and licences first.
@@ -199,7 +265,7 @@ pub fn remove(models_dir: &Path, m: &ModelInfo) -> std::io::Result<u64> {
 /// A file arrives in a hidden file beside the model, which stays when the download stops, so the next
 /// one continues there. It becomes the model's file once its size and SHA-256 are right. (craft-asr's
 /// own download starts anew every time, and takes no file over 1 GB.)
-#[cfg(feature = "speech-download")]
+#[cfg(all(feature = "speech-download", not(target_os = "android")))]
 pub(crate) fn fetch(models_dir: &Path, m: &ModelInfo, prog: &filmcraft_export::Progress) -> std::result::Result<(), String> {
     use craft_asr::transcribe::SpeechError;
     use std::sync::atomic::Ordering;
@@ -349,6 +415,26 @@ mod tests {
     }
 
     /// A download that was stopped goes on where it ended, and one that breaks is taken up again.
+    #[test]
+    fn a_model_comes_in_from_the_browsers_downloads_only_when_it_is_whole() {
+        let dir = std::env::temp_dir().join(format!("cutkala-bring-{}", std::process::id()));
+        let (downloads, to) = (dir.join("Download"), dir.join("tiny.bin"));
+        std::fs::create_dir_all(&downloads).unwrap();
+        // SHA-256 of "abc"
+        let sum = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(bring(&to, &downloads, 3, sum).unwrap_err().contains("not in the Download folder"));
+        std::fs::write(downloads.join("tiny.bin"), "abd").unwrap();
+        assert!(bring(&to, &downloads, 3, sum).unwrap_err().contains("damaged"));
+        assert!(!to.exists());
+        // the browser gave the second try another name
+        std::fs::write(downloads.join("tiny (1).bin"), "abc").unwrap();
+        bring(&to, &downloads, 3, sum).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"abc");
+        std::fs::remove_dir_all(&downloads).unwrap();
+        bring(&to, &downloads, 3, sum).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_stopped_download_continues() {
         let root = tempfile::tempdir().unwrap();

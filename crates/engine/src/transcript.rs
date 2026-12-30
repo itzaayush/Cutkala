@@ -103,7 +103,7 @@ pub(crate) fn can_transcribe(s: &Session) -> std::result::Result<(), String> {
 
 /// `transcript.downloadModel` can run: built with `speech-download` (#98).
 fn can_download(_: &Session) -> std::result::Result<(), String> {
-    if cfg!(feature = "speech-download") {
+    if crate::speech_models::CAN_FETCH {
         Ok(())
     } else {
         Err("model downloads are not available in this build (built without the `speech-download` feature)".into())
@@ -1783,11 +1783,11 @@ fn download_model(s: &mut Session, p: &Value) -> Result<Value> {
     // checking what is there hashes up to 1 GB: here only when the caller waits anyway (agents,
     // the CLI) or this build can't download; the app's download checks in its job, where the
     // download skips every file already there
-    if (wait || !cfg!(feature = "speech-download")) && asr::models::installed(&dir, m) {
+    if (wait || !crate::speech_models::CAN_FETCH) && asr::models::installed(&dir, m) {
         set_damaged(m.id, false);
         return Ok(json!({"model": m.id, "job": null, "installed": true, "dir": asr::models::model_dir(&dir, m).to_string_lossy()}));
     }
-    if !cfg!(feature = "speech-download") {
+    if !crate::speech_models::CAN_FETCH {
         return Err(bad(cmd, "model downloads are not available in this build (built without the `speech-download` feature)"));
     }
     // the total is unknown (0) until the job has counted what is missing
@@ -1832,12 +1832,12 @@ fn remove_model(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"model": m.id, "bytes": bytes}))
 }
 
-#[cfg(feature = "speech-download")]
+#[cfg(any(feature = "speech-download", target_os = "android"))]
 fn fetch_model(dir: &std::path::Path, m: &'static asr::models::ModelInfo, prog: &filmcraft_export::Progress) -> std::result::Result<(), String> {
     crate::speech_models::fetch(dir, m, prog)
 }
 
-#[cfg(not(feature = "speech-download"))]
+#[cfg(not(any(feature = "speech-download", target_os = "android")))]
 fn fetch_model(_: &std::path::Path, _: &'static asr::models::ModelInfo, _: &filmcraft_export::Progress) -> std::result::Result<(), String> {
     Err("model downloads are not available in this build (built without the `speech-download` feature)".into())
 }

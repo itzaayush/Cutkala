@@ -168,7 +168,11 @@ pub(crate) fn poll(app: &mut FilmcraftApp, ctx: &egui::Context) {
         d.error.clear();
         d.failed = false;
         d.ready = false;
-        match app.session.execute("transcript.downloadModel", json!({"model": m.id, "wait": false})) {
+        let started = match crate::links::model_in_browser(app, ctx, m) {
+            Some(how) => Err(how),
+            None => app.session.execute("transcript.downloadModel", json!({"model": m.id, "wait": false})).map_err(|e| e.to_string()),
+        };
+        match started {
             // already there (its checksums pass, though the size check before asking did not count it, e.g. linked
             // files): nothing to wait for
             Ok(r) if r["job"].is_null() && r["installed"] == true => {
@@ -176,7 +180,7 @@ pub(crate) fn poll(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 return;
             }
             Ok(r) => d.job = r["job"].as_u64(),
-            Err(e) => d.error = e.to_string(),
+            Err(e) => d.error = e,
         }
     }
     if d.job.is_some() || stopping {
@@ -228,8 +232,8 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         } else if d.failed {
             (Tone::Bad, tl!("The download failed. Check your connection and try again.").to_string())
         } else if !d.error.is_empty() {
-            // a refusal (no downloads in this build): say exactly why
-            (Tone::Bad, d.error.clone())
+            // a refusal (no downloads in this build): say exactly why. On Android, what the browser does.
+            (if cfg!(target_os = "android") { Tone::Neutral } else { Tone::Bad }, d.error.clone())
         } else if ready {
             (Tone::Neutral, tl!("The other download has ended. You can download the model now.").to_string())
         } else {

@@ -30,6 +30,16 @@ pub struct FailedLink {
     pub error: String,
 }
 
+/// On Android the browser downloads a model, as the app has no network. Opens what is missing there
+/// and says what to do next; `None` when everything has arrived.
+pub(crate) fn model_in_browser(app: &mut crate::FilmcraftApp, ctx: &egui::Context, m: &filmcraft_engine::speech_models::ModelInfo) -> Option<String> {
+    let missing = filmcraft_engine::speech_models::for_the_browser(m);
+    for url in &missing {
+        open(app, ctx, url);
+    }
+    (!missing.is_empty()).then(|| tl!("Your browser downloads it now. When it is finished, come back and choose this button again. Then delete it from Download if you like.").into())
+}
+
 /// The URL a `help.*` link command opens.
 pub fn url_for(command: &str) -> Option<&'static str> {
     ALL.iter().find(|(id, _, _)| *id == command).map(|(_, _, u)| *u)

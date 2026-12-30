@@ -139,10 +139,12 @@ fn model_notice(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     if opened.get() {
         crate::links::open(app, ui.ctx(), m.license_url);
     }
-    if shown.action == Some(0)
-        && let Err(e) = app.session.execute("picture.downloadModel", json!({"wait": false}))
-    {
-        app.ui.status = e.to_string();
+    if shown.action == Some(0) {
+        if let Some(how) = crate::links::model_in_browser(app, ui.ctx(), m) {
+            app.status(how);
+        } else if let Err(e) = app.session.execute("picture.downloadModel", json!({"wait": false})) {
+            app.ui.status = e.to_string();
+        }
     }
 }
 
