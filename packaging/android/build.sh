@@ -3,7 +3,7 @@
 #   device    dist/Cutkala.apk, for 64-bit Arm tablets and phones
 #   emulator  dist/Cutkala-emulator.apk, with the control port, for the automatic test
 # Needs Rust with the target installed, the Android SDK (ANDROID_HOME), its NDK
-# (ANDROID_NDK_ROOT or the newest one in the SDK), JDK 17 and Gradle 8.13 or later.
+# (ANDROID_NDK_ROOT or the newest one in the SDK), JDK 17 and Gradle 8.13 to 9.5.
 set -euo pipefail
 use=${1:?device or emulator}
 root=$(cd "$(dirname "$0")/../.." && pwd)
