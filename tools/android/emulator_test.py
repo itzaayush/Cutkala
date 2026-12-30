@@ -68,6 +68,9 @@ def main():
     OUT.mkdir(exist_ok=True)
     adb("install", "-r", "dist/Cutkala-emulator.apk")
     adb("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "allow")
+    # the emulator's own boxes: a hint about full screen, and slow apps of Google's
+    adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
+    adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     adb("logcat", "-c")
     adb("shell", "am", "start", "-W", "-n", f"{APP}/io.github.itzaayush.cutkala.MainActivity")
     adb("forward", "tcp:7878", "tcp:7878")
@@ -88,15 +91,19 @@ def main():
     print("commands work:", str(run("jobs.list"))[:200])
 
     # a finger along the timeline
+    where = lambda: [run("state.inspect"), run("sequence.inspect")]
+    before = json.dumps(where())
     width, height = (int(n) for n in adb("shell", "wm", "size").split()[-1].split("x"))
     width, height = max(width, height), min(width, height)
     adb("shell", "input", "swipe", *(str(int(n)) for n in (width * 0.7, height * 0.8, width * 0.4, height * 0.8, 400)))
     time.sleep(3)
     screenshot("swiped.png")
+    if json.dumps(where()) == before:
+        finish("a finger on the timeline moved nothing")
 
     # a video through Android's encoder, and back through its decoder
     video = "/storage/emulated/0/Movies/Cutkala/emulator.mp4"
-    run("file.exportMedia", path=video, preset="Instagram Reel", range="custom", startSeconds=0, endSeconds=2)
+    run("file.exportMedia", path=video, preset="Instagram Reel", range="custom", startSeconds=0, endSeconds=4)
     deadline = time.time() + 600
     while True:
         job = run("jobs.list")
