@@ -173,6 +173,7 @@ impl FilmcraftApp {
             last_time: 0.0,
             keyboard_moved: false,
             tl: Default::default(),
+            touch: Default::default(),
             meters: Default::default(),
             clipped: Default::default(),
             media_search: Default::default(),
@@ -586,6 +587,7 @@ impl eframe::App for FilmcraftApp {
     /// Under `--control-input-only` the runtime drops the window system's input
     /// (`WindowInput::Dropped`).
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        crate::touch::translate(self, ctx, raw_input);
         crate::framework::before_input(ctx, self);
         self.cut_chords = [self.cut_chords[1], keys::is_cut_chord(&raw_input.events)];
         self.native_window_focused = Some(raw_input.focused);

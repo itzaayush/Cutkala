@@ -20,6 +20,13 @@ pub struct TimelineMenus {
     open: bool,
 }
 
+impl TimelineMenus {
+    /// Whether a menu of the timeline is open.
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+}
+
 impl Default for TimelineMenus {
     fn default() -> Self {
         Self { target: None, anchor: Anchor::Pointer, open: false }

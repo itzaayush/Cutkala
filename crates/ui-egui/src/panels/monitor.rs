@@ -416,6 +416,9 @@ fn picture_canvas(app: &mut FilmcraftApp, ui: &mut egui::Ui, picture: PicturePas
                 raster = raster.checkerboard(Checker::new());
             }
             raster.show_at(ui, body.rect);
+            if which == Which::Program && !reference {
+                app.touch.note_picture(body.rect, ui.layer_id());
+            }
             for (rect, id) in path_keys {
                 crate::automation::access_region(ui, &id, rect, "motion path keyframe");
             }
@@ -668,6 +671,9 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
     if cinema {
         picture_content(app, ui, rect, &data);
         cinema_controls(app, ui, rect, &strip);
+    } else if which == Which::Program && app.touch.phone_now {
+        // the phone's own row of buttons plays it
+        picture_content(app, ui, rect, &data);
     } else {
         let app = std::cell::RefCell::new(app);
         let mut room = None;

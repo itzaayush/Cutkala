@@ -130,6 +130,11 @@ impl FilmcraftApp {
     }
 
     pub fn show_panel(&mut self, p: PanelKind) {
+        // on a phone a panel opens over the timeline; the other two are always there
+        if self.touch.phone_now && !matches!(p, PanelKind::Timeline | PanelKind::Program) {
+            self.touch.sheet = Some(p);
+            return;
+        }
         // closed while floating: it floats again where it was (#1985); taken before the Timeline's
         // own restore below docks it
         let open = self.ui.dock.contains(&p);

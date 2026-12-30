@@ -105,7 +105,12 @@ impl FilmcraftApp {
         let mut surface_clicked = false;
         let screen = if self.ui.fullscreen_program { ScreenMode::FullScreen } else { ScreenMode::Standard };
         let title = self.document_title();
-        let show_header = self.ui.show_header;
+        crate::touch::style(self, &ctx);
+        // The phone's editor has a bar of its own, and no room for the status bar.
+        let phone = self.touch.phone(ctx.content_rect().size());
+        self.touch.phone_now = phone && editor;
+        let show_header = self.ui.show_header && !phone;
+        let show_status_bar = show_status_bar && !phone;
 
         panels::audio_fx_editor::sync(self, &ctx);
         let shown = AppShell::new(WindowKey::main())
@@ -163,6 +168,8 @@ impl FilmcraftApp {
                 let _ = DropVeil::new(tl!("Import").to_string()).positional().show_with_files(ui, |ui, files| {
                     dropped = files.map(|files| files.files.clone()).unwrap_or_default();
                     match app.ui.mode {
+                        state::Mode::Edit if phone => crate::touch::phone::show(app, ui, rect),
+                        _ if phone => crate::touch::phone::page(app, ui, rect),
                         state::Mode::Edit => {
                             // the cards stand as far from the window's edges as from each other
                             let gap = craft::ui::runtime::env::Env::of(ui).tokens.tokens().size.pane.gap;

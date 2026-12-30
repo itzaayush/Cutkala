@@ -104,14 +104,18 @@ pub(super) fn show(app: &FilmcraftApp, ui: &mut Ui, q: &Sequence, length: filmcr
         })
         .collect();
     let height = (ui.clip_rect().height() * 0.3).clamp(HEIGHT.0, HEIGHT.1).round();
-    let room = Room::new(vec2(200.0, height)).sizing(Sizing::FillWidth).show(ui).rect;
-    let count = CHOICES.len() as f32;
+    // three beside each other on a phone, and the rest under them
+    let across = if ui.available_width() < 480.0 { 3 } else { CHOICES.len() };
+    let height = if across < CHOICES.len() { HEIGHT.0 } else { height };
+    let lines = CHOICES.len().div_ceil(across) as f32;
+    let room = Room::new(vec2(200.0, lines * (height + GAP) - GAP)).sizing(Sizing::FillWidth).show(ui).rect;
+    let count = across as f32;
     let w = ((room.width() - GAP * (count - 1.0)) / count).floor();
     let cards: Vec<Card> = CHOICES
         .iter()
         .enumerate()
         .map(|(n, (_, name, key))| {
-            let rect = Rect::from_min_size(pos2(n as f32 * (w + GAP), 0.0), vec2(w, height));
+            let rect = Rect::from_min_size(pos2((n % across) as f32 * (w + GAP), (n / across) as f32 * (height + GAP)), vec2(w, height));
             let words = forecasts[n].map_or_else(|| tl!("Your own settings").to_owned(), |f| format!("{} × {}, {}", f.width, f.height, f.words()));
             Card::new(rect, crate::i18n::t(name), *key).description(words).selected(n == current).enabled(enabled)
         })

@@ -123,7 +123,10 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut Ui) -> Option<Asked> {
     let top = 32.0;
     let title = top + if lost.is_empty() { 0.0 } else { BANNER + 18.0 } + 28.0 + 30.0;
     let news = title + 66.0 + 22.0;
-    let rest = news + FRESH + PART;
+    // a phone has room for two of them side by side
+    let two = width < 560.0;
+    let news_height = if two { 2.0 * FRESH + GAP } else { FRESH };
+    let rest = news + news_height + PART;
     let end = rest + if rows.is_empty() { WELCOME } else { grid.height };
     let height = (end + 62.0).max(view);
     let room = Room::new(vec2(across, height)).show(ui).rect;
@@ -167,11 +170,17 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut Ui) -> Option<Asked> {
     let mut x = 0.0;
     let mut cards = Vec::new();
     for (n, new) in fresh.iter().enumerate() {
+        if two {
+            let w = (width - GAP) / 2.0;
+            let place = pos2((n % 2) as f32 * (w + GAP), (n / 2) as f32 * (FRESH + GAP));
+            cards.push(Card::new(Rect::from_min_size(place, vec2(w, FRESH)), new.name, format!("home.{}", new.command)).description(new.detail));
+            continue;
+        }
         let w = if n == 0 { share * 1.32 } else { share };
         cards.push(Card::new(Rect::from_min_size(pos2(x, 0.0), vec2(w, FRESH)), new.name, format!("home.{}", new.command)).description(new.detail));
         x += w + GAP;
     }
-    let row = Rect::from_min_size(at(0.0, news), vec2(width, FRESH));
+    let row = Rect::from_min_size(at(0.0, news), vec2(width, news_height));
     let out = Board::new(tl!("Start a project"), row.size(), &cards).show_at(ui, row);
     for (n, new) in fresh.iter().enumerate() {
         let (brush, low) = entrance(ui, &brush, 2 + n);
@@ -211,7 +220,7 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut Ui) -> Option<Asked> {
     let small = font(TypeRole::Caption, Weight::Regular);
     let line = Rect::from_min_size(at(0.0, height - 38.0), vec2(width, 24.0));
     if !rows.is_empty() {
-        let words = tl!("Drop clips on this page to start a Reel with them.");
+        let words = if app.touch.on { "" } else { tl!("Drop clips on this page to start a Reel with them.") };
         third.text(line.left_center() + low, Align2::LEFT_CENTER, words, small.clone(), c.text.faint, width * 0.6);
     }
     if let Some(url) = links(ui, &third, line, low, &small) {
@@ -338,8 +347,8 @@ fn welcome(app: &mut FilmcraftApp, ui: &mut Ui, area: Rect, brush: &Brush, low: 
     let room = well.width() - 32.0;
     let middle = place.center() + vec2(0.0, 6.0);
     brush.icon(Rect::from_center_size(middle - vec2(0.0, 44.0), Vec2::splat(30.0)), "film", mix(c.text.faint, c.accent.text, lit.hover));
-    brush.text(middle, Align2::CENTER_CENTER, tl!("Drop your clips here"), brush.font(TypeRole::Heading, Weight::Semibold), c.text.normal, room);
-    let hint = tl!("They become a new Reel, one after the other. Or click to choose them.");
+    brush.text(middle, Align2::CENTER_CENTER, if app.touch.on { tl!("Choose your clips") } else { tl!("Drop your clips here") }, brush.font(TypeRole::Heading, Weight::Semibold), c.text.normal, room);
+    let hint = if app.touch.on { tl!("They become a new Reel") } else { tl!("They become a new Reel, one after the other. Or click to choose them.") };
     brush.text(middle + vec2(0.0, 25.0), Align2::CENTER_CENTER, hint, brush.font(TypeRole::Body, Weight::Regular), c.text.muted, room);
     crate::automation::access_region(ui, "home.recent.empty", well.shrink(20.0), tl!("No recent projects yet"));
     if lit.focused {

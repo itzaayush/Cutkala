@@ -405,6 +405,16 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         })
         .footer_gap(Gap::Pane)
         .show(&mut child, |ui, _| {
+            // a phone has room for the choices only: the picture is a tap away, in the editor
+            if ui.available_width() < 560.0 {
+                let app = &mut **app_cell.borrow_mut();
+                let page = Stack::new().label(tl!("Export")).surface(SurfaceKind::Panel).pad(Pad::Regular).gap(Gap::Section).fill().scroll(Scroll::vertical()).show(
+                    ui,
+                    |ui, _| choices_column(app, ui, &q, locked),
+                );
+                cards.borrow_mut().push(page.output.rect);
+                return;
+            }
             Grid::of_columns(vec![ColumnWidth::fill(1.0), ColumnWidth::fill(beside)]).gap(Gap::Pane).fill().show(ui, |ui, _| {
                 let app = &mut **app_cell.borrow_mut();
                 let left = Stack::new().label(tl!("Export")).surface(SurfaceKind::Panel).pad(Pad::Roomy).gap(Gap::Section).fill().scroll(Scroll::vertical()).show(

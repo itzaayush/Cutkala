@@ -269,7 +269,10 @@ impl Component for Board<'_> {
     }
 
     fn access(&self, access: &mut Access, _: &Cx<'_, Self>) {
-        access.role(self.role);
+        // the usual role is not among the ones to choose from
+        if self.role != Self::ROLE {
+            access.role(self.role);
+        }
         for (at, card) in self.cards.iter().enumerate() {
             let node = access.node(CARD.at(at as u64), self.card_role);
             node.name = craft::ui::contract::Name::Text(card.name.clone());

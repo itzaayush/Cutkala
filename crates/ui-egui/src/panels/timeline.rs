@@ -363,6 +363,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         empty::hint(app, ui, lanes);
     }
     let response = output.response;
+    if let Some(row) = output.rows.first() {
+        let clips = output.rows.iter().fold(Rect::NOTHING, |all, row| all.union(row.visible));
+        app.touch.note_lanes(Rect::from_min_max(egui::pos2(row.lane_left, clips.top()), clips.max).intersect(rect), ui.layer_id());
+    }
     if output.axis.is_some() {
         let tv = &mut app.ui.timeline;
         if tv.fit_requested {

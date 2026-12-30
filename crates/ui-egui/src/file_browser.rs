@@ -188,7 +188,7 @@ impl FileBrowser {
         let mut answer = None;
         let room = ctx.content_rect().shrink(8.0);
         let size = vec2(room.width().min(980.0), room.height().min(860.0));
-        egui::Modal::new(egui::Id::new("cutkala-file-browser")).show(ctx, |ui| {
+        egui::Modal::new(egui::Id::unique("cutkala-file-browser")).show(ctx, |ui| {
             ui.set_min_size(size - vec2(24.0, 24.0));
             ui.set_max_size(size - vec2(24.0, 24.0));
             self.top(ui, &mut answer);
@@ -300,7 +300,7 @@ impl FileBrowser {
                 *answer = Some(Some(paths));
             }
             if self.ask.pick == Pick::Save {
-                let field = TextEdit::singleline(&mut self.name).hint_text("Name").vertical_align(Align::Center);
+                let field = TextEdit::singleline(&mut self.name).hint_text("Name");
                 if ui.add_sized(vec2(ui.available_width(), ROW), field).changed() {
                     self.replace = None;
                 }
@@ -312,7 +312,7 @@ impl FileBrowser {
 /// A message with up to three buttons. Returns the index of the one pressed.
 pub fn message_box(ctx: &Context, title: &str, text: &str, buttons: &[&str]) -> Option<usize> {
     let mut pressed = None;
-    egui::Modal::new(egui::Id::new("cutkala-message")).show(ctx, |ui| {
+    egui::Modal::new(egui::Id::unique("cutkala-message")).show(ctx, |ui| {
         ui.set_max_width((ctx.content_rect().width() - 48.0).min(460.0));
         ui.label(RichText::new(title).strong().size(17.0));
         ui.add_space(6.0);

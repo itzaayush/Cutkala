@@ -93,6 +93,7 @@ pub mod state;
 mod strips;
 mod codec_notice;
 mod toasts;
+pub mod touch;
 pub mod updates_ui;
 mod value_edit;
 pub mod widgets;
@@ -495,6 +496,8 @@ pub struct FilmcraftApp {
     /// The keyboard moved the focus since the last press of the mouse (`keep_space_for_playback`).
     keyboard_moved: bool,
     pub tl: panels::timeline::TlState,
+    /// Fingers on the timeline and the picture, and the phone's layout.
+    pub touch: touch::Touch,
     /// The audio meters' levels per strip.
     pub meters: std::collections::HashMap<u64, Vec<craft::audio::ui::meter::ChannelLevel>>,
     /// The mixer strips that clipped since their clip light was last clicked.
