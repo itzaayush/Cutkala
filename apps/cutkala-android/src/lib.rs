@@ -98,6 +98,7 @@ fn create(cc: &eframe::CreationContext) -> Result<Shell, Box<dyn std::error::Err
     session.memory_probe = Some(filmcraft_platform::memory::available_physical_memory);
     let mut app = FilmcraftApp::new(session, &cc.egui_ctx).with_file_panels(panels);
     app.disable_updates();
+    app.touch.buzz = Some(Box::new(java::buzz));
     app.show_home_without_project();
     if let Some(rs) = cc.wgpu_render_state.clone() {
         log::info!("graphics: {:?}", rs.adapter.get_info());

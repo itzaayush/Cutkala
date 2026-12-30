@@ -15,10 +15,18 @@ OUT = pathlib.Path("out")
 TOKEN = os.environ["CUTKALA_CONTROL_TOKEN"]
 
 
+def fail(why):
+    # an annotation, which can be read without signing in to GitHub
+    print("::error::" + why[-3000:].replace("%", "%25").replace("\n", "%0A"), flush=True)
+    (OUT / "failed.txt").write_text(why, encoding="utf-8")
+    sys.exit(1)
+
+
 def adb(*args, check=True, binary=False):
     r = subprocess.run(["adb", *args], capture_output=True, timeout=180)
     if check and r.returncode:
-        sys.exit(f"adb {' '.join(args)}: {r.stderr.decode(errors='replace')}")
+        say = (r.stdout + r.stderr).decode(errors="replace").strip()
+        fail(f"adb {' '.join(args)}: {say}")
     return r.stdout if binary else r.stdout.decode(errors="replace")
 
 
@@ -33,8 +41,7 @@ def finish(why):
     keep = [l for l in log.splitlines() if any(w in l for w in ("cutkala", "RustStdoutStderr", "AndroidRuntime", "DEBUG   :", "libc    :"))]
     print("\n".join(keep[-90:]))
     if why:
-        print(f"::error::{why}")
-        sys.exit(1)
+        fail(why + "\n" + "\n".join(l[:220] for l in keep[-28:]))
 
 
 class Control:

@@ -106,6 +106,11 @@ pub fn keyboard(show: bool) {
     call(if show { "showKeyboard" } else { "hideKeyboard" });
 }
 
+/// A short tick under the finger: something was picked up.
+pub fn buzz() {
+    call("buzz");
+}
+
 pub fn fatal(why: &str) {
     call_text("fatal", why);
 }

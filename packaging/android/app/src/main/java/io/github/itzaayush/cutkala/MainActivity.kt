@@ -19,6 +19,7 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -219,6 +220,8 @@ class MainActivity : GameActivity() {
         getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
 
     fun setClipboardText(text: String) = getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, text))
+
+    fun buzz() = runOnUiThread { window.decorView.performHapticFeedback(HapticFeedbackConstants.GESTURE_START) }
 
     fun fatal(why: String) = runOnUiThread {
         AlertDialog.Builder(this).setTitle("Cutkala could not start").setMessage(why).setCancelable(false).setPositiveButton("Close") { _, _ -> finish() }.show()
