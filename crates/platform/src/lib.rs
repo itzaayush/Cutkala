@@ -50,6 +50,8 @@ pub mod display_color;
 mod driver_order;
 #[cfg(target_os = "macos")]
 pub mod hardware_encode;
+#[cfg_attr(not(any(target_os = "windows", target_os = "android", all(target_os = "linux", target_pointer_width = "64"))), allow(dead_code))]
+mod hvcc;
 pub mod hybrid;
 pub mod mediacodec;
 #[cfg(target_os = "windows")]
@@ -236,6 +238,9 @@ pub fn register() -> Availability {
     #[cfg(target_os = "android")]
     {
         filmcraft_codecs::register_video_decoder(mediacodec_factory);
+        filmcraft_export::register_encoder(mediacodec::encoder_factory);
+        filmcraft_export::register_format_probe(filmcraft_export::Format::Hevc, mediacodec::hevc_available);
+        filmcraft_export::register_hdr_probe(filmcraft_export::Format::Hevc, mediacodec::hevc_hdr_available);
         filmcraft_codecs::hw::set_hw_backend("MediaCodec");
         Availability::Available("MediaCodec")
     }
