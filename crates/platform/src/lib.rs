@@ -165,6 +165,10 @@ pub fn register() -> Availability {
         });
         filmcraft_codecs::register_video_decoder(media_foundation_factory);
         filmcraft_codecs::hw::set_hw_backend("Media Foundation");
+        if system_decoder_only() {
+            log::info!("{SYSTEM_DECODER_ENV}=system: decoding through Media Foundation, as on a PC without an NVIDIA card");
+            return Availability::Available("Media Foundation");
+        }
         // NVIDIA's driver: NVDEC goes in front (registered later = asked first). It needs no Store
         // codec, where Media Foundation's HEVC decoder needs the HEVC Video Extensions; what it
         // declines still reaches Media Foundation and then the software decoders.
@@ -245,6 +249,16 @@ pub fn set_decode_adapter(vendor: u32, device: u32) {
     media_foundation::set_preferred_adapter(vendor, device);
     #[cfg(not(target_os = "windows"))]
     let _ = (vendor, device);
+}
+
+/// The environment variable that leaves NVIDIA's decoder out when it is `system`.
+pub const SYSTEM_DECODER_ENV: &str = "CUTKALA_DECODER";
+
+/// Whether to decode as a PC without an NVIDIA card does, on one that has it: with Windows' own
+/// decoder, and without the graphics device that shares pictures with NVIDIA's. For telling a
+/// problem of NVIDIA's driver from one of ours, and for measuring what such a PC would do.
+pub fn system_decoder_only() -> bool {
+    std::env::var(SYSTEM_DECODER_ENV).is_ok_and(|v| v.trim().eq_ignore_ascii_case("system"))
 }
 
 /// Whether [`register`] has put a hardware decoder factory in front of our decoders.

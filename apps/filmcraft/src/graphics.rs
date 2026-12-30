@@ -58,7 +58,7 @@ pub fn enable_nvdec_vulkan(options: &mut eframe::NativeOptions) {
 
     let wanted = std::env::var("FILMCRAFT_NVDEC_VULKAN").map_or(cfg!(target_os = "windows"), |v| v == "1");
     let other_adapter = ["WGPU_POWER_PREF", "WGPU_BACKEND", "WGPU_ADAPTER_NAME"].into_iter().any(|name| std::env::var_os(name).is_some());
-    if !wanted || other_adapter || std::env::var_os("FILMCRAFT_CPU_COMPOSITE").is_some() {
+    if !wanted || other_adapter || std::env::var_os("FILMCRAFT_CPU_COMPOSITE").is_some() || filmcraft_platform::system_decoder_only() {
         return;
     }
     let setup = &options.wgpu_options.wgpu_setup;

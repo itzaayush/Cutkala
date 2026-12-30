@@ -2,6 +2,7 @@
 
 Usage: python playback.py <config> [scenario ...]
   laptop   all cores, NVIDIA graphics
+  builtin  all cores, built-in Intel graphics and Windows' own decoder: like a PC without an NVIDIA card
   m2nv     M2-like cores (4 fast + 4 small), NVIDIA graphics (stronger than an M2)
   m2intel  M2-like cores, Intel graphics (weaker than an M2)
 Put the word "scrub" before the scenarios to only scrub.
@@ -43,6 +44,7 @@ GRADE = {
 
 CONFIGS = {
     "laptop": dict(env={}, affinity=None),
+    "builtin": dict(env={"WGPU_POWER_PREF": "low", "CUTKALA_DECODER": "system"}, affinity=None),
     "m2nv": dict(env={"RAYON_NUM_THREADS": "8"}, affinity=M2_LIKE_AFFINITY),
     "m2intel": dict(env={"RAYON_NUM_THREADS": "8", "WGPU_POWER_PREF": "low"}, affinity=M2_LIKE_AFFINITY),
 }
