@@ -64,8 +64,15 @@ class MainActivity : GameActivity() {
             insets
         }
         addTypingField()
+        noHighlight(window.decorView)
         ExportService.channel(this)
         take(intent)
+    }
+
+    /** After a key press Android lays a pale film over the view that has the keyboard: here, the whole app. */
+    private fun noHighlight(view: View) {
+        view.defaultFocusHighlightEnabled = false
+        if (view is ViewGroup) for (i in 0 until view.childCount) noHighlight(view.getChildAt(i))
     }
 
     override fun onNewIntent(intent: Intent) {
