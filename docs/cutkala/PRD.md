@@ -5,7 +5,8 @@
 ### 1.1 Document title and version
 
 - PRD: Cutkala
-- Version: 0.4, approved on 27 December 2026
+- Version: 0.5. Sections 1 to 10 were approved on 27 December 2026 and updated as each phase was built. The Android edition has its own document, [PRD: Cutkala for Android](PRD-android.md)
+- New since 0.4: the Windows release (Phase 10), and the plan for Android
 - New since 0.3: the name Cutkala, a public GitHub repository with automatic Mac builds, and playback fixes in order of measured effect
 
 ### 1.2 Product summary
@@ -13,6 +14,8 @@
 Cutkala is a personal video editor for an M2 MacBook with 16 GB of memory and 256 GB of storage. It follows the conventions you know from Premiere Pro: a timeline, stacked layers, trimming, LUTs, colour and keyframes. Everything runs on the Mac, with no cloud, account or hosting.
 
 Since 30 December 2026 it is also released for Windows PCs (Phase 10).
+
+An Android edition for tablets and phones is in development ([its own PRD](PRD-android.md)).
 
 Its main job is turning 4K footage from a phone and an action camera into the cleanest possible file for an Instagram Reel or Story. It also reframes 360 footage from the DJI Osmo 360.
 
@@ -584,6 +587,10 @@ Each phase starts only when you say go. The times are the AI assistant's working
   - PCs without an NVIDIA card use Windows' own decoder, which copies every picture through memory. That copy now overlaps with the decoding of the next pictures: 4K60 H.264 with a LUT went from 33% to 95% on time on the laptop's built-in Intel chip. H.265 there needs Microsoft's HEVC Video Extensions, and the app says so when they are missing.
   - Still open: a copy-free path for Intel and AMD graphics, a test of the HEVC add-on, and any PC with AMD graphics.
 
+- **Phases 11 to 18**: Android edition (started on 30 December 2026)
+
+  - See [PRD: Cutkala for Android](PRD-android.md).
+
 ## 10. User stories
 
 ### 10.1. Start a project
@@ -1023,3 +1030,7 @@ The remaining stories belong to the 360 update.
   - A `.cutkala` project opens with a double click.
   - Nothing else has to be installed first.
   - A portable folder runs without installing and keeps its settings beside the app.
+
+## 11. Android edition
+
+The Android edition for tablets and phones has its own document, [PRD: Cutkala for Android](PRD-android.md), with phases 11 to 18 and stories GH-045 to GH-071.
