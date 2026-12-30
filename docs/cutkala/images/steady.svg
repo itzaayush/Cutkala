@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 420 250" width="420" height="250" role="img" aria-label="Drawing: a shaky clip on the left, the same clip steadied on the right">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27306f"/><stop offset=".55" stop-color="#c9698f"/><stop offset="1" stop-color="#ffd9a3"/></linearGradient>
+    <clipPath id="a"><rect x="24" y="52" width="176" height="130" rx="12"/></clipPath>
+    <clipPath id="b"><rect x="220" y="52" width="176" height="130" rx="12"/></clipPath>
+    <g id="scene">
+      <rect x="-40" y="-40" width="256" height="210" fill="url(#sky)"/>
+      <circle cx="118" cy="74" r="13" fill="#fff4d6"/>
+      <path d="M-40 92q30-22 62-6t52-14t60 8t82-4v100H-40z" fill="#8b78b4"/>
+      <path d="M-40 112q40-20 74-4t60-12t58 10t64-2v70H-40z" fill="#463f7a"/>
+    </g>
+    <style>
+      text { font-family: -apple-system, "SF Pro Text", "Segoe UI", Inter, Helvetica, Arial, sans-serif; font-size: 14px; text-anchor: middle; }
+      .shake { animation: shake 1.6s linear infinite; transform-origin: 112px 117px; }
+      .calm { animation: calm 6s ease-in-out infinite alternate; }
+      @keyframes shake { 0% { transform: translate(0,0) rotate(0); } 12% { transform: translate(6px,-5px) rotate(2.6deg); } 27% { transform: translate(-7px,4px) rotate(-3deg); } 41% { transform: translate(4px,6px) rotate(1.4deg); } 58% { transform: translate(-5px,-6px) rotate(-2.2deg); } 73% { transform: translate(7px,2px) rotate(3deg); } 88% { transform: translate(-3px,5px) rotate(-1.2deg); } 100% { transform: translate(0,0) rotate(0); } }
+      @keyframes calm { from { transform: translateX(-3px); } to { transform: translateX(3px); } }
+      @media (prefers-reduced-motion: reduce) { .shake, .calm { animation: none !important; } .shake { transform: translate(6px,-5px) rotate(2.6deg); } }
+    </style>
+  </defs>
+  <rect width="420" height="250" rx="20" fill="#0b0b0c"/>
+  <rect x=".5" y=".5" width="419" height="249" rx="19.500" fill="none" stroke="#fff" stroke-opacity=".08"/>
+  <g clip-path="url(#a)"><g class="shake"><use xlink:href="#scene" href="#scene" transform="translate(24 52)"/></g></g>
+  <g clip-path="url(#b)"><g class="calm"><use xlink:href="#scene" href="#scene" transform="translate(220 52)"/></g></g>
+  <rect x="24.500" y="52.500" width="175" height="129" rx="11.500" fill="none" stroke="#fff" stroke-opacity=".16"/>
+  <rect x="220.500" y="52.500" width="175" height="129" rx="11.500" fill="none" stroke="#ff8a4c" stroke-opacity=".8" stroke-width="1.5"/>
+  <text x="112" y="212" fill="#a9a9ae">Shaky</text>
+  <text x="308" y="212" fill="#ff8a4c" font-weight="600">Steady</text>
+  <path d="M204 117h12m-4.500-4.500l4.500 4.500l-4.500 4.500" fill="none" stroke="#a9a9ae" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

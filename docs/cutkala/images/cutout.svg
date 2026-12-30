@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 250" width="420" height="250" role="img" aria-label="Drawing: a person kept in place while the background turns blurred, coloured and transparent">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27306f"/><stop offset=".55" stop-color="#c9698f"/><stop offset="1" stop-color="#ffd9a3"/></linearGradient>
+    <linearGradient id="skin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb489"/><stop offset="1" stop-color="#ff8a4c"/></linearGradient>
+    <pattern id="check" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="20" height="20" fill="#2a2a2d"/><rect width="10" height="10" fill="#3a3a3e"/><rect x="10" y="10" width="10" height="10" fill="#3a3a3e"/></pattern>
+    <filter id="soft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="7"/></filter>
+    <clipPath id="frame"><rect x="100" y="30" width="220" height="158" rx="14"/></clipPath>
+    <g id="scene">
+      <rect x="80" y="10" width="260" height="200" fill="url(#sky)"/>
+      <circle cx="262" cy="74" r="15" fill="#fff4d6"/>
+      <path d="M80 112q36-24 70-8t56-14t64 8t70-6v120H80z" fill="#8b78b4"/>
+      <path d="M80 138q44-20 80-4t62-12t60 10t58-4v90H80z" fill="#463f7a"/>
+    </g>
+    <style>
+      text { font-family: -apple-system, "SF Pro Text", "Segoe UI", Inter, Helvetica, Arial, sans-serif; font-size: 14px; text-anchor: middle; font-weight: 600; fill: #ff8a4c; }
+      .s1, .s2, .s3, .s4 { opacity: 0; animation: 12s linear infinite; }
+      .s1 { animation-name: one; } .s2 { animation-name: two; } .s3 { animation-name: three; } .s4 { animation-name: four; }
+      @keyframes one { 0%, 21% { opacity: 1; } 25%, 96% { opacity: 0; } 100% { opacity: 1; } }
+      @keyframes two { 0%, 21% { opacity: 0; } 25%, 46% { opacity: 1; } 50%, 100% { opacity: 0; } }
+      @keyframes three { 0%, 46% { opacity: 0; } 50%, 71% { opacity: 1; } 75%, 100% { opacity: 0; } }
+      @keyframes four { 0%, 71% { opacity: 0; } 75%, 96% { opacity: 1; } 100% { opacity: 0; } }
+      .t1, .t2, .t3, .t4 { opacity: 0; animation: 12s linear infinite; }
+      .t1 { animation-name: w1; } .t2 { animation-name: w2; } .t3 { animation-name: w3; } .t4 { animation-name: w4; }
+      @keyframes w1 { 0%, 20% { opacity: 1; } 22%, 98% { opacity: 0; } 100% { opacity: 1; } }
+      @keyframes w2 { 0%, 24% { opacity: 0; } 26%, 45% { opacity: 1; } 47%, 100% { opacity: 0; } }
+      @keyframes w3 { 0%, 49% { opacity: 0; } 51%, 70% { opacity: 1; } 72%, 100% { opacity: 0; } }
+      @keyframes w4 { 0%, 74% { opacity: 0; } 76%, 95% { opacity: 1; } 97%, 100% { opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) { .t1, .t3, .t4 { animation: none !important; opacity: 0; } .t2 { animation: none !important; opacity: 1; } .s1, .s3, .s4 { animation: none !important; opacity: 0; } .s2 { animation: none !important; opacity: 1; } }
+    </style>
+  </defs>
+  <rect width="420" height="250" rx="20" fill="#0b0b0c"/>
+  <rect x=".5" y=".5" width="419" height="249" rx="19.500" fill="none" stroke="#fff" stroke-opacity=".08"/>
+  <g clip-path="url(#frame)">
+    <rect x="100" y="30" width="220" height="158" fill="#161617"/>
+    <g class="s1"><use href="#scene"/></g>
+    <g class="s2"><use href="#scene" filter="url(#soft)"/></g>
+    <rect class="s3" x="100" y="30" width="220" height="158" fill="#a98bfa"/>
+    <rect class="s4" x="100" y="30" width="220" height="158" fill="url(#check)"/>
+    <circle cx="210" cy="96" r="26" fill="url(#skin)"/>
+    <path d="M150 200c0-40 26-62 60-62s60 22 60 62z" fill="url(#skin)"/>
+  </g>
+  <rect x="100.500" y="30.500" width="219" height="157" rx="13.500" fill="none" stroke="#fff" stroke-opacity=".16"/>
+  <text class="t1" x="210" y="218" style="fill:#a9a9ae;font-weight:400">Your clip</text>
+  <text class="t2" x="210" y="218">Blurred background</text>
+  <text class="t3" x="210" y="218">Coloured background</text>
+  <text class="t4" x="210" y="218">No background</text>
+</svg>

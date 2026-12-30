@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 132" width="860" height="132" role="img" aria-label="54 moving title styles, 28 colour themes, 43 font families, 8 built-in looks">
+  <defs>
+    <style>
+      text { font-family: -apple-system, "SF Pro Display", "Segoe UI", Inter, Helvetica, Arial, sans-serif; text-anchor: middle; }
+      .n { font-size: 46px; font-weight: 700; fill: #ff8a4c; letter-spacing: -1px; }
+      .l { font-size: 15px; fill: #c9c9ce; }
+      .c { animation: rise 8s cubic-bezier(.2,.8,.2,1) infinite; }
+      .c2 { animation-delay: .12s; } .c3 { animation-delay: .24s; } .c4 { animation-delay: .36s; }
+      @keyframes rise { 0% { opacity: 0; transform: translateY(10px); } 9%, 100% { opacity: 1; transform: translateY(0); } }
+      @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+    </style>
+  </defs>
+  <g class="c"><rect x="1" y="1" width="203" height="130" rx="18" fill="#0f0f10" stroke="#fff" stroke-opacity=".09"/><text class="n" x="102.500" y="66">54</text><text class="l" x="102.500" y="98">moving title styles</text></g>
+  <g class="c c2"><rect x="219.330" y="1" width="203" height="130" rx="18" fill="#0f0f10" stroke="#fff" stroke-opacity=".09"/><text class="n" x="320.830" y="66">28</text><text class="l" x="320.830" y="98">colour themes</text></g>
+  <g class="c c3"><rect x="437.670" y="1" width="203" height="130" rx="18" fill="#0f0f10" stroke="#fff" stroke-opacity=".09"/><text class="n" x="539.170" y="66">43</text><text class="l" x="539.170" y="98">font families</text></g>
+  <g class="c c4"><rect x="656" y="1" width="203" height="130" rx="18" fill="#0f0f10" stroke="#fff" stroke-opacity=".09"/><text class="n" x="757.500" y="66">8</text><text class="l" x="757.500" y="98">built-in looks, plus yours</text></g>
+</svg>

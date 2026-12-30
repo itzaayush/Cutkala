@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 52" width="250" height="52" role="img" aria-label="Download for Mac">
+  <defs>
+    <clipPath id="pill"><rect width="250" height="52" rx="26"/></clipPath>
+    <linearGradient id="shine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".38"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <style>
+      text { font-family: -apple-system, "SF Pro Text", "Segoe UI", Inter, Helvetica, Arial, sans-serif; }
+      .shine { animation: pass 4.5s ease-in-out infinite; }
+      .arrow { animation: drop 4.5s ease-in-out infinite; }
+      @keyframes pass { 0%, 55% { transform: translateX(-90px); } 85%, 100% { transform: translateX(270px); } }
+      @keyframes drop { 0%, 58%, 82%, 100% { transform: translateY(0); } 70% { transform: translateY(3px); } }
+      @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+    </style>
+  </defs>
+  <rect width="250" height="52" rx="26" fill="#ff8a4c"/>
+  <g clip-path="url(#pill)"><rect class="shine" x="0" y="0" width="70" height="52" fill="url(#shine)" transform="translate(-90 0)"/></g>
+  <g fill="none" stroke="#24120a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <g class="arrow"><path d="M43 16v15"/><path d="M36.5 25l6.5 6.5l6.500-6.500"/></g>
+    <path d="M33 36.500h20"/>
+  </g>
+  <text x="66" y="32" font-size="17" font-weight="700" fill="#24120a">Download for Mac</text>
+</svg>

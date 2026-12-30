@@ -1,27 +1,71 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-label="Cutkala: smooth 4K editing with LUTs, made for Reels and Stories">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="Cutkala, a private video editor for Mac, made for Reels and Stories">
   <defs>
     <mask id="cut"><rect width="1024" height="1024" fill="#fff"/><path d="M590 496.9L860 329.5L860 477.5L614 630L590 630Z" fill="#000"/></mask>
+    <radialGradient id="glow" cx="78%" cy="20%" r="60%"><stop offset="0" stop-color="#ff8a4c" stop-opacity=".16"/><stop offset="1" stop-color="#ff8a4c" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#141a4a"/><stop offset=".42" stop-color="#4a3f8f"/><stop offset=".7" stop-color="#c9698f"/><stop offset=".9" stop-color="#f6a36b"/><stop offset="1" stop-color="#ffd9a3"/></linearGradient>
+    <clipPath id="frame"><rect x="1012" y="38" width="194" height="344" rx="22"/></clipPath>
+    <clipPath id="lane"><rect x="72" y="290" width="868" height="96" rx="10"/></clipPath>
+    <style>
+      text { font-family: -apple-system, "SF Pro Display", "Segoe UI", Inter, Helvetica, Arial, sans-serif; }
+      .play { animation: sweep 7s linear infinite; }
+      .sun { animation: rise 7s ease-in-out infinite; }
+      .t1 { animation: word 7s cubic-bezier(.2,.8,.2,1) infinite; }
+      .t2 { animation: word 7s cubic-bezier(.2,.8,.2,1) infinite; animation-delay: .18s; }
+      .t3 { animation: word 7s cubic-bezier(.2,.8,.2,1) infinite; animation-delay: .36s; }
+      .sub { animation: fade 7s ease-out infinite; }
+      .far { animation: drift 14s linear infinite alternate; }
+      .near { animation: drift 9s linear infinite alternate; }
+      .lit { animation: lit 7s linear infinite; }
+      @keyframes sweep { from { transform: translateX(0); } to { transform: translateX(852px); } }
+      @keyframes rise { 0% { transform: translateY(26px); } 60%, 100% { transform: translateY(0); } }
+      @keyframes word { 0%, 12% { opacity: 0; transform: translateY(14px); } 24%, 88% { opacity: 1; transform: translateY(0); } 96%, 100% { opacity: 0; transform: translateY(0); } }
+      @keyframes fade { 0%, 30% { opacity: 0; } 42%, 88% { opacity: .92; } 96%, 100% { opacity: 0; } }
+      @keyframes drift { from { transform: translateX(0); } to { transform: translateX(-26px); } }
+      @keyframes lit { 0%, 9% { opacity: .0; } 10%, 36% { opacity: .22; } 37%, 100% { opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) { * { animation: none !important; } .play { transform: translateX(300px); } }
+    </style>
   </defs>
-  <rect width="1280" height="400" rx="28" fill="#0b0b0c"/>
-  <g transform="translate(62 38) scale(.2)">
+  <rect width="1280" height="420" rx="30" fill="#0b0b0c"/>
+  <rect width="1280" height="420" rx="30" fill="url(#glow)"/>
+  <rect x=".5" y=".5" width="1279" height="419" rx="29.5" fill="none" stroke="#fff" stroke-opacity=".07"/>
+  <g transform="translate(46 34) scale(.178)">
     <rect x="100" y="100" width="824" height="824" rx="186" fill="#161617"/>
     <rect x="102.5" y="102.5" width="819" height="819" rx="183.5" fill="none" stroke="#fff" stroke-opacity=".13" stroke-width="5"/>
     <path d="M410 274H614A136 136 0 0 1 750 410V614A136 136 0 0 1 614 750H410A136 136 0 0 1 274 614V410A136 136 0 0 1 410 274ZM426 394H598A32 32 0 0 1 630 426V598A32 32 0 0 1 598 630H426A32 32 0 0 1 394 598V426A32 32 0 0 1 426 394Z" fill="#ff8a4c" fill-rule="evenodd" mask="url(#cut)"/>
   </g>
-  <g font-family="-apple-system, 'SF Pro Display', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
-    <text x="280" y="146" font-size="88" font-weight="700" letter-spacing="-2" fill="#ededee">Cutkala</text>
-    <text x="284" y="196" font-size="28" fill="#a9a9ae">Smooth 4K editing with LUTs, made for Reels and Stories</text>
+  <text x="246" y="136" font-size="84" font-weight="700" letter-spacing="-2.5" fill="#ededee">Cutkala</text>
+  <text x="250" y="182" font-size="26" fill="#a9a9ae">The art of the cut. A private video editor for Mac.</text>
+  <g font-size="15" fill="#cfcfd4" font-weight="500">
+    <rect x="250" y="212" width="64" height="32" rx="16" fill="#161617" stroke="#fff" stroke-opacity=".1"/><text x="282" y="233" text-anchor="middle">LUTs</text>
+    <rect x="324.4" y="212" width="125" height="32" rx="16" fill="#161617" stroke="#fff" stroke-opacity=".1"/><text x="387" y="233" text-anchor="middle">Text Studio</text>
+    <rect x="459.0" y="212" width="99" height="32" rx="16" fill="#161617" stroke="#fff" stroke-opacity=".1"/><text x="508" y="233" text-anchor="middle">Captions</text>
+    <rect x="567.8" y="212" width="82" height="32" rx="16" fill="#161617" stroke="#fff" stroke-opacity=".1"/><text x="609" y="233" text-anchor="middle">Steady</text>
+    <rect x="659.4" y="212" width="56" height="32" rx="16" fill="#161617" stroke="#fff" stroke-opacity=".1"/><text x="687" y="233" text-anchor="middle">360</text>
+    <rect x="725.1999999999999" y="212" width="56" height="32" rx="16" fill="#161617" stroke="#fff" stroke-opacity=".1"/><text x="753" y="233" text-anchor="middle">HDR</text>
   </g>
-  <g transform="translate(76 272)">
-    <rect width="1128" height="30" rx="8" fill="#161617"/>
-    <rect y="38" width="1128" height="30" rx="8" fill="#161617"/>
-    <rect y="76" width="1128" height="18" rx="7" fill="#161617"/>
-    <rect x="286" width="236" height="30" rx="8" fill="#98506b"/>
-    <rect x="708" width="168" height="30" rx="8" fill="#4e55a3"/>
-    <rect y="38" width="318" height="30" rx="8" fill="#3a6190"/>
-    <rect x="324" y="38" width="276" height="30" rx="8" fill="#3a6190"/>
-    <rect x="606" y="38" width="398" height="30" rx="8" fill="#2f7f86"/>
-    <rect y="76" width="1004" height="18" rx="7" fill="#2f7565"/>
-    <path d="M604 -10v116" stroke="#ff8a4c" stroke-width="3"/><path d="M594 -22h20v9l-10 10l-10-10z" fill="#ff8a4c" stroke="#ff8a4c" stroke-width="3" stroke-linejoin="round"/>
+  <g clip-path="url(#lane)">
+    <rect x="72" y="290" width="868" height="96" fill="#111112"/>
+    <rect x="232" y="296" width="212" height="24" rx="6" fill="#98506b"/><rect x="232" y="296" width="212" height="24" rx="6" fill="#fff" class="lit"/>
+    <rect x="566" y="296" width="150" height="24" rx="6" fill="#98506b"/>
+    <rect x="78" y="326" width="286" height="28" rx="6" fill="#3a6190"/>
+    <rect x="368" y="326" width="232" height="28" rx="6" fill="#2f7f86"/>
+    <rect x="604" y="326" width="330" height="28" rx="6" fill="#3a6190"/>
+    <rect x="78" y="360" width="856" height="20" rx="6" fill="#2f7565"/>
+    <g stroke="#9fd8c8" stroke-opacity=".75" stroke-width="2" stroke-linecap="round"><path d="M84 368.8v2.4"/><path d="M90 367.0v5.9"/><path d="M96 365.9v8.1"/><path d="M102 364.2v11.5"/><path d="M108 363.7v12.7"/><path d="M114 365.8v8.5"/><path d="M120 366.4v7.1"/><path d="M126 365.7v8.6"/><path d="M132 368.1v3.8"/><path d="M138 368.1v3.8"/><path d="M144 365.4v9.3"/><path d="M150 365.1v9.8"/><path d="M156 363.1v13.8"/><path d="M162 364.2v11.6"/><path d="M168 364.1v11.7"/><path d="M174 366.5v7.0"/><path d="M180 367.0v6.1"/><path d="M186 368.8v2.5"/><path d="M192 367.0v5.9"/><path d="M198 365.0v10.0"/><path d="M204 364.0v12.0"/><path d="M210 365.7v8.7"/><path d="M216 363.4v13.2"/><path d="M222 364.8v10.4"/><path d="M228 366.7v6.5"/><path d="M234 368.3v3.5"/><path d="M240 367.6v4.7"/><path d="M246 366.3v7.3"/><path d="M252 364.4v11.2"/><path d="M258 362.9v14.1"/><path d="M264 363.4v13.3"/><path d="M270 363.3v13.5"/><path d="M276 365.9v8.2"/><path d="M282 366.8v6.4"/><path d="M288 368.7v2.5"/><path d="M294 366.5v7.1"/><path d="M300 364.6v10.7"/><path d="M306 365.8v8.3"/><path d="M312 365.4v9.2"/><path d="M318 365.3v9.5"/><path d="M324 363.8v12.5"/><path d="M330 366.5v7.0"/><path d="M336 367.9v4.1"/><path d="M342 368.0v4.0"/><path d="M348 366.2v7.5"/><path d="M354 365.3v9.4"/><path d="M360 364.8v10.5"/><path d="M366 363.8v12.4"/><path d="M372 364.4v11.3"/><path d="M378 364.7v10.5"/><path d="M384 367.0v6.1"/><path d="M390 368.7v2.7"/><path d="M396 366.5v7.0"/><path d="M402 364.3v11.3"/><path d="M408 364.0v12.0"/><path d="M414 365.3v9.4"/><path d="M420 363.1v13.9"/><path d="M426 363.8v12.4"/><path d="M432 365.7v8.6"/><path d="M438 368.0v4.0"/><path d="M444 367.7v4.7"/><path d="M450 366.8v6.4"/><path d="M456 364.0v12.0"/><path d="M462 364.0v12.0"/><path d="M468 364.9v10.2"/><path d="M474 366.0v8.0"/><path d="M480 364.9v10.2"/><path d="M486 366.6v6.7"/><path d="M492 368.7v2.6"/><path d="M498 366.6v6.9"/><path d="M504 365.8v8.5"/><path d="M510 365.7v8.7"/><path d="M516 364.8v10.3"/><path d="M522 363.4v13.2"/><path d="M528 364.1v11.8"/><path d="M534 367.3v5.5"/><path d="M540 368.0v4.0"/><path d="M546 368.1v3.7"/><path d="M552 365.8v8.5"/><path d="M558 365.4v9.1"/><path d="M564 362.9v14.2"/><path d="M570 362.4v15.2"/><path d="M576 364.6v10.7"/><path d="M582 364.6v10.8"/><path d="M588 367.5v5.1"/><path d="M594 368.7v2.6"/><path d="M600 366.8v6.4"/><path d="M606 366.7v6.6"/><path d="M612 365.5v9.0"/><path d="M618 364.4v11.2"/><path d="M624 363.9v12.1"/><path d="M630 366.1v7.8"/><path d="M636 367.3v5.4"/><path d="M642 367.9v4.2"/><path d="M648 367.9v4.2"/><path d="M654 365.3v9.5"/><path d="M660 363.8v12.5"/><path d="M666 364.6v10.7"/><path d="M672 364.3v11.5"/><path d="M678 364.6v10.8"/><path d="M684 365.4v9.1"/><path d="M690 367.2v5.7"/><path d="M696 368.6v2.8"/><path d="M702 366.7v6.5"/><path d="M708 364.4v11.3"/><path d="M714 364.5v11.1"/><path d="M720 364.3v11.3"/><path d="M726 363.6v12.8"/><path d="M732 365.9v8.2"/><path d="M738 366.8v6.3"/><path d="M744 367.9v4.2"/><path d="M750 367.7v4.6"/><path d="M756 366.0v7.9"/><path d="M762 366.4v7.3"/><path d="M768 364.5v11.0"/><path d="M774 363.8v12.3"/><path d="M780 366.2v7.6"/><path d="M786 365.5v8.9"/><path d="M792 367.2v5.7"/><path d="M798 368.7v2.7"/><path d="M804 366.7v6.6"/><path d="M810 365.5v8.9"/><path d="M816 363.9v12.2"/><path d="M822 364.6v10.8"/><path d="M828 363.6v12.7"/><path d="M834 364.5v10.9"/><path d="M840 367.3v5.3"/><path d="M846 368.4v3.2"/><path d="M852 367.6v4.9"/><path d="M858 365.2v9.7"/><path d="M864 365.6v8.7"/><path d="M870 364.4v11.3"/><path d="M876 363.8v12.4"/><path d="M882 365.3v9.5"/><path d="M888 366.1v7.8"/><path d="M894 367.5v4.9"/><path d="M900 368.6v2.9"/><path d="M906 366.7v6.6"/><path d="M912 365.9v8.1"/><path d="M918 364.9v10.3"/><path d="M924 363.1v13.8"/><path d="M930 365.9v8.1"/></g>
+    <g stroke="#ffcf7a" stroke-opacity=".8" stroke-width="1.5"><path d="M78.0 360v20"/><path d="M131.5 360v8"/><path d="M185.0 360v8"/><path d="M238.5 360v8"/><path d="M292.0 360v20"/><path d="M345.5 360v8"/><path d="M399.0 360v8"/><path d="M452.5 360v8"/><path d="M506.0 360v20"/><path d="M559.5 360v8"/><path d="M613.0 360v8"/><path d="M666.5 360v8"/><path d="M720.0 360v20"/><path d="M773.5 360v8"/><path d="M827.0 360v8"/><path d="M880.5 360v8"/><path d="M934.0 360v20"/></g>
   </g>
+  <rect x="72.5" y="290.5" width="867" height="95" rx="9.5" fill="none" stroke="#fff" stroke-opacity=".07"/>
+  <g class="play"><path d="M80 284v104" stroke="#ff8a4c" stroke-width="2.5"/><path d="M72 274h16v8l-8 8l-8-8z" fill="#ff8a4c"/></g>
+  <g clip-path="url(#frame)">
+    <rect x="1012" y="38" width="194" height="344" fill="url(#sky)"/>
+    <g class="sun"><circle cx="1136" cy="222" r="44" fill="#ffcf8f" opacity=".25"/><circle cx="1136" cy="222" r="17" fill="#fff4d6"/></g>
+    <path class="far" d="M990 268q40-34 78-12t60-18t70 8t60-10v160H990z" fill="#8b78b4"/>
+    <path class="near" d="M990 300q46-30 84-8t74-14t66 14t58-6v110H990z" fill="#463f7a"/>
+    <path class="far" d="M990 336q52-22 96-4t70-10t60 8t58-2v70H990z" fill="#1f2247"/>
+    <g font-weight="700" font-size="21" fill="#fff" text-anchor="middle">
+      <text class="t1" x="1109" y="150">A Slow</text><text class="t2" x="1109" y="176">Morning</text>
+    </g>
+    <text class="sub" x="1109" y="198" font-size="11" fill="#fff" text-anchor="middle">one day in the hills</text>
+  </g>
+  <rect x="1012.5" y="38.5" width="193" height="343" rx="21.5" fill="none" stroke="#fff" stroke-opacity=".16"/>
 </svg>
