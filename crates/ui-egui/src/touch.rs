@@ -61,6 +61,8 @@ pub struct Touch {
     rate: f32,
     /// The preview's resolution before heat lowered it.
     cool_res: Option<crate::state::PlaybackRes>,
+    /// How much of the height an on-screen keyboard covers.
+    pub keyboard: f32,
     /// Vibrate briefly.
     pub buzz: Option<Box<dyn Fn()>>,
 }
@@ -90,15 +92,17 @@ impl Default for Touch {
             looked: 0.0,
             rate: 0.0,
             cool_res: None,
+            keyboard: 0.0,
             buzz: None,
         }
     }
 }
 
 impl Touch {
-    /// Whether a window of this size gets the phone's layout.
+    /// Whether a window of this size gets the phone's layout. A keyboard that opens does not change
+    /// it: that would take the field away that it opened for.
     pub fn phone(&self, size: Vec2) -> bool {
-        self.on && (size.x < NARROW || size.y < LOW)
+        self.on && (size.x < NARROW || size.y + self.keyboard < LOW)
     }
 
     pub(crate) fn note_lanes(&mut self, rect: Rect, layer: LayerId) {
@@ -401,5 +405,18 @@ pub(crate) fn style(app: &FilmcraftApp, ctx: &egui::Context) {
             s.interaction.resize_grab_radius_side = REACH;
             s.interaction.resize_grab_radius_corner = REACH * 1.5;
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_keyboard_does_not_make_a_tablet_a_phone() {
+        let mut touch = Touch { on: true, ..Touch::default() };
+        assert!(!touch.phone(vec2(1280.0, 800.0)) && touch.phone(vec2(870.0, 390.0)) && touch.phone(vec2(390.0, 850.0)));
+        touch.keyboard = 330.0;
+        assert!(!touch.phone(vec2(1280.0, 470.0)));
     }
 }

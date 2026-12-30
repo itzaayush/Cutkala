@@ -16,7 +16,7 @@ static APP: Mutex<Option<AndroidApp>> = Mutex::new(None);
 static INSETS: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 static LEFT: AtomicBool = AtomicBool::new(false);
 static BACK: AtomicBool = AtomicBool::new(false);
-static KEYBOARD: AtomicBool = AtomicBool::new(false);
+static KEYBOARD: AtomicI32 = AtomicI32::new(0);
 static TYPED: Mutex<Vec<Typed>> = Mutex::new(Vec::new());
 static MOUSE: Mutex<Vec<(i32, [f32; 4])>> = Mutex::new(Vec::new());
 
@@ -122,6 +122,12 @@ pub fn screen_rate(rate: f32) {
 /// Hand a file to an app the user chooses.
 pub fn share(path: &str) {
     call_text("share", path);
+}
+
+/// Open a web page in the browser.
+pub fn open_link(url: &str) -> Result<(), String> {
+    call_text("openLink", url);
+    Ok(())
 }
 
 pub fn file_access() -> bool {
@@ -236,8 +242,8 @@ pub fn take_back() -> bool {
     BACK.swap(false, Relaxed)
 }
 
-/// Whether the on-screen keyboard is up.
-pub fn keyboard_visible() -> bool {
+/// Pixels of the screen's height the on-screen keyboard covers: 0 when it is closed.
+pub fn keyboard_height() -> i32 {
     KEYBOARD.load(Relaxed)
 }
 
@@ -345,8 +351,8 @@ extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeLeft(_: R
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeKeyboard(_: Raw, _: Raw, visible: i32) {
-    KEYBOARD.store(visible != 0, Relaxed);
+extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeKeyboard(_: Raw, _: Raw, height: i32) {
+    KEYBOARD.store(height.max(0), Relaxed);
     wake();
 }
 

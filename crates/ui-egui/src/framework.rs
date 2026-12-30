@@ -95,6 +95,11 @@ impl HostServices {
 /// once from the app creator.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn install(ctx: &Context, app_id: &str, services: HostServices, frame: Decision) -> Result<(), craft::ui::InstallError> {
+    install_with_links(ctx, app_id, services, frame, None)
+}
+
+/// [`install`] for a system whose links `links` opens: Android has no command for it.
+pub fn install_with_links(ctx: &Context, app_id: &str, services: HostServices, frame: Decision, links: Option<craft::ui::runtime::LinkOpener>) -> Result<(), craft::ui::InstallError> {
     let HostServices { files, clipboard } = services;
     install_host(ctx, files);
     let wake = ctx.clone();
@@ -102,11 +107,12 @@ pub fn install(ctx: &Context, app_id: &str, services: HostServices, frame: Decis
     // `Backend::from_env` says Wayland whenever `WAYLAND_DISPLAY` is set, and the runtime then keeps floating panels
     // inside the main window, though this X11 window reports its position and could give them OS windows of their own.
     let backend = if craft::host::target::prefer_x11() { Backend::X11 } else { Backend::from_env() };
-    let spec = InstallSpec::new(ShellInfo::default().backend(backend), Arc::new(SystemWindows))
+    let mut spec = InstallSpec::new(ShellInfo::default().backend(backend), Arc::new(SystemWindows))
         .system(SystemReader::start(move || wake.request_repaint()))
         .clipboard(clipboard)
         .app_id(app_id)
         .frame(frame);
+    spec.links = links;
     embed::install(ctx, spec, &UiFonts::new(&I18nScripts))?;
     dialog_look(ctx);
     Ok(())

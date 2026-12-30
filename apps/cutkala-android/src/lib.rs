@@ -131,6 +131,20 @@ impl ApplicationHandler<eframe::UserEvent> for FromTheFirstWindow<'_> {
     }
 }
 
+/// Only [`java::keyboard`] asks for a keyboard. egui's own request would open a second one, whose
+/// text winit does not pass on.
+struct NoKeyboardOfItsOwn;
+
+impl egui::Plugin for NoKeyboardOfItsOwn {
+    fn debug_name(&self) -> &'static str {
+        "cutkala-keyboard"
+    }
+
+    fn output_hook(&mut self, _: &egui::Context, output: &mut egui::FullOutput) {
+        output.platform_output.ime = None;
+    }
+}
+
 /// The app, with what Android asks of it between frames.
 struct Shell {
     app: FilmcraftApp,
@@ -155,7 +169,7 @@ fn create(cc: &eframe::CreationContext) -> Result<Shell, Box<dyn std::error::Err
         craft::window::policy::TitleBarPref::System,
         craft::window::policy::CaptionFamily::Windows,
     );
-    filmcraft_ui_egui::framework::install(&cc.egui_ctx, filmcraft_ui_egui::os_window::app_id(), services, frame).map_err(|e| format!("the interface could not be installed: {e}"))?;
+    filmcraft_ui_egui::framework::install_with_links(&cc.egui_ctx, filmcraft_ui_egui::os_window::app_id(), services, frame, Some(std::sync::Arc::new(java::open_link))).map_err(|e| format!("the interface could not be installed: {e}"))?;
     let mut session = Session::default();
     if let Some(dir) = filmcraft_engine::autosave::default_data_dir() {
         let mut cfg = AutosaveConfig::new(dir);
@@ -177,6 +191,8 @@ fn create(cc: &eframe::CreationContext) -> Result<Shell, Box<dyn std::error::Err
         share: Some(Box::new(java::share)),
     };
     app.show_home_without_project();
+    // after the framework's plugins, which fill the request in
+    cc.egui_ctx.add_plugin(NoKeyboardOfItsOwn);
     if let Some(rs) = cc.wgpu_render_state.clone() {
         log::info!("graphics: {:?}", rs.adapter.get_info());
         app.set_wgpu(rs);
@@ -222,6 +238,7 @@ impl eframe::App for Shell {
             }
         }
         raw.safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32::ZERO));
+        self.app.touch.keyboard = java::keyboard_height() as f32 / scale;
         raw.events.extend(java::take_typed());
         raw.events.extend(java::take_mouse(scale, ctx.input(|i| i.modifiers)));
         self.app.raw_input_hook(ctx, raw);
@@ -253,13 +270,11 @@ impl eframe::App for Shell {
         self.dialogs.show(&ctx);
         let field = if ctx.egui_wants_keyboard_input() { ctx.memory(|m| m.focused()) } else { None };
         // a tap in the field brings a keyboard back that was closed with Back
-        let again = field.is_some() && !java::keyboard_visible() && ctx.input(|i| i.pointer.any_click());
+        let again = field.is_some() && java::keyboard_height() == 0 && ctx.input(|i| i.pointer.any_click());
         if field != self.field || again {
             self.field = field;
             java::keyboard(field.is_some());
         }
-        // else egui asks for a keyboard of its own, whose text winit does not pass on
-        ctx.output_mut(|o| o.ime = None);
     }
 
     fn on_exit(&mut self) {

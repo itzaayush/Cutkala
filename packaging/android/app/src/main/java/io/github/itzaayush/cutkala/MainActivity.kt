@@ -60,7 +60,7 @@ class MainActivity : GameActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, insets ->
             val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             nativeInsets(i.left, i.top, i.right, i.bottom)
-            nativeKeyboard(if (insets.isVisible(WindowInsetsCompat.Type.ime())) 1 else 0)
+            nativeKeyboard(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
             insets
         }
         addTypingField()
@@ -173,6 +173,11 @@ class MainActivity : GameActivity() {
         runOnUiThread {
             if (share == null || runCatching { startActivity(share) }.isFailure) Toast.makeText(this, "This file can't be shared from here: $path", Toast.LENGTH_LONG).show()
         }
+    }
+
+    fun openLink(url: String) = runOnUiThread {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { Toast.makeText(this, "No browser opened $url", Toast.LENGTH_LONG).show() }
     }
 
     // ---- mouse and touchpad -----------------------------------------------------------------------
@@ -368,7 +373,7 @@ class MainActivity : GameActivity() {
         @JvmStatic external fun nativeCancelExport()
         @JvmStatic external fun nativeMouse(what: Int, x: Float, y: Float, a: Float, b: Float)
 
-        @JvmStatic external fun nativeKeyboard(visible: Int)
+        @JvmStatic external fun nativeKeyboard(height: Int)
 
         private val APP_KEYS = setOf(
             KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP,
