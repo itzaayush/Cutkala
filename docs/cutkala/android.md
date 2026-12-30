@@ -1,0 +1,53 @@
+# Cutkala on Android
+
+The Android app is the same editor as on Mac and Windows, with the same project files. This page shows how to use it with your fingers and what is different. To install it, see the [README](../../README.md#on-an-android-tablet-or-phone).
+
+## Finger gestures
+
+| Where | Do this | What happens |
+|---|---|---|
+| Timeline | Drag left or right | You move through your film, and the picture follows |
+| Timeline | Flick | It keeps rolling and slows down |
+| Timeline | Drag up or down | You see the other tracks |
+| Timeline | Pinch | Zoom in or out |
+| Timeline | Drag with two fingers | Look somewhere else without moving the playhead |
+| A clip | Tap | Select it |
+| A clip | Hold until it ticks, then drag | Pick it up and move it |
+| A clip | Hold until it ticks, then let go | Its menu |
+| The edge of a selected clip | Drag | Trim it. Your finger can be a little beside the edge |
+| Picture | Pinch or turn with two fingers | Size or turn the selected layer |
+| Picture of a 360 clip | Drag, or pinch | Look around, or see it wider or closer |
+| Anywhere else | Hold | The menu a right click gives on a computer |
+
+A keyboard works with the same [shortcuts](../../README.md#keyboard-shortcuts) as on Windows. A mouse or touchpad works as on a computer, with the right button and the wheel. A pen works like a finger.
+
+## On a phone
+
+A phone shows one thing at a time: the picture, the timeline, and a row of tools at the bottom. Slide the row to see every tool. A tool opens in a sheet over the timeline, and **✕** closes it. Turn the phone on its side for a wider timeline.
+
+## Your files
+
+- **Clips** stay where they are, also on a USB drive. The file list has shortcuts to the camera, DJI's folders, Download and the drives you plug in.
+- **Projects** are saved in `Documents/Cutkala`.
+- **Videos** go to `Movies/Cutkala`, and the Gallery shows them.
+- An export continues while you use another app. A notification shows how far it is and has a **Cancel** button. When it is done, choose **Share** to send it to Instagram.
+
+A project remembers where its clips are. If you copy a project between a computer and a tablet, copy its clips too and use **Link Media** to show Cutkala where they are.
+
+## Check your device
+
+At the bottom of the start page, choose **Check this device** and pick up to three clips, one from each of your cameras. Leave the device alone for about ten minutes. Cutkala plays them, jumps about in them, exports a Reel and works for four minutes to see what heat does. The report shows each result beside its goal. **Share report** sends it, without the names of your files.
+
+## When the device gets warm
+
+Cutkala first shows the interface at a lower screen rate, then makes the preview coarser. Exports keep their quality.
+
+## What is different from the computer
+
+| Feature | On Android |
+|---|---|
+| Captions, and finding people in Remove Background | They need a file the first time. The app has no network permission, so your browser downloads the file. When it is finished, come back and choose the button again. Cutkala checks the file and takes it from Download |
+| Remove Background | Keeps people only, as on Windows |
+| 8K, and 4K at 120 frames a second | Depends on the chip in your device. If playback is not smooth, set the preview to 1/4 |
+| Dropping files on the window | Use **Import** |
+| Updates | Install the newest `Cutkala.apk` over the old one. The app does not look for updates |

@@ -1,18 +1,20 @@
 <p align="center">
-  <img src="docs/cutkala/images/banner.svg" alt="Cutkala. The art of the cut. A private video editor for Mac and Windows." width="100%">
+  <img src="docs/cutkala/images/banner.svg" alt="Cutkala. The art of the cut. A private video editor for Mac, Windows and Android." width="100%">
 </p>
 
 <h3 align="center">Shoot it. Cut it. Colour it. Post it.</h3>
 
 <p align="center">
-  Cutkala is a video editor for Apple Silicon Macs and Windows PCs, made for Reels, Stories and everything else you film.<br>
-  It needs no account and no internet, and your footage never leaves your computer.
+  Cutkala is a video editor for Apple Silicon Macs, Windows PCs, and Android tablets and phones, made for Reels, Stories and everything else you film.<br>
+  It needs no account and no internet, and your footage never leaves your device.
 </p>
 
 <p align="center">
   <a href="#on-a-mac"><img src="docs/cutkala/images/btn-mac.svg" alt="Download for Mac" height="46"></a>
   &nbsp;
   <a href="#on-windows"><img src="docs/cutkala/images/btn-windows.svg" alt="Download for Windows" height="46"></a>
+  &nbsp;
+  <a href="#on-an-android-tablet-or-phone"><img src="docs/cutkala/images/btn-android.svg" alt="Download for Android" height="46"></a>
   &nbsp;
   <a href="#a-quick-tour"><img src="docs/cutkala/images/btn-tour.svg" alt="Take the tour" height="46"></a>
 </p>
@@ -21,6 +23,7 @@
   <img src="https://img.shields.io/badge/macOS-11%20or%20later-161617?logo=apple&logoColor=white" alt="macOS 11 or later">
   <img src="https://img.shields.io/badge/Apple%20Silicon-M1%20and%20newer-161617" alt="Apple Silicon, M1 and newer">
   <img src="https://img.shields.io/badge/Windows-10%20and%2011-161617" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/Android-13%20or%20later-161617?logo=android&logoColor=white" alt="Android 13 or later">
   <img src="https://img.shields.io/badge/works-offline-ff8a4c" alt="Works offline">
   <img src="https://img.shields.io/badge/price-free-ff8a4c" alt="Free">
   <img src="https://img.shields.io/badge/licence-MIT%20or%20Apache%202.0-161617" alt="Licence: MIT or Apache 2.0">
@@ -67,7 +70,7 @@
     <td align="center">
       <img src="docs/cutkala/images/icons/bolt.svg" width="44" height="44" alt=""><br>
       <b>Built for 4K</b><br>
-      Decoding, colour and layers run on your computer's media and graphics chips, so the processor stays free.
+      Decoding, colour and layers run on your device's media and graphics chips, so the processor stays free.
     </td>
     <td align="center">
       <img src="docs/cutkala/images/icons/export.svg" width="44" height="44" alt=""><br>
@@ -77,7 +80,7 @@
     <td align="center">
       <img src="docs/cutkala/images/icons/lock.svg" width="44" height="44" alt=""><br>
       <b>Private</b><br>
-      No account, no cloud and no tracking. Everything happens on your computer.
+      No account, no cloud and no tracking. Everything happens on your device.
     </td>
   </tr>
 </table>
@@ -139,7 +142,7 @@ Cutkala listens to your video and writes down what is said, word by word, as mov
 - **Many languages.** English, Hindi, Hinglish and more.
 - **Your pace.** One to four words at a time, or whole lines.
 - **Easy to fix.** Correct any word, and change the look of every caption in one click.
-- **Private.** The listening happens on your computer. Your sound is never sent anywhere.
+- **Private.** The listening happens on your device. Your sound is never sent anywhere.
 
 The first time, Cutkala asks before it downloads what it needs for listening (255 MB to 1.5 GB, depending on the quality and language you choose).
 
@@ -203,9 +206,21 @@ The first time, Cutkala asks before it downloads what it needs for listening (25
 - **Long Stories.** A Story that is too long is trimmed or split into parts for you.
 - **HDR when you want it.** Export in standard colour, or in HDR as HLG or HDR10.
 
+<h3 align="center"><img src="docs/cutkala/images/icons/reel.svg" width="36" height="36" alt=""><br>On your tablet and phone too</h3>
+
+<p align="center">The same editor, made for fingers. Drag the timeline to move through your film, pinch to zoom, hold a clip to pick it up, and size or turn a layer with two fingers.</p>
+
+<p align="center">
+  <img src="docs/cutkala/images/tablet.webp" alt="Cutkala on a tablet: the picture, the panels and the timeline on one screen" width="92%">
+</p>
+
+<p align="center">
+  <img src="docs/cutkala/images/phone.webp" alt="Cutkala on a phone: the picture above the timeline, the LUT gallery, and the Text Studio" width="80%">
+</p>
+
 <h3 align="center"><img src="docs/cutkala/images/icons/palette.svg" width="36" height="36" alt=""><br>Make it yours</h3>
 
-<p align="center">Dark, light or following your computer. Six accent colours, or one of your own.</p>
+<p align="center">Dark, light or following your device. Six accent colours, or one of your own.</p>
 
 <p align="center">
   <img src="docs/cutkala/images/themes.gif" alt="The editor in saffron, coral, rose, violet, azure and mint accents, then in the light look" width="100%">
@@ -221,7 +236,7 @@ The first time, Cutkala asks before it downloads what it needs for listening (25
 | Timeline | Up to 999 video and 999 audio tracks, split, trim, ripple, roll, slip and slide, markers, undo, speed from 10% to 1,000% with the sound's pitch kept |
 | Colour | `.cube` and `.3dl` LUTs, a LUT gallery with previews on your own footage, Lightroom profiles and presets (`.xmp`), a LUT remembered for each camera, natural skin in HDR clips, curves, wheels, selective colour and scopes |
 | Text Studio | 54 moving titles, 28 colour themes and themes from your own colours, 43 font families (minimal, elegant, bold, playful, handwritten, tech and Hindi), boldness, underline, opacity and spacing. Your own styles and themes can be saved |
-| Captions | Made from speech on your computer in English, Hindi, Hinglish and other languages, one to four words at a time or whole lines, every word correctable |
+| Captions | Made from speech on your device in English, Hindi, Hinglish and other languages, one to four words at a time or whole lines, every word correctable |
 | Steady | Light, Normal, Strong or Locked |
 | Remove Background | Keeps the person (on a Mac, or the main object) over a transparent, blurred or coloured background |
 | Beats | Finds the beats of the music, snaps to them, cuts at them, and lays clips so that every cut lands on one |
@@ -241,14 +256,14 @@ The first time, Cutkala asks before it downloads what it needs for listening (25
 
 <img src="docs/cutkala/images/icons/download.svg" width="44" height="44" alt="" align="right">
 
-Both downloads are on the same page: open the [latest finished build](https://github.com/itzaayush/Cutkala/actions/workflows/ci.yml?query=is%3Asuccess+branch%3Amain) and click the first run in the list. The files are under **Artifacts** at the bottom. GitHub asks you to sign in first.
+Everything is on the [download page](https://github.com/itzaayush/Cutkala/releases/latest). You don't need a GitHub account.
 
 ### On a Mac
 
 You need a Mac with Apple Silicon (M1 or newer) and macOS 11 or later.
 
-1. **Download** `Cutkala-macOS-Apple-Silicon`.
-2. **Install.** Unzip the download, open `Cutkala.dmg` and drag Cutkala to Applications.
+1. **Download** [`Cutkala.dmg`](https://github.com/itzaayush/Cutkala/releases/latest/download/Cutkala.dmg).
+2. **Install.** Open it and drag Cutkala to Applications.
 3. **Open.** macOS stops the app the first time, because it has no Apple developer signature. Go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. You only do this once.
 
 To update, download the newest build and replace the app in Applications. To remove Cutkala, drag it from Applications to the Trash.
@@ -257,8 +272,8 @@ To update, download the newest build and replace the app in Applications. To rem
 
 You need a 64-bit PC with Windows 10 or 11. For smooth 4K, see [which PC you need](#questions).
 
-1. **Download** `Cutkala-Windows-Setup`.
-2. **Install.** Unzip the download and run `Cutkala-Setup.exe`. Windows shows **Windows protected your PC** the first time, because the app has no publisher signature. Choose **More info**, then **Run anyway**. The installer does not ask for an administrator password.
+1. **Download** [`Cutkala-Setup.exe`](https://github.com/itzaayush/Cutkala/releases/latest/download/Cutkala-Setup.exe).
+2. **Install.** Run it. Windows shows **Windows protected your PC** the first time, because the app has no publisher signature. Choose **More info**, then **Run anyway**. The installer does not ask for an administrator password.
 3. **Open** Cutkala from the Start menu. Project files (`.cutkala`) open with a double click.
 
 To update, run the newest `Cutkala-Setup.exe` over the old one. To remove Cutkala, open **Settings → Apps → Installed apps**, find Cutkala and choose **Uninstall**. Your projects and settings stay.
@@ -266,8 +281,21 @@ To update, run the newest `Cutkala-Setup.exe` over the old one. To remove Cutkal
 <details>
 <summary>Run it without installing</summary>
 <br>
-Download <code>Cutkala-Windows-Portable</code> instead, unzip it anywhere (a USB stick works) and run <code>cutkala.exe</code> in the <code>Cutkala</code> folder. This copy keeps its settings in a <code>data</code> folder beside the app and leaves nothing else on the PC.
+Download <a href="https://github.com/itzaayush/Cutkala/releases/latest/download/Cutkala-Portable.zip"><code>Cutkala-Portable.zip</code></a> instead, unzip it anywhere (a USB stick works) and run <code>cutkala.exe</code> in the <code>Cutkala</code> folder. This copy keeps its settings in a <code>data</code> folder beside the app and leaves nothing else on the PC.
 </details>
+
+### On an Android tablet or phone
+
+You need Android 13 or later. For 4K, use a device with a fast chip and at least 8 GB of memory.
+
+1. **Download** [`Cutkala.apk`](https://github.com/itzaayush/Cutkala/releases/latest/download/Cutkala.apk) in the browser on your device.
+2. **Install.** Open the download. The first time, Android asks whether your browser may install apps. Allow it, go back and choose **Install**.
+3. **Open** Cutkala. When you choose your first clips, Android asks you to allow access to your files. The app has no network permission.
+4. **Check your device.** At the bottom of the start page, choose **Check this device** and pick a clip. In about ten minutes you see how well your tablet or phone plays, scrubs and exports.
+
+To update, install the newest `Cutkala.apk` over the old one. To remove Cutkala, hold its icon and choose **Uninstall**. Your projects stay in `Documents/Cutkala`, and your videos in `Movies/Cutkala`.
+
+The [Android guide](docs/cutkala/android.md) shows the finger gestures and what is different from the computer.
 
 > [!NOTE]
 > Cutkala is a young app. Keep a copy of footage that matters to you, and if something goes wrong, please [tell us](https://github.com/itzaayush/Cutkala/issues/new). The pictures on this page show the Windows app. On a Mac the window buttons are on the left and the menus are at the top of the screen.
@@ -306,8 +334,8 @@ On Windows: <kbd>Ctrl</kbd> for <kbd>⌘</kbd>, <kbd>Alt</kbd> for <kbd>⌥</kbd
 <img src="docs/cutkala/images/icons/shield.svg" width="44" height="44" alt="" align="right">
 
 - Cutkala has no account, no sign-in and no tracking.
-- Your clips, projects and exports stay on your computer. Nothing is uploaded.
-- Captions are made on your computer. The only downloads are what the app needs for listening and, on Windows, for finding people in Remove Background. Each happens once, and only after you agree.
+- Your clips, projects and exports stay on your device. Nothing is uploaded.
+- Captions are made on your device. The only downloads are what the app needs for listening and, on Windows and Android, for finding people in Remove Background. Each happens once, and only after you agree. On Android your browser downloads them, because the app has no network permission.
 
 ## Questions
 
@@ -332,7 +360,7 @@ That is expected the first time, because the app has no publisher signature. Cho
 <details>
 <summary><b>Does it need the internet?</b></summary>
 <br>
-No. Editing, colour, titles and export all work offline. Captions need one download the first time you use them, and so does Remove Background on Windows.
+No. Editing, colour, titles and export all work offline. Captions need one download the first time you use them, and so does Remove Background on Windows and Android.
 </details>
 
 <details>
@@ -377,9 +405,9 @@ Yes: <code>.cube</code> and <code>.3dl</code> files, and Lightroom profiles and 
 </details>
 
 <details>
-<summary><b>Does everything work on macOS 11, and on Windows?</b></summary>
+<summary><b>Does everything work on every system?</b></summary>
 <br>
-Almost. On a Mac, Remove Background needs macOS 12 or later, and keeping the main object instead of a person needs macOS 14 or later. On Windows, Remove Background keeps people only.
+Almost. On a Mac, Remove Background needs macOS 12 or later, and keeping the main object instead of a person needs macOS 14 or later. On Windows and Android, Remove Background keeps people only. The <a href="docs/cutkala/android.md">Android guide</a> lists what else is different there.
 </details>
 
 <details>
