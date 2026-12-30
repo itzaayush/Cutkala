@@ -40,9 +40,9 @@ extern crate self as filmcraft_platform;
 // on every system.
 #[cfg(target_os = "windows")]
 pub mod amf;
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "windows", target_os = "android")), allow(dead_code))]
 mod annexb;
-#[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "windows", target_os = "linux", target_os = "android")), allow(dead_code))]
 mod biplanar;
 pub mod display_color;
 #[cfg(target_os = "linux")]
@@ -51,6 +51,7 @@ mod driver_order;
 #[cfg(target_os = "macos")]
 pub mod hardware_encode;
 pub mod hybrid;
+pub mod mediacodec;
 #[cfg(target_os = "windows")]
 pub mod media_foundation;
 pub mod memory;
@@ -232,7 +233,13 @@ pub fn register() -> Availability {
         }
         available
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    #[cfg(target_os = "android")]
+    {
+        filmcraft_codecs::register_video_decoder(mediacodec_factory);
+        filmcraft_codecs::hw::set_hw_backend("MediaCodec");
+        Availability::Available("MediaCodec")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "android")))]
     {
         Availability::Unavailable("no hardware video decoder for this system yet")
     }
@@ -283,7 +290,11 @@ pub fn registered() -> bool {
         }
         filmcraft_codecs::video_decoder_registered(vaapi_factory)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    #[cfg(target_os = "android")]
+    {
+        filmcraft_codecs::video_decoder_registered(mediacodec_factory)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "android")))]
     {
         false
     }
@@ -331,10 +342,32 @@ pub fn hardware_decoder_for(entry: &filmcraft_isobmff::SampleEntry) -> bool {
             vaapi::VaDecoder::new(info).is_ok()
         })
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    #[cfg(target_os = "android")]
+    {
+        mediacodec::stream_info(entry).is_some_and(|info| mediacodec::McDecoder::new(info).is_ok())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "android")))]
     {
         let _ = entry;
         false
+    }
+}
+
+/// The MediaCodec factory: a [`HybridDecoder`] around [`mediacodec::McDecoder`] for the H.264 and
+/// H.265 streams the device's chip decodes, `None` otherwise.
+#[cfg(target_os = "android")]
+pub fn mediacodec_factory(entry: &filmcraft_isobmff::SampleEntry) -> Option<filmcraft_codecs::Result<Box<dyn filmcraft_codecs::VideoDecoder>>> {
+    if !filmcraft_codecs::hw::hardware_decoding() {
+        return None;
+    }
+    let info = mediacodec::stream_info(entry)?;
+    match mediacodec::McDecoder::new(info.clone()) {
+        Ok(mc) => Some(Ok(Box::new(HybridDecoder::new(Box::new(mc), entry.clone(), info)))),
+        Err(why) => {
+            log::info!("hardware decoding declined for {} video: {why}", entry.codec.name());
+            filmcraft_codecs::hw::note_hw_declined_because("MediaCodec", entry, &why);
+            None
+        }
     }
 }
 

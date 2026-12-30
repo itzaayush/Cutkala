@@ -1,7 +1,7 @@
 //! Host system memory detection.
 
 /// The computer's total physical memory in bytes, if the system says.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn total_physical_memory() -> Option<u64> {
     let content = std::fs::read_to_string("/proc/meminfo").ok()?;
     for line in content.lines() {
@@ -35,14 +35,14 @@ pub fn total_physical_memory() -> Option<u64> {
     Some(status.ullTotalPhys)
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "windows")))]
 pub fn total_physical_memory() -> Option<u64> {
     None
 }
 
 /// Query physical memory available for new work in bytes, when the host can report it.
 /// Linux reads `MemAvailable`; other targets avoid adding platform FFI here.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn available_physical_memory() -> Option<u64> {
     let content = std::fs::read_to_string("/proc/meminfo").ok()?;
     content
@@ -52,7 +52,7 @@ pub fn available_physical_memory() -> Option<u64> {
         .map(|kb| kb.saturating_mul(1024))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 pub fn available_physical_memory() -> Option<u64> {
     None
 }
