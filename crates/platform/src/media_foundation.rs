@@ -9,7 +9,8 @@
 //!
 //! ```text
 //! avcC / hvcC sample ──► Annex B ──► decoder MFT ──DXVA──► NV12 / P010 texture
-//!                                                              │ copy to a staging texture (GPU → CPU)
+//!                                                              │ copy to a staging texture (GPU → CPU),
+//!                                                              │ looked at two pictures later
 //!                                                              ▼
 //!                                          planar Yuv8 / Yuv16 VideoFrame ──► HybridDecoder
 //! ```
@@ -46,6 +47,11 @@ use crate::biplanar::{self, Geometry};
 
 /// Pictures the decoder may hold back (a DPB is at most 16 frames; more means it lost track).
 const MAX_IN_FLIGHT: usize = 64;
+/// Copies of pictures to system memory that stay under way while the next pictures are decoded
+/// (`gpu::Readback`). Measured on Intel UHD graphics with a 4K60 H.264 clip and a LUT, at half
+/// resolution: 28 to 33% of the frames were on time with none, 86 to 92% with one to three. A
+/// picture comes out this many samples later, which playback decodes anyway.
+const COPIES_UNDER_WAY: usize = 2;
 /// Upper bound on the outputs taken per call: a misbehaving MFT cannot make a decode call loop.
 const MAX_OUTPUTS_PER_CALL: usize = 4096;
 
@@ -168,6 +174,11 @@ pub struct MfDecoder {
     /// `None` only after a failed reset: made again on the next sample.
     mft: Option<Mft>,
     readback: Readback,
+    /// The pictures whose copies to system memory are under way, the oldest first: their times and
+    /// where each lies in its surface.
+    copies: std::collections::VecDeque<(i64, Geometry)>,
+    /// How many copies stay under way while the pictures after them are decoded.
+    depth: usize,
     /// Submitted access units whose picture has not come out yet.
     in_flight: InFlight,
     /// The next sample must carry the parameter sets (first of a run, after a reset or flush).
@@ -213,6 +224,8 @@ impl MfDecoder {
             gpu,
             mft: Some(mft),
             readback: Readback::default(),
+            copies: Default::default(),
+            depth: COPIES_UNDER_WAY,
             in_flight: InFlight::default(),
             need_headers: true,
             skip_rasl: false,
@@ -263,23 +276,38 @@ impl MfDecoder {
                     if !self.size_checked {
                         self.check_size()?;
                     }
-                    let geometry = self.geometry;
-                    let (t0, mut convert) = (Instant::now(), Duration::ZERO);
-                    let frame = self.readback.read(&self.gpu, &sample, self.format, |b| {
-                        let c0 = Instant::now();
-                        let f = biplanar::to_frame(b, &geometry);
-                        convert = c0.elapsed();
-                        f
-                    })?;
-                    self.timings.frames += 1;
-                    self.timings.convert += convert;
-                    self.timings.readback += t0.elapsed().saturating_sub(convert);
-                    let pts = self.in_flight.take(t);
-                    out.push(DecodedFrame { pts, frame, draft: false });
+                    let t0 = Instant::now();
+                    self.readback.copy(&self.gpu, &sample, self.format)?;
+                    self.timings.readback += t0.elapsed();
+                    self.copies.push_back((self.in_flight.take(t), self.geometry));
+                    self.take_copies(self.depth, out)?;
                 }
             }
         }
         Err("the decoder keeps producing output".into())
+    }
+
+    /// Finish the copies to system memory, the oldest first, until `keep` are left under way.
+    fn take_copies(&mut self, keep: usize, out: &mut Vec<DecodedFrame>) -> std::result::Result<(), String> {
+        while self.readback.pending() > keep {
+            let Some((pts, geometry)) = self.copies.pop_front() else {
+                self.readback.clear();
+                return Err("a picture's copy has lost its time".into());
+            };
+            let (t0, mut convert) = (Instant::now(), Duration::ZERO);
+            let frame = self.readback.take(&self.gpu, |b| {
+                let c0 = Instant::now();
+                let f = biplanar::to_frame(b, &geometry);
+                convert = c0.elapsed();
+                f
+            })?;
+            let Some(frame) = frame else { break };
+            self.timings.frames += 1;
+            self.timings.convert += convert;
+            self.timings.readback += t0.elapsed().saturating_sub(convert);
+            out.push(DecodedFrame { pts, frame, draft: false });
+        }
+        Ok(())
     }
 
     fn feed(&mut self, annex_b: &[u8], pts: i64, expects_picture: bool) -> std::result::Result<Vec<DecodedFrame>, String> {
@@ -359,11 +387,13 @@ impl VideoDecoder for MfDecoder {
         if gpu::ensure_com().is_err() {
             return out;
         }
-        let drained = self.mft.as_ref().map(Mft::drain).transpose().and_then(|_| self.collect(&mut out));
+        let drained = self.mft.as_ref().map(Mft::drain).transpose().and_then(|_| self.collect(&mut out)).and_then(|_| self.take_copies(0, &mut out));
         if let Err(e) = drained {
             log::warn!("{}: {e} while flushing", self.name);
         }
         self.in_flight.clear();
+        self.copies.clear();
+        self.readback.clear();
         // what follows a drain starts like a new run: the decoder is given the headers again
         self.need_headers = true;
         self.drained = true;
@@ -376,6 +406,8 @@ impl VideoDecoder for MfDecoder {
             self.mft = None;
         }
         self.in_flight.clear();
+        self.copies.clear();
+        self.readback.clear();
         self.need_headers = true;
         self.skip_rasl = false;
         self.first = true;

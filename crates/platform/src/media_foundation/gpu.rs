@@ -273,31 +273,70 @@ fn find_adapter(vendor: u32, device: u32) -> Result<IDXGIAdapter, String> {
     }
 }
 
-/// Reads decoded surfaces back into system memory through a staging texture it keeps between
-/// pictures (recreated when the surface format or size changes). This is the GPU to CPU copy of
+/// Reads decoded surfaces back into system memory through staging textures it keeps between
+/// pictures (made again when the surface format or size changes). This is the GPU to CPU copy of
 /// the backend: a zero-copy path would share the surface with the renderer instead.
+///
+/// The copy of a picture is started when the picture comes out ([`Readback::copy`]) and its memory
+/// is looked at later ([`Readback::take`]), so that the wait for the GPU falls together with the
+/// decoding of the pictures after it. Mapping each copy straight away waited 8 to 16 ms a picture
+/// inside the app on Intel graphics, where the same picture took 1.5 ms in a process without a
+/// window.
 #[derive(Default)]
 pub struct Readback {
-    staging: Option<(ID3D11Texture2D, D3D11_TEXTURE2D_DESC)>,
+    slots: Vec<Slot>,
+    /// The slots whose copies are under way, the oldest first.
+    pending: std::collections::VecDeque<usize>,
 }
 
-// SAFETY: the staging texture belongs to the device `Gpu` makes thread-safe; a `Readback` is used
+struct Slot {
+    texture: ID3D11Texture2D,
+    desc: D3D11_TEXTURE2D_DESC,
+    busy: bool,
+}
+
+// SAFETY: the staging textures belong to the device `Gpu` makes thread-safe; a `Readback` is used
 // by one thread at a time (`&mut self`) and every use of the context is behind the `Gpu` gate.
 unsafe impl Send for Readback {}
 
 impl Readback {
-    /// Copy the picture in `sample` (a decoder output sample backed by a Direct3D 11 texture) into
-    /// system memory and hand it to `f` as a mapped biplanar surface. Errors when the sample is
-    /// not texture-backed, which means the decoder did not use the GPU.
-    pub fn read<R>(&mut self, gpu: &Gpu, sample: &IMFSample, format: SurfaceFormat, f: impl FnOnce(&Biplanar) -> Result<R, String>) -> Result<R, String> {
-        let r = self.read_inner(gpu, sample, format, f);
+    /// Start copying the picture in `sample` (a decoder output sample backed by a Direct3D 11
+    /// texture) into system memory. Errors when the sample is not texture-backed, which means the
+    /// decoder did not use the GPU.
+    pub fn copy(&mut self, gpu: &Gpu, sample: &IMFSample, format: SurfaceFormat) -> Result<(), String> {
+        let r = self.copy_inner(gpu, sample, format);
         if r.is_err() {
             gpu.note_failure();
         }
         r
     }
 
-    fn read_inner<R>(&mut self, gpu: &Gpu, sample: &IMFSample, format: SurfaceFormat, f: impl FnOnce(&Biplanar) -> Result<R, String>) -> Result<R, String> {
+    /// How many copies are under way.
+    pub fn pending(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// Forget the copies under way (after a seek their pictures are not wanted).
+    pub fn clear(&mut self) {
+        self.pending.clear();
+        self.slots.iter_mut().for_each(|s| s.busy = false);
+    }
+
+    /// Hand the oldest copy to `f` as a mapped biplanar surface, waiting for the GPU to finish it.
+    /// `None` when no copy is under way.
+    pub fn take<R>(&mut self, gpu: &Gpu, f: impl FnOnce(&Biplanar) -> Result<R, String>) -> Result<Option<R>, String> {
+        let Some(at) = self.pending.pop_front() else { return Ok(None) };
+        let r = self.take_inner(gpu, at, f);
+        if let Some(slot) = self.slots.get_mut(at) {
+            slot.busy = false;
+        }
+        if r.is_err() {
+            gpu.note_failure();
+        }
+        r.map(Some)
+    }
+
+    fn copy_inner(&mut self, gpu: &Gpu, sample: &IMFSample, format: SurfaceFormat) -> Result<(), String> {
         // SAFETY: plain COM calls on live interfaces; `GetResource` writes one interface pointer
         // (a new reference) into `tex`, which `Option<ID3D11Texture2D>` owns and releases.
         let (tex, index) = unsafe {
@@ -317,20 +356,31 @@ impl Readback {
         if desc.Width == 0 || desc.Height == 0 || desc.Width > 16384 || desc.Height > 16384 {
             return Err(format!("decoded surface is {}x{}", desc.Width, desc.Height));
         }
-        let staging = self.staging_for(gpu, &desc)?;
+        let at = self.slot_for(gpu, &desc)?;
+        let _gate = gpu.gate.lock().unwrap_or_else(PoisonError::into_inner);
+        // SAFETY: both textures belong to this device and the context is used under its gate.
+        // `Flush` hands the copy to the GPU now instead of with the next mapping.
+        unsafe {
+            gpu.context.CopySubresourceRegion(&self.slots[at].texture, 0, 0, 0, 0, &tex, index, None);
+            gpu.context.Flush();
+        }
+        self.slots[at].busy = true;
+        self.pending.push_back(at);
+        Ok(())
+    }
+
+    fn take_inner<R>(&mut self, gpu: &Gpu, at: usize, f: impl FnOnce(&Biplanar) -> Result<R, String>) -> Result<R, String> {
+        let slot = self.slots.get(at).ok_or("no readback texture")?;
         let _gate = gpu.gate.lock().unwrap_or_else(PoisonError::into_inner);
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        // SAFETY: both textures belong to this device; the copy and the mapping happen under the
-        // context gate. After a successful `Map` the memory at `pData` holds `RowPitch` bytes per
-        // row for `Height` luma rows followed by `Height / 2` chroma rows (the NV12 / P010 staging
-        // layout), valid until `Unmap`, which runs before this block ends.
-        unsafe {
-            gpu.context.CopySubresourceRegion(staging, 0, 0, 0, 0, &tex, index, None);
-            gpu.context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).map_err(|e| format!("cannot map the decoded surface: {e}"))?;
-        }
+        // SAFETY: the texture belongs to this device and is mapped under the context gate. After a
+        // successful `Map` the memory at `pData` holds `RowPitch` bytes per row for `Height` luma
+        // rows followed by `Height / 2` chroma rows (the NV12 / P010 staging layout), valid until
+        // `Unmap`, which runs before this function returns.
+        unsafe { gpu.context.Map(&slot.texture, 0, D3D11_MAP_READ, 0, Some(&mut mapped)) }.map_err(|e| format!("cannot map the decoded surface: {e}"))?;
         let result = (|| {
             let stride = mapped.RowPitch as usize;
-            let rows = desc.Height as usize;
+            let rows = slot.desc.Height as usize;
             let luma_len = stride.checked_mul(rows).ok_or("surface size overflows")?;
             let chroma_len = stride.checked_mul(rows.div_ceil(2)).ok_or("surface size overflows")?;
             if mapped.pData.is_null() || stride == 0 {
@@ -342,34 +392,45 @@ impl Readback {
             f(&Biplanar { luma, chroma, stride, chroma_stride: stride, rows })
         })();
         // SAFETY: the subresource was mapped above and nothing borrowed from it outlives `result`.
-        unsafe { gpu.context.Unmap(staging, 0) };
+        unsafe { gpu.context.Unmap(&slot.texture, 0) };
         result
     }
 
-    fn staging_for(&mut self, gpu: &Gpu, src: &D3D11_TEXTURE2D_DESC) -> Result<&ID3D11Texture2D, String> {
-        let fits = self.staging.as_ref().is_some_and(|(_, d)| d.Width == src.Width && d.Height == src.Height && d.Format == src.Format);
-        if !fits {
-            let desc = D3D11_TEXTURE2D_DESC {
-                Width: src.Width,
-                Height: src.Height,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: src.Format,
-                SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                Usage: D3D11_USAGE_STAGING,
-                BindFlags: 0,
-                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                MiscFlags: 0,
-            };
-            let mut tex: Option<ID3D11Texture2D> = None;
-            // SAFETY: a valid descriptor and out-pointer; no initial data.
-            unsafe { gpu.device.CreateTexture2D(&desc, None, Some(&mut tex)) }.map_err(|e| format!("cannot create the readback texture: {e}"))?;
-            self.staging = Some((tex.ok_or("no readback texture")?, desc));
+    /// A staging texture of the size and format of `src` that holds no copy: one kept from before,
+    /// or a new one (in place of one of another size, which a changed stream leaves behind).
+    fn slot_for(&mut self, gpu: &Gpu, src: &D3D11_TEXTURE2D_DESC) -> Result<usize, String> {
+        let fits = |d: &D3D11_TEXTURE2D_DESC| d.Width == src.Width && d.Height == src.Height && d.Format == src.Format;
+        if let Some(at) = self.slots.iter().position(|s| !s.busy && fits(&s.desc)) {
+            return Ok(at);
         }
-        self.staging.as_ref().map(|(t, _)| t).ok_or_else(|| "no readback texture".to_string())
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: src.Width,
+            Height: src.Height,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: src.Format,
+            SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_STAGING,
+            BindFlags: 0,
+            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+            MiscFlags: 0,
+        };
+        let mut tex: Option<ID3D11Texture2D> = None;
+        // SAFETY: a valid descriptor and out-pointer; no initial data.
+        unsafe { gpu.device.CreateTexture2D(&desc, None, Some(&mut tex)) }.map_err(|e| format!("cannot create the readback texture: {e}"))?;
+        let slot = Slot { texture: tex.ok_or("no readback texture")?, desc, busy: false };
+        match self.slots.iter().position(|s| !s.busy) {
+            Some(at) => {
+                self.slots[at] = slot;
+                Ok(at)
+            }
+            None => {
+                self.slots.push(slot);
+                Ok(self.slots.len() - 1)
+            }
+        }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::follow_renderer_requested;
