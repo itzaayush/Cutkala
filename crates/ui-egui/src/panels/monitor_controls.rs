@@ -321,7 +321,9 @@ fn duration(ui: &mut egui::Ui, strip: &StripCtx, room: egui::Rect) -> f32 {
 /// outside a container's layout has the whole window laid out a second time.
 fn figures_width(ui: &egui::Ui, text: &str) -> f32 {
     let env = craft::ui::runtime::env::Env::of(ui);
-    craft::ui::style::StyleCx::of_env(ui.ctx(), &env).text_width(TypeRole::BodyLarge, text).ceil() + 1.0
+    // The time is drawn in figures of one width, so it is measured that way: a "1" measured narrow cut the last digit.
+    let even: String = text.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+    craft::ui::style::StyleCx::of_env(ui.ctx(), &env).text_width(TypeRole::BodyLarge, &even).ceil() + 1.0
 }
 
 /// The playback status: a mark that says it without words or colour alone, the words its tooltip.
