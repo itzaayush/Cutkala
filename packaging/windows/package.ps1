@@ -17,9 +17,11 @@
 .EXAMPLE
   pwsh packaging/windows/package.ps1
   pwsh packaging/windows/package.ps1 -SkipBuild     # pack what is already built
+  pwsh packaging/windows/package.ps1 -BuildOnly     # build, pack nothing
 #>
 param(
   [switch] $SkipBuild,
+  [switch] $BuildOnly,
   # Use only the crates already downloaded.
   [switch] $Offline
 )
@@ -63,6 +65,7 @@ if (-not $SkipBuild) {
   try { Invoke-Native 'cargo build' { cargo @cargo } } finally { Pop-Location }
 }
 if (-not (Test-Path $Exe)) { throw "$Exe is not built" }
+if ($BuildOnly) { Write-Output "ok built $Exe"; return }
 
 # ---- what is about to be packed ----------------------------------------------------------------
 $bytes = [System.IO.File]::ReadAllBytes($Exe)
@@ -91,7 +94,13 @@ foreach ($f in 'NOTICE', 'LICENSE-MIT', 'LICENSE-APACHE', 'ATTRIBUTION.md') { Co
 
 # It starts and says its version. A windowed app does not wait at the prompt, so wait for it here.
 $out = Join-Path $TargetDir 'windows-package\version.txt'
-$run = Start-Process -FilePath (Join-Path $Stage 'cutkala.exe') -ArgumentList '--version' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $out
+$run = Start-Process -FilePath (Join-Path $Stage 'cutkala.exe') -ArgumentList '--version' -PassThru -NoNewWindow -RedirectStandardOutput $out
+$null = $run.Handle # without it PowerShell forgets the exit code
+# A message box waiting for a click once held GitHub's machine until the job ran out of time.
+if (-not $run.WaitForExit(60000)) {
+  $run.Kill()
+  throw 'cutkala.exe --version did not end within a minute: is it waiting in a message box?'
+}
 if ($run.ExitCode -ne 0) { throw "cutkala.exe --version ended with exit code $($run.ExitCode)" }
 Write-Output "ok cutkala.exe --version: $((Get-Content $out -Raw).Trim())"
 

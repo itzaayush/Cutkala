@@ -14,8 +14,9 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # a push waits for the build that is running, which would otherwise never finish on a busy day
-  cancel-in-progress: false
+  # A push waits for the build that is running, which would otherwise never finish on a busy day.
+  # A commit message with [ci restart] stops that build first, for one that is stuck.
+  cancel-in-progress: ${{ contains(github.event.head_commit.message, '[ci restart]') }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -58,10 +59,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      # Inno Setup, which makes the installer, comes with the machine.
-      - name: Build Cutkala-Setup.exe and Cutkala-Portable.zip
+      - name: Build cutkala.exe
         shell: pwsh
-        run: ./packaging/windows/package.ps1
+        run: ./packaging/windows/package.ps1 -BuildOnly
+      # Inno Setup, which makes the installer, comes with the machine. Packing takes a minute or
+      # two: the limit is for a step that waits for something, which nobody here can give it.
+      - name: Pack Cutkala-Setup.exe and Cutkala-Portable.zip
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./packaging/windows/package.ps1 -SkipBuild
       - uses: actions/upload-artifact@v7
         with:
           name: Cutkala-Windows-Setup
