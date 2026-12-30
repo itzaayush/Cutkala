@@ -158,6 +158,18 @@ def main():
     time.sleep(10)
     screenshot("exported.png")
 
+    # opened while the screen is turned: a change of the screen before the window is there
+    for turn in ("1", "0"):
+        adb("shell", "am", "force-stop", APP)
+        adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+        adb("shell", "am", "start", "-n", f"{APP}/io.github.itzaayush.cutkala.MainActivity")
+        adb("shell", "settings", "put", "system", "user_rotation", turn)
+        adb("shell", "wm", "density", "200" if turn == "1" else "160")
+        time.sleep(15)
+        if not adb("shell", "pidof", APP, check=False).strip():
+            finish("the app closed when the screen turned while it opened")
+    screenshot("turned.png")
+
     # a phone's size
     adb("shell", "wm", "size", "1080x2340")
     adb("shell", "wm", "density", "420")

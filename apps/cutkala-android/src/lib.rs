@@ -24,7 +24,12 @@ use filmcraft_engine::Session;
 use filmcraft_engine::autosave::{AutosaveConfig, set_data_dir_override};
 use filmcraft_ui_egui::FilmcraftApp;
 use serde_json::json;
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::platform::android::EventLoopBuilderExtAndroid as _;
 use winit::platform::android::activity::AndroidApp;
+use winit::window::WindowId;
 
 const VERSION: &str = env!("FILMCRAFT_BUILT_VERSION");
 
@@ -49,7 +54,7 @@ fn android_main(app: AndroidApp) {
     let fonts = craft::font_catalog::app::AppFonts { dirs: vec![data.join("Fonts"), "/system/fonts".into(), "/product/fonts".into()], ..Default::default() };
     filmcraft_ui_egui::framework::start_font_catalog(fonts);
 
-    let mut options = eframe::NativeOptions { android_app: Some(app), renderer: eframe::Renderer::Wgpu, ..Default::default() };
+    let mut options = eframe::NativeOptions { renderer: eframe::Renderer::Wgpu, ..Default::default() };
     if let WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
         let usual = setup.device_descriptor.clone();
         setup.device_descriptor = std::sync::Arc::new(move |adapter| {
@@ -58,10 +63,71 @@ fn android_main(app: AndroidApp) {
             d
         });
     }
-    if let Err(e) = eframe::run_native("Cutkala", options, Box::new(|cc| create(cc).map(|a| Box::new(a) as Box<dyn eframe::App>))) {
-        log::error!("Cutkala could not start: {e}");
-        craft::platform::logs::crash::record(&e.to_string());
-        java::fatal(&e.to_string());
+    let started = std::cell::Cell::new(false);
+    let creator = |cc: &eframe::CreationContext| {
+        let app = create(cc).map(|a| Box::new(a) as Box<dyn eframe::App>);
+        started.set(app.is_ok());
+        app
+    };
+    let ran = EventLoop::<eframe::UserEvent>::with_user_event().with_android_app(app).build().and_then(|events| {
+        let inner = eframe::create_native("Cutkala", options, Box::new(creator), &events);
+        events.run_app(&mut FromTheFirstWindow { inner, window: false })
+    });
+    // what ends the loop is in the log
+    if ran.is_err() || !started.get() {
+        let why = ran.err().map_or_else(|| "This device's graphics could not be started.".to_owned(), |e| e.to_string());
+        log::error!("Cutkala could not start: {why}");
+        craft::platform::logs::crash::record(&why);
+        java::fatal(&why);
+    }
+}
+
+/// Holds window events back until there is a window. Android can report a change of the screen
+/// (it is turned, docked, or bars hide) while the app is opening. winit passes that on as an event
+/// of its window at once, and eframe takes an event for a window it does not have as the end.
+struct FromTheFirstWindow<'a> {
+    inner: eframe::EframeWinitApplication<'a>,
+    window: bool,
+}
+
+impl ApplicationHandler<eframe::UserEvent> for FromTheFirstWindow<'_> {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        self.window = true;
+        self.inner.resumed(events);
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.window {
+            self.inner.window_event(events, id, event);
+        }
+    }
+
+    fn new_events(&mut self, events: &ActiveEventLoop, cause: StartCause) {
+        self.inner.new_events(events, cause);
+    }
+
+    fn user_event(&mut self, events: &ActiveEventLoop, event: eframe::UserEvent) {
+        self.inner.user_event(events, event);
+    }
+
+    fn device_event(&mut self, events: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
+        self.inner.device_event(events, id, event);
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        self.inner.about_to_wait(events);
+    }
+
+    fn suspended(&mut self, events: &ActiveEventLoop) {
+        self.inner.suspended(events);
+    }
+
+    fn exiting(&mut self, events: &ActiveEventLoop) {
+        self.inner.exiting(events);
+    }
+
+    fn memory_warning(&mut self, events: &ActiveEventLoop) {
+        self.inner.memory_warning(events);
     }
 }
 
