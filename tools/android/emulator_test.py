@@ -162,7 +162,8 @@ def main():
             finish(f"the exported video does not show: {json.dumps(stats['monitor'])} {json.dumps(stats.get('decode'))}")
         time.sleep(1)
     print(f"::notice::the exported video showed after {time.time() - since:.0f} s, decoded by {json.dumps(stats['decode'].get('hardware'))}")
-    time.sleep(4)
+    # the export kept the emulated graphics busy: they have to catch up
+    time.sleep(20)
     screenshot("exported.png")
 
     # opened while the screen is turned: a change of the screen before the window is there
@@ -178,13 +179,18 @@ def main():
     screenshot("turned.png")
 
     # a phone's size
+    adb("shell", "am", "force-stop", APP)
     adb("shell", "wm", "size", "1080x2340")
     adb("shell", "wm", "density", "420")
     # with a camera in the screen
     adb("shell", "cmd", "overlay", "enable", "com.android.internal.display.cutout.emulation.tall", check=False)
     adb("shell", "settings", "put", "system", "user_rotation", "0")
-    time.sleep(12)
+    time.sleep(10)
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/io.github.itzaayush.cutkala.MainActivity")
+    time.sleep(25)
     screenshot("phone.png")
+    if (OUT / "phone.png").stat().st_size < 60_000:
+        finish("nothing is drawn at a phone's size")
     if not adb("shell", "pidof", APP, check=False).strip():
         finish("the app closed")
     finish(None)
