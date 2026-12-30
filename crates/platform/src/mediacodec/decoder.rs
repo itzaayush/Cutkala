@@ -7,7 +7,7 @@ use filmcraft_codecs::{CodecError, DecodedFrame, Result, VideoDecoder};
 use ndk::media::media_codec::{DequeuedInputBufferResult, DequeuedOutputBufferInfoResult, MediaCodec, MediaCodecDirection};
 use ndk::media::media_format::MediaFormat;
 
-use super::layout::{Facts, Layout, YUV_P010, YUV420_FLEXIBLE};
+use super::layout::{Facts, Layout, YUV_P010, YUV420_SEMI_PLANAR, image_planes};
 use crate::annexb;
 
 /// How long a sample may wait for a free input buffer, and a drain for its next picture.
@@ -41,13 +41,15 @@ fn format(info: &NalStreamInfo, mime: &str, fast: bool) -> MediaFormat {
     f.set_str("mime", mime);
     f.set_i32("width", w as i32);
     f.set_i32("height", h as i32);
-    f.set_i32("color-format", if info.bit_depth_luma == 10 { YUV_P010 } else { YUV420_FLEXIBLE });
+    f.set_i32("color-format", if info.bit_depth_luma == 10 { YUV_P010 } else { YUV420_SEMI_PLANAR });
     // a key frame at an action camera's bitrate is larger than many codecs' default
     f.set_i32("max-input-size", (w.saturating_mul(h) / 2).clamp(1 << 20, 32 << 20) as i32);
     if fast {
-        // as fast as it can rather than at the clip's own rate: scrubbing and export wait for it
-        f.set_i32("priority", 0);
-        f.set_i32("operating-rate", 240);
+        // faster than the clip's own rate: scrubbing and export wait for it. Not as a real-time
+        // stream: that books the chip for this one, and the next decoder or the encoder gets none.
+        f.set_i32("priority", 1);
+        let pixels = u64::from(w) * u64::from(h);
+        f.set_i32("operating-rate", if pixels > 9_500_000 { 60 } else if pixels > 4_000_000 { 120 } else { 240 });
     }
     f
 }
@@ -216,6 +218,7 @@ fn facts(f: &MediaFormat) -> Facts {
             (Some(l), Some(t), Some(r), Some(b)) => Some((l, t, r, b)),
             _ => None,
         }),
+        planes: f.buffer("image-data").and_then(image_planes),
     }
 }
 

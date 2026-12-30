@@ -71,6 +71,7 @@ def main():
     # the emulator's own boxes: a hint about full screen, and slow apps of Google's
     adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
+    adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
     adb("logcat", "-c")
     adb("shell", "am", "start", "-W", "-n", f"{APP}/io.github.itzaayush.cutkala.MainActivity")
     adb("forward", "tcp:7878", "tcp:7878")
@@ -96,10 +97,18 @@ def main():
     width, height = (int(n) for n in adb("shell", "wm", "size").split()[-1].split("x"))
     width, height = max(width, height), min(width, height)
     adb("shell", "input", "swipe", *(str(int(n)) for n in (width * 0.7, height * 0.8, width * 0.4, height * 0.8, 400)))
-    time.sleep(3)
+    time.sleep(12)
     screenshot("swiped.png")
     if json.dumps(where()) == before:
         finish("a finger on the timeline moved nothing")
+
+    # typing: a tap in the Project panel's search field, then letters
+    adb("shell", "input", "tap", str(int(width * 0.09)), str(int(height * 0.675)))
+    time.sleep(6)
+    adb("shell", "input", "text", "ocean")
+    time.sleep(6)
+    screenshot("typed.png")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
 
     # a video through Android's encoder, and back through its decoder
     video = "/storage/emulated/0/Movies/Cutkala/emulator.mp4"
@@ -108,7 +117,7 @@ def main():
     while True:
         job = run("jobs.list")
         job = (job.get("jobs") if isinstance(job, dict) else job)[-1]
-        if job.get("done") or job.get("finished") or job.get("status") in ("done", "failed", "completed"):
+        if job["finished"]:
             break
         if time.time() > deadline:
             finish(f"the export did not end: {job}")

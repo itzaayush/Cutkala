@@ -70,7 +70,8 @@ struct Shell {
     app: FilmcraftApp,
     dialogs: dialogs::Dialogs,
     exports: exports::Exports,
-    keyboard: bool,
+    /// The field that is typed in.
+    field: Option<egui::Id>,
 }
 
 fn create(cc: &eframe::CreationContext) -> Result<Shell, Box<dyn std::error::Error + Send + Sync>> {
@@ -121,7 +122,7 @@ fn create(cc: &eframe::CreationContext) -> Result<Shell, Box<dyn std::error::Err
     {
         app = control(app, &cc.egui_ctx);
     }
-    Ok(Shell { app, dialogs: dialogs::Dialogs::default(), exports: exports::Exports::default(), keyboard: false })
+    Ok(Shell { app, dialogs: dialogs::Dialogs::default(), exports: exports::Exports::default(), field: None })
 }
 
 #[cfg(feature = "emulator")]
@@ -161,11 +162,6 @@ impl eframe::App for Shell {
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        if java::take_left() {
-            if self.app.playback.playing {
-                self.app.stop();
-            }
-        }
         if let Some(path) = java::take_opened() {
             if let Err(e) = self.app.session.execute("file.open", json!({ "path": path })) {
                 self.app.status(e.to_string());
@@ -173,17 +169,31 @@ impl eframe::App for Shell {
         }
         self.app.logic(ctx, frame);
         self.exports.watch(&self.app.session);
+        if java::take_back() {
+            self.app.touch.sheet = None;
+        }
+        if java::leaving() {
+            if self.app.playback.playing {
+                self.app.stop();
+            }
+            self.app.session.sync_persistence();
+            java::left_done();
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.app.ui(ui, frame);
         let ctx = ui.ctx().clone();
         self.dialogs.show(&ctx);
-        let typing = ctx.egui_wants_keyboard_input();
-        if typing != self.keyboard {
-            self.keyboard = typing;
-            java::keyboard(typing);
+        let field = if ctx.egui_wants_keyboard_input() { ctx.memory(|m| m.focused()) } else { None };
+        // a tap in the field brings a keyboard back that was closed with Back
+        let again = field.is_some() && !java::keyboard_visible() && ctx.input(|i| i.pointer.any_click());
+        if field != self.field || again {
+            self.field = field;
+            java::keyboard(field.is_some());
         }
+        // else egui asks for a keyboard of its own, whose text winit does not pass on
+        ctx.output_mut(|o| o.ime = None);
     }
 
     fn on_exit(&mut self) {

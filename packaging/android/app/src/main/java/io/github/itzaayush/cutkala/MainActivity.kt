@@ -16,6 +16,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
 import android.os.storage.StorageManager
 import android.provider.Settings
 import android.text.Editable
@@ -31,6 +33,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -57,6 +60,7 @@ class MainActivity : GameActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, insets ->
             val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             nativeInsets(i.left, i.top, i.right, i.bottom)
+            nativeKeyboard(if (insets.isVisible(WindowInsetsCompat.Type.ime())) 1 else 0)
             insets
         }
         addTypingField()
@@ -73,6 +77,33 @@ class MainActivity : GameActivity() {
     override fun onPause() {
         nativeLeft()
         super.onPause()
+    }
+
+    /**
+     * The process ends with its window. The Rust side's event loop cannot end by itself, which
+     * GameActivity would wait for here forever, and cannot start twice in one process. Unsaved work
+     * went to the recovery file in onPause.
+     */
+    override fun onDestroy() {
+        getSystemService(NotificationManager::class.java).cancel(ExportService.RUNNING)
+        if (isChangingConfigurations) {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        }
+        Process.killProcess(Process.myPid())
+        super.onDestroy()
+    }
+
+    private var lastBack = 0L
+
+    /** Back closes what is open. Twice leaves the app, which goes on in the background. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastBack < 1500) moveTaskToBack(true) else nativeTyped(-3)
+            lastBack = now
+        }
+        return true
     }
 
     private fun take(intent: Intent?) {
@@ -138,8 +169,10 @@ class MainActivity : GameActivity() {
     }
 
     fun share(path: String) {
-        val share = shareIntent(path) ?: return
-        runOnUiThread { runCatching { startActivity(share) } }
+        val share = shareIntent(path)
+        runOnUiThread {
+            if (share == null || runCatching { startActivity(share) }.isFailure) Toast.makeText(this, "This file can't be shared from here: $path", Toast.LENGTH_LONG).show()
+        }
     }
 
     // ---- mouse and touchpad -----------------------------------------------------------------------
@@ -207,6 +240,7 @@ class MainActivity : GameActivity() {
 
     fun exportStarted(label: String) = runOnUiThread {
         exporting = label
+        ExportService.over = false
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
@@ -222,9 +256,9 @@ class MainActivity : GameActivity() {
         val share = shareIntent(path)
         runOnUiThread {
             endExport("Ready to post", File(path).name, share?.let { PendingIntent.getActivity(this, 2, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) })
-            if (share != null && hasWindowFocus()) {
+            if (hasWindowFocus()) {
                 AlertDialog.Builder(this).setTitle("Your video is ready").setMessage("Saved as $path")
-                    .setPositiveButton("Share") { _, _ -> startActivity(share) }.setNegativeButton("Close", null).show()
+                    .apply { if (share != null) setPositiveButton("Share") { _, _ -> startActivity(share) } }.setNegativeButton("Close", null).show()
             }
         }
     }
@@ -234,7 +268,7 @@ class MainActivity : GameActivity() {
     }
 
     private fun endExport(title: String?, text: String, open: PendingIntent?) {
-        stopService(Intent(this, ExportService::class.java))
+        ExportService.end(this)
         val manager = getSystemService(NotificationManager::class.java)
         manager.cancel(ExportService.RUNNING)
         if (title != null) manager.notify(ExportService.DONE, ExportService.ended(this, title, text, open))
@@ -257,7 +291,8 @@ class MainActivity : GameActivity() {
     private fun addTypingField() {
         typing = EditText(this).apply {
             alpha = 0f
-            isFocusableInTouchMode = true
+            // only while something is typed: else a keyboard's shortcuts would end up here
+            isFocusable = false
             isClickable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -268,6 +303,10 @@ class MainActivity : GameActivity() {
                 override fun afterTextChanged(s: Editable?) = pass(s?.toString().orEmpty())
             })
             setOnKeyListener { _, code, event ->
+                // shortcuts, and keys that move or leave, are for the app
+                if (event.isCtrlPressed || code in APP_KEYS) {
+                    return@setOnKeyListener if (event.action == KeyEvent.ACTION_DOWN) this@MainActivity.onKeyDown(code, event) else this@MainActivity.onKeyUp(code, event)
+                }
                 // nothing left of what was typed here: erase what the app had before
                 val erase = code == KeyEvent.KEYCODE_DEL && text.isEmpty()
                 if (erase && event.action == KeyEvent.ACTION_DOWN) nativeTyped(-1)
@@ -293,13 +332,14 @@ class MainActivity : GameActivity() {
         typing.setText("")
         before = ""
         quiet = false
+        typing.isFocusableInTouchMode = true
         typing.requestFocus()
         getSystemService(InputMethodManager::class.java).showSoftInput(typing, 0)
     }
 
     fun hideKeyboard() = runOnUiThread {
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(typing.windowToken, 0)
-        typing.clearFocus()
+        typing.isFocusable = false
     }
 
     fun hasClipboardText(): Boolean = getSystemService(ClipboardManager::class.java).primaryClipDescription?.hasMimeType("text/*") == true
@@ -320,7 +360,7 @@ class MainActivity : GameActivity() {
             System.loadLibrary("cutkala")
         }
 
-        /** A character, -1 to erase one, -2 for Enter. */
+        /** A character, -1 to erase one, -2 for Enter, -3 for Back. */
         @JvmStatic external fun nativeTyped(code: Int)
         @JvmStatic external fun nativeInsets(left: Int, top: Int, right: Int, bottom: Int)
         @JvmStatic external fun nativeLeft()
@@ -328,6 +368,12 @@ class MainActivity : GameActivity() {
         @JvmStatic external fun nativeCancelExport()
         @JvmStatic external fun nativeMouse(what: Int, x: Float, y: Float, a: Float, b: Float)
 
+        @JvmStatic external fun nativeKeyboard(visible: Int)
+
+        private val APP_KEYS = setOf(
+            KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END, KeyEvent.KEYCODE_FORWARD_DEL,
+        )
         private const val MOVE = 0
         private const val BUTTON = 1
         private const val WHEEL = 2

@@ -15,6 +15,8 @@ static CTX: OnceLock<egui::Context> = OnceLock::new();
 static APP: Mutex<Option<AndroidApp>> = Mutex::new(None);
 static INSETS: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 static LEFT: AtomicBool = AtomicBool::new(false);
+static BACK: AtomicBool = AtomicBool::new(false);
+static KEYBOARD: AtomicBool = AtomicBool::new(false);
 static TYPED: Mutex<Vec<Typed>> = Mutex::new(Vec::new());
 static MOUSE: Mutex<Vec<(i32, [f32; 4])>> = Mutex::new(Vec::new());
 
@@ -22,6 +24,7 @@ enum Typed {
     Text(char),
     Erase,
     Enter,
+    Back,
 }
 
 pub fn set_context(ctx: egui::Context) {
@@ -218,9 +221,24 @@ pub fn insets() -> [i32; 4] {
     [0, 1, 2, 3].map(|i| INSETS[i].load(Relaxed))
 }
 
-/// Whether the app left the screen since the last call.
-pub fn take_left() -> bool {
-    LEFT.swap(false, Relaxed)
+/// Whether the app is leaving the screen. Android waits a moment for [`left_done`]: no frames come
+/// after that.
+pub fn leaving() -> bool {
+    LEFT.load(Relaxed)
+}
+
+pub fn left_done() {
+    LEFT.store(false, Relaxed);
+}
+
+/// Whether Android's back gesture was made since the last call.
+pub fn take_back() -> bool {
+    BACK.swap(false, Relaxed)
+}
+
+/// Whether the on-screen keyboard is up.
+pub fn keyboard_visible() -> bool {
+    KEYBOARD.load(Relaxed)
 }
 
 /// A project a file manager asked to open.
@@ -247,6 +265,10 @@ pub fn take_typed() -> Vec<egui::Event> {
             },
             Typed::Erase => out.extend([key(egui::Key::Backspace, true), key(egui::Key::Backspace, false)]),
             Typed::Enter => out.extend([key(egui::Key::Enter, true), key(egui::Key::Enter, false)]),
+            Typed::Back => {
+                BACK.store(true, Relaxed);
+                out.extend([key(egui::Key::Escape, true), key(egui::Key::Escape, false)]);
+            }
         }
     }
     out
@@ -282,12 +304,13 @@ pub fn take_mouse(scale: f32, modifiers: egui::Modifiers) -> Vec<egui::Event> {
 }
 
 type Raw = *mut std::ffi::c_void;
-/// A character, or -1 to erase one, or -2 for Enter.
+/// A character, or -1 to erase one, -2 for Enter, -3 for Back.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeTyped(_: Raw, _: Raw, code: i32) {
     match code {
         -1 => typed(Typed::Erase),
         -2 => typed(Typed::Enter),
+        -3 => typed(Typed::Back),
         c => {
             if let Some(c) = u32::try_from(c).ok().and_then(char::from_u32) {
                 typed(Typed::Text(c));
@@ -313,6 +336,17 @@ extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeMouse(_: 
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeLeft(_: Raw, _: Raw) {
     LEFT.store(true, Relaxed);
+    wake();
+    // one more frame, for the sound to stop and the last changes to be kept
+    let since = std::time::Instant::now();
+    while LEFT.load(Relaxed) && since.elapsed().as_millis() < 400 {
+        std::thread::sleep(std::time::Duration::from_millis(4));
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeKeyboard(_: Raw, _: Raw, visible: i32) {
+    KEYBOARD.store(visible != 0, Relaxed);
     wake();
 }
 

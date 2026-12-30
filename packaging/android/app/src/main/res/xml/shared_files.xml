@@ -2,4 +2,5 @@
 <paths>
     <external-path name="storage" path="." />
     <files-path name="app" path="." />
+    <root-path name="drives" path="storage/" />
 </paths>

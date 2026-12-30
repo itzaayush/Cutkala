@@ -26,14 +26,26 @@ class ExportService : Service() {
         }
         val label = intent?.getStringExtra("label") ?: "Export"
         ServiceCompat.startForeground(this, RUNNING, running(this, label, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        up = true
+        if (over) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (awake == null) {
             awake = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cutkala:export").apply { acquire(3 * 60 * 60 * 1000L) }
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cutkala:export").apply { acquire(12 * 60 * 60 * 1000L) }
         }
         return START_NOT_STICKY
     }
 
+    /** Android 15 allows six hours a day in the background, and closes an app that goes on. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        MainActivity.nativeCancelExport()
+        stopSelf()
+    }
+
     override fun onDestroy() {
+        up = false
         awake?.takeIf { it.isHeld }?.release()
         awake = null
         super.onDestroy()
@@ -44,6 +56,16 @@ class ExportService : Service() {
         const val DONE = 2
         private const val CANCEL = "cancel"
         private const val CHANNEL = "exports"
+
+        /** All of this on the main thread. */
+        private var up = false
+        var over = false
+
+        /** A service stopped before it showed its notification takes the app down: it ends itself then. */
+        fun end(context: Context) {
+            over = true
+            if (up) context.stopService(Intent(context, ExportService::class.java))
+        }
 
         fun channel(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java)

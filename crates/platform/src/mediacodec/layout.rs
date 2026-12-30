@@ -24,6 +24,40 @@ pub struct Facts {
     pub slice_height: Option<i32>,
     /// Left, top, right, bottom of the picture, the last two included.
     pub crop: Option<(i32, i32, i32, i32)>,
+    /// Luma, Cb and Cr as `image-data` has them.
+    pub planes: Option<[Plane; 3]>,
+}
+
+/// Where a plane begins, and the bytes from one sample to the next in a row and in a column.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Plane {
+    pub offset: u32,
+    pub step: i32,
+    pub stride: i32,
+}
+
+/// The planes of Android's `MediaImage2`: six words, then five for each plane.
+pub fn image_planes(data: &[u8]) -> Option<[Plane; 3]> {
+    let word = |i: usize| data.get(i * 4..i * 4 + 4).and_then(|b| b.try_into().ok()).map(u32::from_ne_bytes);
+    // type 1 is YUV
+    if word(0)? != 1 || word(1)? < 3 {
+        return None;
+    }
+    let plane = |n: usize| Some(Plane { offset: word(6 + n * 5)?, step: word(7 + n * 5)? as i32, stride: word(8 + n * 5)? as i32 });
+    Some([plane(0)?, plane(1)?, plane(2)?])
+}
+
+/// What a "flexible" 8-bit picture really is. The format's name alone covers several arrangements.
+fn flexible([y, cb, cr]: [Plane; 3]) -> Option<Arrangement> {
+    if y.offset != 0 || y.step != 1 {
+        None
+    } else if cb.step == 2 && cr.step == 2 && cr.offset == cb.offset + 1 && cb.stride == y.stride {
+        Some(Arrangement::Nv12)
+    } else if cb.step == 1 && cr.step == 1 && cr.offset > cb.offset && cb.stride == (y.stride + 1) / 2 {
+        Some(Arrangement::I420)
+    } else {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,7 +90,8 @@ impl Layout {
     /// with `bits` a sample. An unknown arrangement is an error: guessing shows wrong colours.
     pub fn new(facts: &Facts, crop: (u32, u32, u32, u32), bits: u32) -> Result<Self, String> {
         let arrangement = match (facts.color_format, bits) {
-            (Some(YUV420_SEMI_PLANAR | YUV420_FLEXIBLE), 8) => Arrangement::Nv12,
+            (Some(YUV420_SEMI_PLANAR), 8) => Arrangement::Nv12,
+            (Some(YUV420_FLEXIBLE), 8) => facts.planes.and_then(flexible).ok_or("the decoder does not say how its pictures lie")?,
             (Some(YUV420_PLANAR), 8) => Arrangement::I420,
             (Some(YUV_P010), 10) => Arrangement::P010,
             (Some(f), _) => return Err(format!("the decoder outputs colour format {f:#x} for {bits}-bit video")),
@@ -121,7 +156,7 @@ mod tests {
     use filmcraft_color::ColorInfo;
 
     fn facts(color_format: i32, stride: i32, slice_height: i32) -> Facts {
-        Facts { color_format: Some(color_format), width: Some(4), height: Some(4), stride: Some(stride), slice_height: Some(slice_height), crop: Some((0, 0, 3, 3)) }
+        Facts { color_format: Some(color_format), width: Some(4), height: Some(4), stride: Some(stride), slice_height: Some(slice_height), crop: Some((0, 0, 3, 3)), planes: None }
     }
 
     fn planes(f: &VideoFrame) -> [Vec<u8>; 3] {
@@ -174,6 +209,22 @@ mod tests {
         let f = Facts { color_format: Some(YUV420_SEMI_PLANAR), width: Some(1920), height: Some(1088), ..Facts::default() };
         let l = Layout::new(&f, (0, 0, 1920, 1080), 8).unwrap();
         assert_eq!((l.stride, l.rows, l.crop), (1920, 1088, (0, 0, 1920, 1080)));
+    }
+
+    /// "Flexible" is a name for several arrangements: taking one for another swaps the colours.
+    #[test]
+    fn a_flexible_picture_is_what_its_planes_say() {
+        let image = |cb: [u32; 3], cr: [u32; 3]| -> Vec<u8> {
+            let words = [1, 3, 4, 4, 8, 8, 0, 1, 4, 1, 1, cb[0], cb[1], cb[2], 2, 2, cr[0], cr[1], cr[2], 2, 2];
+            words.iter().flat_map(|w: &u32| w.to_ne_bytes()).collect()
+        };
+        let what = |data: &[u8]| Layout::new(&Facts { planes: image_planes(data), ..facts(YUV420_FLEXIBLE, 4, 4) }, (0, 0, 4, 4), 8).map(|l| l.arrangement).ok();
+        assert_eq!(what(&image([16, 2, 4], [17, 2, 4])), Some(Arrangement::Nv12));
+        assert_eq!(what(&image([16, 1, 2], [20, 1, 2])), Some(Arrangement::I420));
+        // Cr before Cb, both ways, and nothing said
+        assert_eq!(what(&image([17, 2, 4], [16, 2, 4])), None);
+        assert_eq!(what(&image([20, 1, 2], [16, 1, 2])), None);
+        assert_eq!(what(&[]), None);
     }
 
     #[test]

@@ -19,6 +19,8 @@ The Android app is the same editor as on Mac and Windows, with the same project 
 | Picture of a 360 clip | Drag, or pinch | Look around, or see it wider or closer |
 | Anywhere else | Hold | The menu a right click gives on a computer |
 
+Android's Back closes what is open. Twice leaves Cutkala.
+
 A keyboard works with the same [shortcuts](../../README.md#keyboard-shortcuts) as on Windows. A mouse or touchpad works as on a computer, with the right button and the wheel. A pen works like a finger.
 
 ## On a phone
@@ -30,7 +32,7 @@ A phone shows one thing at a time: the picture, the timeline, and a row of tools
 - **Clips** stay where they are, also on a USB drive. The file list has shortcuts to the camera, DJI's folders, Download and the drives you plug in.
 - **Projects** are saved in `Documents/Cutkala`.
 - **Videos** go to `Movies/Cutkala`, and the Gallery shows them.
-- An export continues while you use another app. A notification shows how far it is and has a **Cancel** button. When it is done, choose **Share** to send it to Instagram.
+- An export continues while you use another app. A notification shows how far it is and has a **Cancel** button. When it is done, choose **Share** to send it to Instagram. Swiping Cutkala away in the list of recent apps stops the export. With several videos in the queue, the next one starts when Cutkala is on the screen.
 
 A project remembers where its clips are. If you copy a project between a computer and a tablet, copy its clips too and use **Link Media** to show Cutkala where they are.
 

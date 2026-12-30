@@ -1,11 +1,11 @@
 //! The device's encoder behind `filmcraft_export::VideoEncoder`: H.264 when an export asks for
 //! hardware encoding (the presets do), and H.265, which has no other encoder.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use filmcraft_export::{BitrateMode, ColorSignal, EncodedPacket, EncoderFrame, ExportError, ExportSettings, FieldOrder, Format, H264Pass, H264Profile, HardwareEncoding, Result, VideoEncoder};
-use filmcraft_isobmff::{AvcConfig, SampleEntry};
+use filmcraft_isobmff::{AvcConfig, HevcConfig, SampleEntry};
 use filmcraft_time::FrameRate;
 use ndk::media::media_codec::{DequeuedInputBufferResult, DequeuedOutputBufferInfoResult, MediaCodec, MediaCodecDirection};
 use ndk::media::media_format::MediaFormat;
@@ -112,6 +112,8 @@ struct McEncoder {
     planes: [Vec<u8>; 3],
     buffer: Vec<u8>,
     returned: u64,
+    /// The H.265 record was made from the parameter sets once, so the file can be opened.
+    checked: bool,
 }
 
 fn open(c: Config) -> std::result::Result<McEncoder, String> {
@@ -126,7 +128,7 @@ fn open(c: Config) -> std::result::Result<McEncoder, String> {
                 let sample = if c.signal.is_hdr() { 2 } else { 1 };
                 let input = InputLayout::new(c.width as usize, c.height as usize, sample, f.i32("stride"), f.i32("slice-height"));
                 log::info!("hardware encoding: {} at {} kbit/s, {input:?}", codec.name().unwrap_or_default(), c.kbps);
-                return Ok(McEncoder { codec: Codec(codec), c, input, sets: ParameterSets::default(), planes: Default::default(), buffer: Vec::new(), returned: 0 });
+                return Ok(McEncoder { codec: Codec(codec), c, input, sets: ParameterSets::default(), planes: Default::default(), buffer: Vec::new(), returned: 0, checked: false });
             }
             Err(e) => why = e.to_string(),
         }
@@ -155,6 +157,10 @@ impl McEncoder {
                     let sample = to_sample(packet, self.c.hevc, &mut self.sets);
                     self.codec.0.release_output_buffer(b, false).map_err(|e| format!("output buffer: {e}"))?;
                     let sample = sample?;
+                    if self.c.hevc && !self.checked && self.sets.complete(true) {
+                        self.record()?;
+                        self.checked = true;
+                    }
                     if flags & CODEC_CONFIG == 0 && !sample.is_empty() {
                         // without reordering, packet n is picture n: anything else would shift the times
                         let due = self.time_us(self.returned) as i64;
@@ -170,6 +176,11 @@ impl McEncoder {
                 }
             }
         }
+    }
+
+    fn record(&self) -> std::result::Result<HevcConfig, String> {
+        let bits = if self.c.signal.is_hdr() { 10 } else { 8 };
+        hevc_config(&self.sets.vps, &self.sets.sps, &self.sets.pps, (self.c.width, self.c.height), bits)
     }
 
     fn feed(&mut self, index: u64, flags: u32, out: &mut Vec<EncodedPacket>) -> std::result::Result<(), String> {
@@ -209,14 +220,8 @@ impl VideoEncoder for McEncoder {
             let one = |n: &Vec<u8>| if n.is_empty() { Vec::new() } else { vec![n.clone()] };
             return SampleEntry::avc(AvcConfig::new(one(&self.sets.sps), one(&self.sets.pps), 4), w, h);
         }
-        let bits = if self.c.signal.is_hdr() { 10 } else { 8 };
-        let record = hevc_config(&self.sets.vps, &self.sets.sps, &self.sets.pps, (self.c.width, self.c.height), bits);
-        if let Err(why) = &record
-            && self.sample_entry_ready()
-        {
-            log::error!("MediaCodec: {why}");
-        }
-        let mut entry = SampleEntry::hevc(record.unwrap_or_default(), w, h);
+        // `collect` stopped the export if the record cannot be made
+        let mut entry = SampleEntry::hevc(self.record().unwrap_or_default(), w, h);
         if self.c.signal.is_hdr() {
             self.c.signal.apply_to(&mut entry, false);
         }
@@ -299,14 +304,23 @@ fn probe(signal: ColorSignal) -> bool {
     open(c).inspect_err(|why| log::info!("H.265 export: {why}")).is_ok()
 }
 
-/// Whether the device encodes H.265 (asked once).
+/// The answer to a probe. A "no" may only mean that the chip is busy, so it is asked again later.
+fn remembered(answer: &Mutex<Option<(bool, Instant)>>, ask: impl FnOnce() -> bool) -> bool {
+    let mut answer = answer.lock().unwrap_or_else(PoisonError::into_inner);
+    match *answer {
+        Some((yes, at)) if yes || at.elapsed() < Duration::from_secs(30) => yes,
+        _ => answer.insert((ask(), Instant::now())).0,
+    }
+}
+
+/// Whether the device encodes H.265.
 pub fn hevc_available() -> bool {
-    static ANSWER: OnceLock<bool> = OnceLock::new();
-    *ANSWER.get_or_init(|| probe(ColorSignal::default()))
+    static ANSWER: Mutex<Option<(bool, Instant)>> = Mutex::new(None);
+    remembered(&ANSWER, || probe(ColorSignal::default()))
 }
 
 /// Whether it encodes 10-bit H.265, which an HDR export needs.
 pub fn hevc_hdr_available() -> bool {
-    static ANSWER: OnceLock<bool> = OnceLock::new();
-    hevc_available() && *ANSWER.get_or_init(|| probe(ColorSignal::HLG))
+    static ANSWER: Mutex<Option<(bool, Instant)>> = Mutex::new(None);
+    hevc_available() && remembered(&ANSWER, || probe(ColorSignal::HLG))
 }
