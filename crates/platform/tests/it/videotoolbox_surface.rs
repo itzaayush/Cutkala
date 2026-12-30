@@ -40,6 +40,11 @@ fn a_picture_kept_on_the_gpu_reads_back_as_the_copied_picture() {
         }
         hardware.reset();
         let kept = filmcraft_frame::with_resident_nv12(true, || decode_all(hardware.as_mut(), &stream.samples));
+        // the virtual Mac's decoder may also give up on this pass only
+        if no_video_chip(hardware.as_ref()) {
+            eprintln!("SKIPPED {name}: GitHub's virtual Mac offers this decoder without the chip for it");
+            continue;
+        }
         assert!(kept.iter().all(|picture| matches!(picture.frame.data, PixelData::Nv12(_))), "{name}: every picture stays on the GPU");
         let back: Vec<DecodedFrame> =
             kept.iter().map(|picture| DecodedFrame { pts: picture.pts, frame: picture.frame.cpu_pixels().expect("the planes"), draft: picture.draft }).collect();
