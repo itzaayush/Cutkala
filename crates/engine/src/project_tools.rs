@@ -168,7 +168,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         spec("edit.findNext", "Find Next", &["Edit"], None, "{}", has_find, find_next),
         spec("edit.editOriginal", "Edit Original", &["Edit"], Some("Cmd+E"), r#"{"items":[id]?}"#, has_original, edit_original),
         // Project panel context menu (not in the File menu): reveal the clip's media file.
-        query("file.reveal", "Reveal in Finder", &[], None, r#"{"items":[id]?}"#, has_file_selection, edit_original),
+        query("file.reveal", if cfg!(target_os = "macos") { "Reveal in Finder" } else { "Show in Folder" }, &[], None, r#"{"items":[id]?}"#, has_file_selection, edit_original),
         // ---------------- Clip ----------------
         spec(
             "clip.editOffline",

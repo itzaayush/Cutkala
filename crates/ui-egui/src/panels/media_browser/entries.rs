@@ -385,7 +385,7 @@ fn entry_menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, response: &egui::Respon
     if entry.is_dir {
         choices.push(MenuEntry::new("favorite", if fav { tl!("Remove from Favorites") } else { tl!("Add to Favorites") }));
     }
-    choices.push(MenuEntry::new("reveal", tl!("Reveal in Finder")));
+    choices.push(MenuEntry::new("reveal", crate::i18n::I18N.t(crate::i18n::lang(), crate::i18n::reveal_label())));
     let paths = if app.session.browser.selection.contains(&entry.path) { app.session.browser.selection.clone() } else { vec![entry.path.clone()] };
     match Menu::context(tl!("Entry"), response).pick(ui, &choices).picked {
         Some("import") => {

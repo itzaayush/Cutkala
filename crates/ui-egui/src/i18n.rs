@@ -129,6 +129,11 @@ pub fn in_english<R>(f: impl FnOnce() -> R) -> R {
 
 /// Translates an English UI string into the language shown (the `tl!` macro, for literals).
 // Kept for readers not yet migrated: i18n::t; remove when they move to `I18N.t(lang(), ..)`
+/// The menu entry that shows a file where it lies: only a Mac has a Finder.
+pub fn reveal_label() -> &'static str {
+    if cfg!(target_os = "macos") { "Reveal in Finder" } else { "Show in Folder" }
+}
+
 pub fn t(text: &str) -> &str {
     I18N.t(lang(), text)
 }
