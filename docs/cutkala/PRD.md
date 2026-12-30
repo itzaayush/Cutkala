@@ -12,6 +12,8 @@
 
 Cutkala is a personal video editor for an M2 MacBook with 16 GB of memory and 256 GB of storage. It follows the conventions you know from Premiere Pro: a timeline, stacked layers, trimming, LUTs, colour and keyframes. Everything runs on the Mac, with no cloud, account or hosting.
 
+Since 30 December 2026 it is also released for Windows PCs (Phase 10).
+
 Its main job is turning 4K footage from a phone and an action camera into the cleanest possible file for an Instagram Reel or Story. It also reframes 360 footage from the DJI Osmo 360.
 
 Cutkala is built on FilmCraft, an open-source editor. We keep its timeline, replace its slow playback engine, simplify its workspace and add what it lacks. Features are built one at a time, grouped into phases. Each phase gets a quick check, and the full test comes when version 1 is complete.
@@ -37,7 +39,8 @@ Cutkala is built on FilmCraft, an open-source editor. We keep its timeline, repl
 ### 2.3 Non-goals
 
 - Cloud features, accounts or collaboration.
-- Intel Macs, or a polished Windows release (Windows is for development only).
+- Intel Macs.
+- Windows on Arm, and Windows PCs with AMD graphics until one can be tested. Windows itself became a release target on 30 December 2026 (Phase 10).
 - Opening Premiere, DJI Studio or Insta360 project files.
 - Exporting full 360 video for headsets or YouTube in version 1.
 - Writing Dolby Vision metadata, or direct posting to Instagram, in version 1.
@@ -525,7 +528,7 @@ Playback engine:
 
 ### 9.5 Suggested phases
 
-**Development status: complete on 30 December 2026.** All features of phases 0 to 5 and 7 to 9 are built. What remains is testing: Phase 6 on the MacBook, with real footage.
+**Development status: complete on 30 December 2026.** All features of phases 0 to 5 and 7 to 10 are built. What remains is testing: Phase 6 on the MacBook, with real footage.
 
 Each phase starts only when you say go. The times are the AI assistant's working time.
 
@@ -573,6 +576,13 @@ Each phase starts only when you say go. The times are the AI assistant's working
 
   - Captions, Steady, Remove Background, beats, HDR export and Insta360 files.
   - The redesign of every screen: start page, header, timeline, viewers, inspectors, dialogs and export.
+
+- **Phase 10**: Windows release (built on 30 December 2026, which you asked for that day)
+
+  - An installer (`Cutkala-Setup.exe`) and a portable folder (`Cutkala-Portable.zip`), built by GitHub on every push beside the Mac app.
+  - Tested on the Windows laptop: installing, opening, playing, exporting and removing. With its NVIDIA card every measured 4K60 test played 100% on time.
+  - PCs without an NVIDIA card use Windows' own decoder, which copies every picture through memory. That copy now overlaps with the decoding of the next pictures: 4K60 H.264 with a LUT went from 33% to 95% on time on the laptop's built-in Intel chip. H.265 there needs Microsoft's HEVC Video Extensions, and the app says so when they are missing.
+  - Still open: a copy-free path for Intel and AMD graphics, a test of the HEVC add-on, and any PC with AMD graphics.
 
 ## 10. User stories
 
@@ -1002,3 +1012,14 @@ The remaining stories belong to the 360 update.
 
   - The file is 10-bit H.265 with correct HLG or HDR10 labels.
   - The app says when HDR makes no sense, and what Instagram documents about it.
+
+### 10.44. Install on Windows
+
+- **ID**: GH-044
+- **Description**: As a creator with a Windows PC, I want to install Cutkala like any other app.
+- **Acceptance criteria**:
+
+  - One download installs it without an administrator password, with a Start menu entry and an uninstaller.
+  - A `.cutkala` project opens with a double click.
+  - Nothing else has to be installed first.
+  - A portable folder runs without installing and keeps its settings beside the app.

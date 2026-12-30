@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="Cutkala, a private video editor for Mac, made for Reels and Stories">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="Cutkala, a private video editor for Mac and Windows, made for Reels and Stories">
   <defs>
     <mask id="cut"><rect width="1024" height="1024" fill="#fff"/><path d="M590 496.9L860 329.5L860 477.5L614 630L590 630Z" fill="#000"/></mask>
     <radialGradient id="glow" cx="78%" cy="20%" r="60%"><stop offset="0" stop-color="#ff8a4c" stop-opacity=".16"/><stop offset="1" stop-color="#ff8a4c" stop-opacity="0"/></radialGradient>
@@ -34,7 +34,7 @@
     <path d="M410 274H614A136 136 0 0 1 750 410V614A136 136 0 0 1 614 750H410A136 136 0 0 1 274 614V410A136 136 0 0 1 410 274ZM426 394H598A32 32 0 0 1 630 426V598A32 32 0 0 1 598 630H426A32 32 0 0 1 394 598V426A32 32 0 0 1 426 394Z" fill="#ff8a4c" fill-rule="evenodd" mask="url(#cut)"/>
   </g>
   <text x="246" y="136" font-size="84" font-weight="700" letter-spacing="-2.5" fill="#ededee">Cutkala</text>
-  <text x="250" y="182" font-size="26" fill="#a9a9ae">The art of the cut. A private video editor for Mac.</text>
+  <text x="250" y="182" font-size="26" fill="#a9a9ae">The art of the cut. A private video editor for Mac and Windows.</text>
   <g font-size="15" fill="#cfcfd4" font-weight="500">
     <rect x="250" y="212" width="64" height="32" rx="16" fill="#161617" stroke="#fff" stroke-opacity=".1"/><text x="282" y="233" text-anchor="middle">LUTs</text>
     <rect x="324.4" y="212" width="125" height="32" rx="16" fill="#161617" stroke="#fff" stroke-opacity=".1"/><text x="387" y="233" text-anchor="middle">Text Studio</text>

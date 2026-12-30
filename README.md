@@ -1,16 +1,18 @@
 <p align="center">
-  <img src="docs/cutkala/images/banner.svg" alt="Cutkala. The art of the cut. A private video editor for Mac." width="100%">
+  <img src="docs/cutkala/images/banner.svg" alt="Cutkala. The art of the cut. A private video editor for Mac and Windows." width="100%">
 </p>
 
 <h3 align="center">Shoot it. Cut it. Colour it. Post it.</h3>
 
 <p align="center">
-  Cutkala is a video editor for Apple Silicon Macs, made for Reels, Stories and everything else you film.<br>
-  It needs no account and no internet, and your footage never leaves your Mac.
+  Cutkala is a video editor for Apple Silicon Macs and Windows PCs, made for Reels, Stories and everything else you film.<br>
+  It needs no account and no internet, and your footage never leaves your computer.
 </p>
 
 <p align="center">
-  <a href="#install"><img src="docs/cutkala/images/btn-download.svg" alt="Download for Mac" height="46"></a>
+  <a href="#on-a-mac"><img src="docs/cutkala/images/btn-mac.svg" alt="Download for Mac" height="46"></a>
+  &nbsp;
+  <a href="#on-windows"><img src="docs/cutkala/images/btn-windows.svg" alt="Download for Windows" height="46"></a>
   &nbsp;
   <a href="#a-quick-tour"><img src="docs/cutkala/images/btn-tour.svg" alt="Take the tour" height="46"></a>
 </p>
@@ -18,6 +20,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-11%20or%20later-161617?logo=apple&logoColor=white" alt="macOS 11 or later">
   <img src="https://img.shields.io/badge/Apple%20Silicon-M1%20and%20newer-161617" alt="Apple Silicon, M1 and newer">
+  <img src="https://img.shields.io/badge/Windows-10%20and%2011-161617" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/works-offline-ff8a4c" alt="Works offline">
   <img src="https://img.shields.io/badge/price-free-ff8a4c" alt="Free">
   <img src="https://img.shields.io/badge/licence-MIT%20or%20Apache%202.0-161617" alt="Licence: MIT or Apache 2.0">
@@ -64,7 +67,7 @@
     <td align="center">
       <img src="docs/cutkala/images/icons/bolt.svg" width="44" height="44" alt=""><br>
       <b>Built for 4K</b><br>
-      Decoding, colour and layers run on the Mac's media and graphics chips, so the processor stays free.
+      Decoding, colour and layers run on your computer's media and graphics chips, so the processor stays free.
     </td>
     <td align="center">
       <img src="docs/cutkala/images/icons/export.svg" width="44" height="44" alt=""><br>
@@ -74,7 +77,7 @@
     <td align="center">
       <img src="docs/cutkala/images/icons/lock.svg" width="44" height="44" alt=""><br>
       <b>Private</b><br>
-      No account, no cloud and no tracking. Everything happens on your Mac.
+      No account, no cloud and no tracking. Everything happens on your computer.
     </td>
   </tr>
 </table>
@@ -136,7 +139,7 @@ Cutkala listens to your video and writes down what is said, word by word, as mov
 - **Many languages.** English, Hindi, Hinglish and more.
 - **Your pace.** One to four words at a time, or whole lines.
 - **Easy to fix.** Correct any word, and change the look of every caption in one click.
-- **Private.** The listening happens on your Mac. Your sound is never sent anywhere.
+- **Private.** The listening happens on your computer. Your sound is never sent anywhere.
 
 The first time, Cutkala asks before it downloads what it needs for listening (255 MB to 1.5 GB, depending on the quality and language you choose).
 
@@ -202,7 +205,7 @@ The first time, Cutkala asks before it downloads what it needs for listening (25
 
 <h3 align="center"><img src="docs/cutkala/images/icons/palette.svg" width="36" height="36" alt=""><br>Make it yours</h3>
 
-<p align="center">Dark, light or following your Mac. Six accent colours, or one of your own.</p>
+<p align="center">Dark, light or following your computer. Six accent colours, or one of your own.</p>
 
 <p align="center">
   <img src="docs/cutkala/images/themes.gif" alt="The editor in saffron, coral, rose, violet, azure and mint accents, then in the light look" width="100%">
@@ -218,9 +221,9 @@ The first time, Cutkala asks before it downloads what it needs for listening (25
 | Timeline | Up to 999 video and 999 audio tracks, split, trim, ripple, roll, slip and slide, markers, undo, speed from 10% to 1,000% with the sound's pitch kept |
 | Colour | `.cube` and `.3dl` LUTs, a LUT gallery with previews on your own footage, Lightroom profiles and presets (`.xmp`), a LUT remembered for each camera, natural skin in HDR clips, curves, wheels, selective colour and scopes |
 | Text Studio | 54 moving titles, 28 colour themes and themes from your own colours, 43 font families (minimal, elegant, bold, playful, handwritten, tech and Hindi), boldness, underline, opacity and spacing. Your own styles and themes can be saved |
-| Captions | Made from speech on your Mac in English, Hindi, Hinglish and other languages, one to four words at a time or whole lines, every word correctable |
+| Captions | Made from speech on your computer in English, Hindi, Hinglish and other languages, one to four words at a time or whole lines, every word correctable |
 | Steady | Light, Normal, Strong or Locked |
-| Remove Background | Keeps the person or the main object over a transparent, blurred or coloured background |
+| Remove Background | Keeps the person (on a Mac, or the main object) over a transparent, blurred or coloured background |
 | Beats | Finds the beats of the music, snaps to them, cuts at them, and lays clips so that every cut lands on one |
 | 360 | Look around by dragging, zoom and roll, five looks, view keyframes, three kinds of steadying, following a subject, automatic joining of the two lenses |
 | Motion and transitions | Move, scale and turn a clip by dragging it, keyframes with one-click easing, one-click cross dissolve and dip to black, blend modes |
@@ -238,18 +241,40 @@ The first time, Cutkala asks before it downloads what it needs for listening (25
 
 <img src="docs/cutkala/images/icons/download.svg" width="44" height="44" alt="" align="right">
 
+Both downloads are on the same page: open the [latest finished build](https://github.com/itzaayush/Cutkala/actions/workflows/ci.yml?query=is%3Asuccess+branch%3Amain) and click the first run in the list. The files are under **Artifacts** at the bottom. GitHub asks you to sign in first.
+
+### On a Mac
+
 You need a Mac with Apple Silicon (M1 or newer) and macOS 11 or later.
 
-1. **Download.** Open the [latest finished build](https://github.com/itzaayush/Cutkala/actions/workflows/ci.yml?query=is%3Asuccess+branch%3Amain), click the first run in the list, and under **Artifacts** download `Cutkala-macOS-Apple-Silicon`. GitHub asks you to sign in first.
+1. **Download** `Cutkala-macOS-Apple-Silicon`.
 2. **Install.** Unzip the download, open `Cutkala.dmg` and drag Cutkala to Applications.
 3. **Open.** macOS stops the app the first time, because it has no Apple developer signature. Go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. You only do this once.
 
 To update, download the newest build and replace the app in Applications. To remove Cutkala, drag it from Applications to the Trash.
 
+### On Windows
+
+You need a 64-bit PC with Windows 10 or 11. For smooth 4K, see [which PC you need](#questions).
+
+1. **Download** `Cutkala-Windows-Setup`.
+2. **Install.** Unzip the download and run `Cutkala-Setup.exe`. Windows shows **Windows protected your PC** the first time, because the app has no publisher signature. Choose **More info**, then **Run anyway**. The installer does not ask for an administrator password.
+3. **Open** Cutkala from the Start menu. Project files (`.cutkala`) open with a double click.
+
+To update, run the newest `Cutkala-Setup.exe` over the old one. To remove Cutkala, open **Settings → Apps → Installed apps**, find Cutkala and choose **Uninstall**. Your projects and settings stay.
+
+<details>
+<summary>Run it without installing</summary>
+<br>
+Download <code>Cutkala-Windows-Portable</code> instead, unzip it anywhere (a USB stick works) and run <code>cutkala.exe</code> in the <code>Cutkala</code> folder. This copy keeps its settings in a <code>data</code> folder beside the app and leaves nothing else on the PC.
+</details>
+
 > [!NOTE]
-> Cutkala is a young app. Keep a copy of footage that matters to you, and if something goes wrong, please [tell us](https://github.com/itzaayush/Cutkala/issues/new). The pictures on this page were taken on the Windows development build, so the window buttons and menus sit in different places on a Mac.
+> Cutkala is a young app. Keep a copy of footage that matters to you, and if something goes wrong, please [tell us](https://github.com/itzaayush/Cutkala/issues/new). The pictures on this page show the Windows app. On a Mac the window buttons are on the left and the menus are at the top of the screen.
 
 ## Your first Reel
+
+On Windows, press <kbd>Ctrl</kbd> where this page shows <kbd>⌘</kbd>.
 
 | | Step | What to do |
 |:-:|---|---|
@@ -274,13 +299,15 @@ To update, download the newest build and replace the app in Applications. To rem
 
 Tools: <kbd>V</kbd> select · <kbd>C</kbd> razor · <kbd>T</kbd> type · <kbd>P</kbd> pen · <kbd>H</kbd> hand
 
+On Windows: <kbd>Ctrl</kbd> for <kbd>⌘</kbd>, <kbd>Alt</kbd> for <kbd>⌥</kbd> and <kbd>Shift</kbd> for <kbd>⇧</kbd>.
+
 ## Privacy
 
 <img src="docs/cutkala/images/icons/shield.svg" width="44" height="44" alt="" align="right">
 
 - Cutkala has no account, no sign-in and no tracking.
-- Your clips, projects and exports stay on your Mac. Nothing is uploaded.
-- Captions are made on your Mac. The only download is what the app needs for listening, once, and only after you agree.
+- Your clips, projects and exports stay on your computer. Nothing is uploaded.
+- Captions are made on your computer. The only downloads are what the app needs for listening and, on Windows, for finding people in Remove Background. Each happens once, and only after you agree.
 
 ## Questions
 
@@ -297,15 +324,38 @@ That is expected the first time, because the app has no Apple developer signatur
 </details>
 
 <details>
-<summary><b>Does it need the internet?</b></summary>
+<summary><b>Windows says it protected my PC. What now?</b></summary>
 <br>
-No. Editing, colour, titles and export all work offline. Only captions need one download, the first time you use them.
+That is expected the first time, because the app has no publisher signature. Choose <b>More info</b>, then <b>Run anyway</b>.
 </details>
 
 <details>
-<summary><b>Does it run on Windows or on an Intel Mac?</b></summary>
+<summary><b>Does it need the internet?</b></summary>
 <br>
-The download is for Apple Silicon Macs. On Windows you can <a href="docs/cutkala/development.md#build-and-run">build it from source</a>. Intel Macs have not been tried.
+No. Editing, colour, titles and export all work offline. Captions need one download the first time you use them, and so does Remove Background on Windows.
+</details>
+
+<details>
+<summary><b>Which Windows PC do I need for smooth 4K?</b></summary>
+<br>
+<ul>
+<li><b>With an NVIDIA graphics card:</b> the best case. On the test laptop, which has an NVIDIA RTX card, 4K at 60 frames a second played with a LUT without one late frame, in H.264 and in H.265.</li>
+<li><b>With built-in Intel graphics only:</b> 4K H.264 at 60 frames a second played almost fully on time with the preview at 1/2, the usual setting, and dropped frames at Full. This was measured on a weak Intel chip, so newer ones should do better.</li>
+<li><b>With AMD graphics:</b> not tried yet.</li>
+</ul>
+Without an NVIDIA card, H.265 clips also need a low-priced add-on from Microsoft: see the next question.
+</details>
+
+<details>
+<summary><b>An H.265 clip stutters on Windows.</b></summary>
+<br>
+On a PC without an NVIDIA card, Windows needs Microsoft&#39;s <a href="https://apps.microsoft.com/detail/9nmzlz57r3t7">HEVC Video Extensions</a> to play H.265 with the graphics chip. Cutkala tells you when it is missing. Install it, then start Cutkala again. This add-on could not be tried on the test laptop. If a clip still stutters, set the preview under the picture to 1/4, or make smaller copies to edit with: right-click the clip in the Project panel and choose <b>Proxy → Create Proxies</b>. The export still uses the full-quality clip.
+</details>
+
+<details>
+<summary><b>Does it run on an Intel Mac?</b></summary>
+<br>
+The Mac download is for Apple Silicon. Intel Macs have not been tried.
 </details>
 
 <details>
@@ -327,9 +377,9 @@ Yes: <code>.cube</code> and <code>.3dl</code> files, and Lightroom profiles and 
 </details>
 
 <details>
-<summary><b>Does everything work on macOS 11?</b></summary>
+<summary><b>Does everything work on macOS 11, and on Windows?</b></summary>
 <br>
-Almost. Remove Background needs macOS 12 or later, and keeping the main object instead of a person needs macOS 14 or later. Everything else works from macOS 11.
+Almost. On a Mac, Remove Background needs macOS 12 or later, and keeping the main object instead of a person needs macOS 14 or later. On Windows, Remove Background keeps people only.
 </details>
 
 <details>

@@ -21,6 +21,8 @@ cargo run --release -p filmcraft
 
 On a Mac, `bash packaging/macos/cutkala-app.sh` builds `dist/Cutkala.dmg`.
 
+On Windows, `pwsh packaging/windows/package.ps1` builds `dist/Cutkala-Setup.exe` and `dist/Cutkala-Portable.zip`. It needs [Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or later. The app links the C runtime statically, so the installer brings nothing else along. Every push to `main` builds all three on GitHub.
+
 ## How it is built
 
 ```text
@@ -28,6 +30,8 @@ clip file ──► hardware decoder ──► picture stays on the graphics chi
               VideoToolbox (Mac)   no copying through the processor        LUTs, layers        or encoder
               NVDEC (Windows)
 ```
+
+A Windows PC without an NVIDIA card decodes with Media Foundation instead (`crates/platform/src/media_foundation.rs`). Its pictures are copied from the graphics chip into memory and uploaded again, which is the slow part. `CUTKALA_DECODER=system` makes a PC with an NVIDIA card take that route too, for testing.
 
 | Folder | What is inside |
 |---|---|
@@ -84,6 +88,26 @@ Measured on a Windows laptop limited to M2-like processor speed, with 4K footage
 The test clips were made for this purpose, not recorded by a camera. H.265 at 4K60 with a LUT played at 100% in the last three runs on a quiet laptop, and between 62 and 100% while other heavy work ran. H.265 at 4K120 played at 100% in the last three runs, but an earlier one dropped to 19% and the cause was not found.
 
 The method, its limits and the targets for an M2 are in the [product plan](PRD.md#84-phase-0-results-and-filmcraft-analysis).
+
+### On Windows, at the laptop's full speed
+
+Measured on 30 December 2026 on the Windows laptop without limiting its processor, with generated 4K60 clips on a 1080×1920, 30 fps timeline. The second column renders on the laptop's built-in Intel UHD chip and leaves NVIDIA's decoder out (`python tools/perf/playback.py builtin`), which is how a PC without an NVIDIA card works.
+
+| Test | NVIDIA RTX | Built-in Intel UHD |
+|---|---|---|
+| H.264 | 100% on time | 99 to 100% |
+| H.264 with a LUT, preview at 1/2 | 100% | 95% (33% before the change below) |
+| H.264 with a LUT, preview at Full | 100% | 59 to 60% (3% before) |
+| H.265 with a LUT | 100% | 36 to 43%, decoded by the processor |
+| H.265 10-bit with a LUT | 100% | Not measured again (under 1% before) |
+| Jump to the exact frame, H.264 with a LUT (median) | 144 ms | 333 to 375 ms |
+
+What is known about the second column:
+
+- Inside the app, copying a decoded picture into memory waited 8 to 16 ms, where the same copy takes 1.5 ms in a process without a window. Display sync, the timer resolution, the rendering chip and polling were ruled out; the cause was not found. The copy is now started when a picture is decoded and read two pictures later, which brought the wait down to about 7 ms and gave the numbers above.
+- Windows offered no H.265 decoder to the app on this laptop, so H.265 fell back to the processor. Microsoft's HEVC Video Extensions should provide one, and FilmCraft's own notes measured it, but it could not be tried here.
+- AMD graphics have not been measured.
+- The next step for these PCs is to hand the decoder's picture to the renderer without the copy, as the NVIDIA and Mac routes do.
 
 ## Plans and guides
 
