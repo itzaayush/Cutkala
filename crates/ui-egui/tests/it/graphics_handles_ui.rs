@@ -487,6 +487,9 @@ fn text_properties_switches_between_point_and_paragraph_text() {
     d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
     let (clip, pre) = d.paragraph_text();
     let tl = d.handle(&pre, 0);
+    d.ok("ui.panel.show", json!({"panel": "Properties"}));
+    d.frames(3);
+    crate::support::reveal_in_panel(&mut d, "graphics.textProperties");
     d.ok("ui.click", json!({"id": "graphics.textProperties"}));
     d.frames(3);
     d.ok("ui.click", json!({"id": "graphics.textProperties.type"}));
@@ -508,6 +511,9 @@ fn text_properties_switches_between_point_and_paragraph_text() {
     assert!(num(&d.layer(clip)["scale"]) > 101.0);
 
     // Cancel changes nothing
+    d.ok("ui.panel.show", json!({"panel": "Properties"}));
+    d.frames(3);
+    crate::support::reveal_in_panel(&mut d, "graphics.textProperties");
     d.ok("ui.click", json!({"id": "graphics.textProperties"}));
     d.frames(3);
     d.ok("ui.click", json!({"id": "graphics.textProperties.type"}));
@@ -529,6 +535,9 @@ fn text_properties_ligatures_on_vertical_text_report_no_type_error() {
     d.exec("graphics.selectLayer", json!({"clip": clip, "layers": [0]}));
     d.frames(3);
     d.app().ui.status.clear();
+    d.ok("ui.panel.show", json!({"panel": "Properties"}));
+    d.frames(3);
+    crate::support::reveal_in_panel(&mut d, "graphics.textProperties");
     d.ok("ui.click", json!({"id": "graphics.textProperties"}));
     d.frames(3);
     d.ok("ui.click", json!({"id": "graphics.textProperties.ligatures"}));

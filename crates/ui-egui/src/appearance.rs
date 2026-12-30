@@ -46,7 +46,7 @@ const JBMONO: &str = "jbmono";
 
 /// The app's size overrides (`sizes.json`), parsed once; a bad file is logged and ignored
 /// (`sizes_json_parses` fails CI on one).
-static SIZES: LazyLock<Arc<AppSizes>> = LazyLock::new(|| Arc::new(AppSizes::parse_or_default(&std::env::var("CUTKALA_SIZES").ok().and_then(|p| std::fs::read(p).ok()).unwrap_or_else(|| include_bytes!("sizes.json").to_vec()))));
+static SIZES: LazyLock<Arc<AppSizes>> = LazyLock::new(|| Arc::new(AppSizes::parse_or_default(include_bytes!("sizes.json"))));
 
 /// The craft-fonts faces this build embedded (empty without `CRAFT_FONTS_DIR`), as the font stack
 /// takes them.

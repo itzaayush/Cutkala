@@ -75,8 +75,11 @@ fn escape_takes_back_a_value_drag_in_properties() {
     let mut d = Driver::demo();
     let clip = d.ok("engine.execute", json!({"command": "graphics.newText", "params": {"text": "Hi"}}))["clip"].as_u64().expect("graphic clip");
     d.ok("engine.execute", json!({"command": "timeline.select", "params": {"clips": [clip]}}));
+    // there the panel is as tall as the window
+    d.ok("ui.set", json!({"workspace": "Captions and Graphics"}));
     d.ok("ui.panel.show", json!({"panel": "Properties"}));
     d.frames(4);
+    crate::support::reveal_in_panel(&mut d, "graphics.prop.scale");
     let from = centre(d.rect("graphics.prop.scale"));
     let to = from + egui::vec2(40.0, 0.0);
     let (before, undo) = (d.project(), d.undo_len());

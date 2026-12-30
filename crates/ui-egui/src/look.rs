@@ -13,9 +13,7 @@ use craft::ui::runtime::env::Env;
 use egui::epaint::Mesh;
 use egui::{Color32, Pos2, Rect, Vec2};
 
-fn theme_file() -> Vec<u8> {
-    std::env::var("CUTKALA_LOOK").ok().and_then(|p| std::fs::read(p).ok()).unwrap_or_else(|| include_bytes!("look/cutkala.json").to_vec())
-}
+const THEME_FILE: &[u8] = include_bytes!("look/cutkala.json");
 
 fn read_theme(bytes: &[u8]) -> Option<Arc<ThemeDef>> {
     match craft::theme::format::parse(bytes) {
@@ -27,7 +25,7 @@ fn read_theme(bytes: &[u8]) -> Option<Arc<ThemeDef>> {
     }
 }
 
-static FILE: LazyLock<serde_json::Value> = LazyLock::new(|| serde_json::from_slice(&theme_file()).unwrap_or_default());
+static FILE: LazyLock<serde_json::Value> = LazyLock::new(|| serde_json::from_slice(THEME_FILE).unwrap_or_default());
 
 /// The accents to choose from, by name and colour; the first is the theme's own.
 pub fn accents() -> Vec<(String, Rgba)> {
