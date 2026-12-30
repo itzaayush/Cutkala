@@ -152,6 +152,10 @@ struct Shell {
     exports: exports::Exports,
     /// The field that is typed in.
     field: Option<egui::Id>,
+    /// Where it was drawn last.
+    field_at: Option<egui::Rect>,
+    /// How far the keyboard pushes everything up.
+    slid: f32,
 }
 
 fn create(cc: &eframe::CreationContext) -> Result<Shell, Box<dyn std::error::Error + Send + Sync>> {
@@ -204,7 +208,7 @@ fn create(cc: &eframe::CreationContext) -> Result<Shell, Box<dyn std::error::Err
     {
         app = control(app, &cc.egui_ctx);
     }
-    Ok(Shell { app, dialogs: dialogs::Dialogs::default(), exports: exports::Exports::default(), field: None })
+    Ok(Shell { app, dialogs: dialogs::Dialogs::default(), exports: exports::Exports::default(), field: None, field_at: None, slid: 0.0 })
 }
 
 #[cfg(feature = "emulator")]
@@ -232,13 +236,17 @@ impl eframe::App for Shell {
         let [left, top, right, bottom] = java::insets().map(|px| px as f32 / scale);
         let side = |v: f32| v.round().clamp(0.0, 4000.0);
         if let Some(screen) = &mut raw.screen_rect {
+            let line = screen.bottom() - java::keyboard_height() as f32 / scale;
+            self.slid = match self.field_at.filter(|_| line < screen.bottom()) {
+                Some(field) => filmcraft_ui_egui::touch::slide_for(field, line, self.slid),
+                None => 0.0,
+            };
             let free = egui::Rect::from_min_max(screen.min + egui::vec2(side(left), side(top)), screen.max - egui::vec2(side(right), side(bottom)));
             if free.width() > 50.0 && free.height() > 50.0 {
-                *screen = free;
+                *screen = free.translate(egui::vec2(0.0, -self.slid));
             }
         }
         raw.safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32::ZERO));
-        self.app.touch.keyboard = java::keyboard_height() as f32 / scale;
         raw.events.extend(java::take_typed());
         raw.events.extend(java::take_mouse(scale, ctx.input(|i| i.modifiers)));
         self.app.raw_input_hook(ctx, raw);
@@ -269,6 +277,7 @@ impl eframe::App for Shell {
         let ctx = ui.ctx().clone();
         self.dialogs.show(&ctx);
         let field = if ctx.egui_wants_keyboard_input() { ctx.memory(|m| m.focused()) } else { None };
+        self.field_at = field.and_then(|id| ctx.read_response(id)).map(|r| r.rect);
         // a tap in the field brings a keyboard back that was closed with Back
         let again = field.is_some() && java::keyboard_height() == 0 && ctx.input(|i| i.pointer.any_click());
         if field != self.field || again {

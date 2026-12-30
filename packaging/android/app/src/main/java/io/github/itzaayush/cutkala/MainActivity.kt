@@ -58,7 +58,7 @@ class MainActivity : GameActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, insets ->
-            val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             nativeInsets(i.left, i.top, i.right, i.bottom)
             nativeKeyboard(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
             insets

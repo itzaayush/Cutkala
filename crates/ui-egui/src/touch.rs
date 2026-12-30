@@ -61,8 +61,6 @@ pub struct Touch {
     rate: f32,
     /// The preview's resolution before heat lowered it.
     cool_res: Option<crate::state::PlaybackRes>,
-    /// How much of the height an on-screen keyboard covers.
-    pub keyboard: f32,
     /// Vibrate briefly.
     pub buzz: Option<Box<dyn Fn()>>,
 }
@@ -92,17 +90,15 @@ impl Default for Touch {
             looked: 0.0,
             rate: 0.0,
             cool_res: None,
-            keyboard: 0.0,
             buzz: None,
         }
     }
 }
 
 impl Touch {
-    /// Whether a window of this size gets the phone's layout. A keyboard that opens does not change
-    /// it: that would take the field away that it opened for.
+    /// Whether a window of this size gets the phone's layout.
     pub fn phone(&self, size: Vec2) -> bool {
-        self.on && (size.x < NARROW || size.y + self.keyboard < LOW)
+        self.on && (size.x < NARROW || size.y < LOW)
     }
 
     pub(crate) fn note_lanes(&mut self, rect: Rect, layer: LayerId) {
@@ -408,15 +404,30 @@ pub(crate) fn style(app: &FilmcraftApp, ctx: &egui::Context) {
     }
 }
 
+/// How far the window's content slides up for a keyboard that covers all below `line`. `slid` is how
+/// far it is up already, and `field` where that shows the field. The content keeps its size: made
+/// lower instead, a tablet would switch to the phone's layout, and the field would be gone.
+pub fn slide_for(field: Rect, line: f32, slid: f32) -> f32 {
+    let over = field.bottom() + 16.0 - line;
+    // the first line of a tall field stays in view
+    let room = (field.top() - 8.0).max(0.0);
+    if over > 0.5 { slid + over.min(room) } else { slid }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_keyboard_does_not_make_a_tablet_a_phone() {
-        let mut touch = Touch { on: true, ..Touch::default() };
-        assert!(!touch.phone(vec2(1280.0, 800.0)) && touch.phone(vec2(870.0, 390.0)) && touch.phone(vec2(390.0, 850.0)));
-        touch.keyboard = 330.0;
-        assert!(!touch.phone(vec2(1280.0, 470.0)));
+    fn the_content_slides_up_until_the_field_shows() {
+        let field = |top: f32, bottom: f32| Rect::from_min_max(egui::pos2(10.0, top), egui::pos2(200.0, bottom));
+        // above the keyboard already
+        assert_eq!(slide_for(field(100.0, 130.0), 470.0, 0.0), 0.0);
+        let slid = slide_for(field(525.0, 553.0), 470.0, 0.0);
+        assert_eq!(slid, 99.0);
+        // drawn there, it stays there
+        assert_eq!(slide_for(field(525.0 - slid, 553.0 - slid), 470.0, slid), slid);
+        // taller than the room above the keyboard
+        assert_eq!(slide_for(field(60.0, 900.0), 470.0, 0.0), 52.0);
     }
 }
