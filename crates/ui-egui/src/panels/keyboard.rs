@@ -319,7 +319,7 @@ fn connected_displays() -> Result<Vec<crate::state::MonitorChoice>, String> {
     system_displays()
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 fn system_displays() -> Result<Vec<crate::state::MonitorChoice>, String> {
     let displays = display_info::DisplayInfo::all().map_err(|e| e.to_string())?;
     Ok(displays
@@ -337,7 +337,7 @@ fn system_displays() -> Result<Vec<crate::state::MonitorChoice>, String> {
         .collect())
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
 fn system_displays() -> Result<Vec<crate::state::MonitorChoice>, String> {
     Ok(Vec::new())
 }
