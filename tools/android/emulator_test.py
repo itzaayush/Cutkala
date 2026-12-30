@@ -30,6 +30,20 @@ def adb(*args, check=True, binary=False):
     return r.stdout if binary else r.stdout.decode(errors="replace")
 
 
+def clear_the_way():
+    """Close the box of another app that froze. Ours must not."""
+    for _ in range(5):
+        focus = [l for l in adb("shell", "dumpsys", "window", check=False).splitlines() if "mCurrentFocus" in l and "Not Responding: " in l]
+        if not focus:
+            return
+        app = focus[0].split("Not Responding: ")[1].rstrip("}").strip()
+        if app == APP:
+            finish("the app does not respond")
+        print("closing", app)
+        adb("shell", "am", "force-stop", app, check=False)
+        time.sleep(3)
+
+
 def screenshot(name):
     (OUT / name).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
 
@@ -92,6 +106,7 @@ def main():
     print("commands work:", str(run("jobs.list"))[:200])
 
     # a finger along the timeline
+    clear_the_way()
     where = lambda: [run("state.inspect"), run("sequence.inspect")]
     before = json.dumps(where())
     width, height = (int(n) for n in adb("shell", "wm", "size").split()[-1].split("x"))
@@ -103,6 +118,7 @@ def main():
         finish("a finger on the timeline moved nothing")
 
     # typing: a tap in the Project panel's search field, then letters
+    clear_the_way()
     adb("shell", "input", "tap", str(int(width * 0.09)), str(int(height * 0.675)))
     time.sleep(6)
     adb("shell", "input", "text", "ocean")
