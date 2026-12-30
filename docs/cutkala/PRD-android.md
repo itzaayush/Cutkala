@@ -419,7 +419,7 @@ Testing on the devices:
 
 ### 9.3 Suggested phases
 
-State on 31 December 2026. "Built" means the code is written, compiles for the devices and passes its tests on a computer. Nothing has run on the Pad or the phone yet.
+State on 31 December 2026. "Built" means the code is written and passes its tests. In GitHub's Android emulator the app opens a project, follows a finger, takes typed text, exports a Reel with Android's encoder and reads it back with Android's decoder. Nothing has run on the Pad or the phone yet, so speed and heat are unknown.
 
 | Phase | State | Still open |
 |---|---|---|
