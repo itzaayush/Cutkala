@@ -39,9 +39,8 @@ Cutkala is built on FilmCraft, an open-source editor. We keep its timeline, repl
 - Cloud features, accounts or collaboration.
 - Intel Macs, or a polished Windows release (Windows is for development only).
 - Opening Premiere, DJI Studio or Insta360 project files.
-- Reading Insta360 camera files (`.insv`) in version 1.
 - Exporting full 360 video for headsets or YouTube in version 1.
-- HDR or Dolby Vision export, or direct posting to Instagram, in version 1.
+- Writing Dolby Vision metadata, or direct posting to Instagram, in version 1.
 - Third-party plugins or 3D.
 - Copying code, icons, names or artwork from Adobe, DJI or Insta360.
 
@@ -123,9 +122,13 @@ Cutkala is built on FilmCraft, an open-source editor. We keep its timeline, repl
 
   - Everything in section 4.3, shown only when a 360 clip is selected.
 
-- **Later additions** (Priority: Low)
+- **Creator tools** (Priority: Medium, moved up by you on 29 December 2026)
 
-  - On-device captions, stabilisation of flat clips, beat markers, background removal, HDR export and Insta360 files.
+  - Captions made from speech on the computer, one-click steadying of flat clips, beat markers and cuts on the beat, background removal, HDR export (HLG and HDR10) and Insta360 `.insv` files.
+
+- **Own design** (Priority: High, added by you on 29 December 2026)
+
+  - One modern look for the whole app, dark and light, described in the [design guide](design.md).
 
 ### 4.1 Instagram export settings
 
@@ -522,6 +525,8 @@ Playback engine:
 
 ### 9.5 Suggested phases
 
+**Development status: complete on 30 December 2026.** All features of phases 0 to 5 and 7 to 9 are built. What remains is testing: Phase 6 on the MacBook, with real footage.
+
 Each phase starts only when you say go. The times are the AI assistant's working time.
 
 - **Phase 0**: Prove the base (done on 27 December 2026)
@@ -563,6 +568,11 @@ Each phase starts only when you say go. The times are the AI assistant's working
 - **Phase 8, 360 update**: 360 stitch quality and Follow (built on 29 December 2026, comparison with DJI Studio to do)
 
   - Lens alignment, seam finding, sky matching, subject following and the comparison with DJI Studio. If the comparison falls short of the goal, you decide whether to keep improving or accept it.
+
+- **Phase 9**: Creator tools and redesign (built on 29 and 30 December 2026, M2 check to do)
+
+  - Captions, Steady, Remove Background, beats, HDR export and Insta360 files.
+  - The redesign of every screen: start page, header, timeline, viewers, inspectors, dialogs and export.
 
 ## 10. User stories
 
@@ -946,3 +956,49 @@ The remaining stories belong to the 360 update.
   - In, out, continuous movement and word highlight are each chosen with one click and adjusted with sliders.
   - A moving three-line title plays on a 4K timeline with no dropped frames.
   - Hindi and other joined scripts stay correctly joined while they move.
+
+### 10.39. Make captions from speech
+
+- **ID**: GH-039
+- **Description**: As a creator, I want captions made from what I say so that people can follow without sound.
+- **Acceptance criteria**:
+
+  - Captions appear as moving titles inside the safe zone, as one undo step.
+  - Every word can be corrected without losing its timing.
+  - The sound never leaves the computer, and the model is downloaded only after I agree.
+
+### 10.40. Calm a shaky clip
+
+- **ID**: GH-040
+- **Description**: As a creator, I want shaky walking shots steadied with one click.
+- **Acceptance criteria**:
+
+  - Normal removes at least 80% of the shake of a test clip, without jumps.
+  - The app says how much it had to zoom in.
+
+### 10.41. Remove the background
+
+- **ID**: GH-041
+- **Description**: As a creator, I want to stand in front of another picture without a green screen.
+- **Acceptance criteria**:
+
+  - The person stays; the rest is transparent, blurred or one colour.
+  - Playback never stutters while masks are prepared, and the export waits for all of them.
+
+### 10.42. Cut to the beat
+
+- **ID**: GH-042
+- **Description**: As an editor, I want cuts to land on the beat without counting.
+- **Acceptance criteria**:
+
+  - On music with a steady tempo, 95% of beats are found within 30 ms.
+  - The selected clips can be laid out so that every cut lands on a beat, as one undo step.
+
+### 10.43. Export in HDR
+
+- **ID**: GH-043
+- **Description**: As a creator, I want to keep the brightness of my HDR phone clips.
+- **Acceptance criteria**:
+
+  - The file is 10-bit H.265 with correct HLG or HDR10 labels.
+  - The app says when HDR makes no sense, and what Instagram documents about it.
