@@ -152,8 +152,9 @@ def main():
     time.sleep(2)
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     run("file.newProject", force=True)
+    run("file.newSequence", name="Reel", width=1080, height=1920, fps=30, video=2, audio=1)
     item = run("file.import", paths=[video])["items"][0]
-    run("timeline.place", item=item, seconds=0)
+    run("timeline.place", item=item, track="V1", seconds=0)
     run("playhead.set", seconds=1)
     time.sleep(10)
     screenshot("exported.png")
