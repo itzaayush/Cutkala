@@ -419,6 +419,21 @@ Testing on the devices:
 
 ### 9.3 Suggested phases
 
+State on 31 December 2026. "Built" means the code is written, compiles for the devices and passes its tests on a computer. Nothing has run on the Pad or the phone yet.
+
+| Phase | State | Still open |
+|---|---|---|
+| 11. Prove it | Built: the `.apk`, the emulator test, the download page and the Check screen | The readings from your Pad and phone, and where DJI's app saves its files |
+| 12. Foundation | Built | Trying the on-screen keyboard, a USB drive and the Pad's keyboard on the devices |
+| 13. Smooth 4K | Built, through memory: decoder, heat steps, screen rate, memory limits | Measured speed. The copy-free route waits for the MacBook |
+| 14. Export and share | Built: the chip's encoder, exports in the background, Gallery and Share | Speed, and the picture compared with the built-in encoder |
+| 15. Tablet touch | Built: gestures, long-press menus, mouse and touchpad. The mockups were skipped at your request to go fast | Your opinion after using it. A pen works as a finger |
+| 16. Phone layout | Built | Your opinion after using it |
+| 17. Creator tools and 360 | In the app, with the same code as on the computer | Speed of each one on the devices |
+| 18. Full test and fixes | Not started | Needs your devices |
+
+What each phase contains:
+
 The phases are numbered on from the desktop project, which ended with Phase 10. The tablet comes before the phone, because its screen is close to a laptop's and it is useful with its keyboard and a mouse from Phase 12 on.
 
 - **Phase 11**: Prove it on the devices
@@ -498,7 +513,7 @@ Calls made for you, which you can change before Phase 11:
 - The tablet first, the phone second.
 - One code base with new touch layouts (approach A in 8.6).
 - All-files access for files.
-- No network permission in the app you install, so the captions model is added from a file.
+- No network permission in the app you install, so the browser downloads the captions model and the app takes it from Download.
 - Android 13 or later, 64-bit Arm only, with at least 6 GB of memory and Vulkan.
 - The preview in standard colour. HDR on the screen is left for later.
 - The app's Android name is `io.github.itzaayush.cutkala`. It cannot change later without installing afresh.
@@ -739,7 +754,7 @@ Calls made for you, which you can change before Phase 11:
   - Each tool gives the same result as on the computer on a test clip.
   - Each runs in the background with progress and Cancel, and its measured speed on both devices is written in the development notes.
   - A tool you judge too slow after Phase 17 is shown greyed out with "Do this step on the computer". It is never hidden silently.
-  - The speech model for captions is added from a file. The app downloads nothing.
+  - The browser downloads the speech model for captions, and the app takes it from Download. The app itself has no network.
 
 ### 10.23. Reframe 360 on Android
 

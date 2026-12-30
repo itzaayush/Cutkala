@@ -23,12 +23,31 @@ On a Mac, `bash packaging/macos/cutkala-app.sh` builds `dist/Cutkala.dmg`.
 
 On Windows, `pwsh packaging/windows/package.ps1` builds `dist/Cutkala-Setup.exe` and `dist/Cutkala-Portable.zip`. It needs [Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or later. The app links the C runtime statically, so the installer brings nothing else along. Every push to `main` builds all three on GitHub.
 
+### Android
+
+`bash packaging/android/build.sh device` builds `dist/Cutkala.apk` on Linux or a Mac. It needs the Android SDK with NDK r27 or later, JDK 17, Gradle 8.13 to 9.5, and `rustup target add aarch64-linux-android`. To check only the Rust code, also on Windows, set `ANDROID_NDK_ROOT`, run `. tools/android/env.ps1` and then:
+
+```powershell
+cargo check --target aarch64-linux-android -p cutkala-android
+```
+
+GitHub builds the `.apk` for every push to `main` or `android`, starts a second build of it in an emulator, opens a project, swipes, exports a video and reads it back (`tools/android/emulator_test.py`). Pictures of the emulator's screen go to the branch `emulator-pictures`. The emulator has no graphics chip, so it says nothing about speed.
+
+To try the finger gestures and the phone layout on a computer, start Cutkala with `CUTKALA_TOUCH=1` and make the window narrow.
+
+An update installs over the app only when both are signed with the same key. The workflow takes it from two repository secrets: `CUTKALA_KEYSTORE`, a `.jks` file in Base64 with a key named `cutkala`, and `CUTKALA_KEYSTORE_PASSWORD`. Without them every build has a new key.
+
+### The download page
+
+When the CI and Android workflows have both finished for a commit of `main`, `.github/workflows/release.yml` puts their files on a new [release](https://github.com/itzaayush/Cutkala/releases/latest).
+
 ## How it is built
 
 ```text
 clip file ──► hardware decoder ──► picture stays on the graphics chip ──► one colour pass ──► screen
               VideoToolbox (Mac)   no copying through the processor        LUTs, layers        or encoder
               NVDEC (Windows)
+              MediaCodec (Android), copied through memory
 ```
 
 A Windows PC without an NVIDIA card decodes with Media Foundation instead (`crates/platform/src/media_foundation.rs`). Its pictures are copied from the graphics chip into memory and uploaded again, which is the slow part. `CUTKALA_DECODER=system` makes a PC with an NVIDIA card take that route too, for testing.
@@ -36,12 +55,13 @@ A Windows PC without an NVIDIA card decodes with Media Foundation instead (`crat
 | Folder | What is inside |
 |---|---|
 | `apps/filmcraft` | The desktop app, built as `cutkala` |
+| `apps/cutkala-android`, `packaging/android` | The Android app: its Rust side, and its Kotlin side with the build |
 | `crates/engine` | Projects, commands, undo, import and export jobs |
 | `crates/render`, `crates/gpu` | What to draw for each frame, and the shaders that draw it |
 | `crates/text` | Fonts, letter shapes and layout |
 | `crates/sphere` | 360 maths: lenses, steadying, joining and following |
-| `crates/platform` | Apple, NVIDIA and Windows decoders and encoders |
-| `crates/ui-egui` | The interface |
+| `crates/platform` | Apple, NVIDIA, Windows and Android decoders and encoders |
+| `crates/ui-egui` | The interface, with touch and the phone layout in `src/touch` |
 | `tools/perf` | Repeatable playback and export measurements |
 | `docs/cutkala` | Product plan, design guide and MacBook checklist |
 
