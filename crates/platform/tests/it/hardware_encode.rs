@@ -549,8 +549,14 @@ fn hevc_declines_what_the_hardware_path_does_not_take() {
     assert_eq!((config.profile, config.keyframe_interval, config.rate), (VtProfile::HevcMain, 30, VtRate::Vbr { target_kbps: 6000, max_kbps: 9000 }));
     let declined = |s: &ExportSettings, what: &str| assert!(config_for(W, H, FPS, s).is_err(), "{what} must not use the hardware encoder");
     declined(&ExportSettings { bitrate_mode: BitrateMode::Vbr2Pass, ..ok.clone() }, "two-pass VBR");
-    declined(&ExportSettings { signal: filmcraft_export::ColorSignal::PQ, ..ok.clone() }, "HDR");
     declined(&ExportSettings { pixel_aspect: Some((4, 3)), ..ok.clone() }, "non-square pixels");
+    // HDR is taken as Main 10 in BT.2020, and in nothing else
+    use filmcraft_export::ColorSignal;
+    let hdr = |signal| config_for(W, H, FPS, &ExportSettings { signal, ..ok.clone() });
+    let (pq, hlg) = (hdr(ColorSignal::PQ).expect("HDR10"), hdr(ColorSignal::HLG).expect("HLG"));
+    assert_eq!((pq.profile, hlg.profile, &hlg.color), (VtProfile::HevcMain10, VtProfile::HevcMain10, &VtColor::Hlg));
+    assert!(matches!(pq.color, VtColor::Pq { .. }), "HDR10 carries its static metadata");
+    declined(&ExportSettings { signal: ColorSignal { matrix: 1, ..ColorSignal::HLG }, ..ok.clone() }, "HDR with the BT.709 matrix");
     assert!(config_for(321, 181, FPS, &ok).is_err() && config_for(640, 361, FPS, &ok).is_err(), "odd sizes");
     assert!(config_for(W, H, FrameRate { num: 0, den: 1 }, &ok).is_err());
     // constant bitrate, and the H.264 profile setting does not matter
