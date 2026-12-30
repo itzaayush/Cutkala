@@ -75,6 +75,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("automation", 5),
     ("filmcraft", 6),
     ("cli", 6),
+    ("cutkala-android", 6),
     ("web", 6),
 ];
 

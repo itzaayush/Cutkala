@@ -2,6 +2,7 @@
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
 default-members = ["crates/*", "apps/*", "xtask"]
+exclude = ["third_party"]
 
 [workspace.package]
 version = "0.21.1"
@@ -203,6 +204,8 @@ egui_demo_lib = { git = "https://github.com/storytold/egui.git", rev = "327a96f9
 egui_inspection = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
 winit = { git = "https://github.com/storytold/winit.git", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }
 # END port-kit framework overrides
+# file dialogs that Cutkala answers itself on Android (third_party/README.md)
+rfd = { path = "third_party/rfd" }
 # port-kit overridden: ecolor = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
 # port-kit overridden: emath = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
 # port-kit overridden: epaint = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }

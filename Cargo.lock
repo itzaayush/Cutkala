@@ -283,6 +283,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
+ "simd_cesu8",
  "thiserror 2.0.21",
 ]
 
@@ -3161,6 +3162,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "cutkala-android"
+version = "0.21.1"
+dependencies = [
+ "chrono",
+ "cpal",
+ "craft",
+ "eframe",
+ "egui",
+ "filmcraft-engine",
+ "filmcraft-export",
+ "filmcraft-gpu",
+ "filmcraft-platform",
+ "filmcraft-project",
+ "filmcraft-render",
+ "filmcraft-time",
+ "filmcraft-ui-egui",
+ "jni",
+ "log",
+ "ndk-context",
+ "rfd",
+ "serde_json",
+ "winit",
+]
+
+[[package]]
 name = "daachorse"
 version = "3.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4460,6 +4486,7 @@ dependencies = [
  "libc",
  "libloading",
  "log",
+ "ndk",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
@@ -8392,8 +8419,6 @@ dependencies = [
 [[package]]
 name = "rfd"
 version = "0.17.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20dafead71c16a34e1ff357ddefc8afc11e7d51d6d2b9fbd07eaa48e3e540220"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",

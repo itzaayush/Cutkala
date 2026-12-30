@@ -12,3 +12,9 @@ __pycache__/
 /.nightly-input
 /craft-i18n
 /craft-fonts
+
+# Android build output
+packaging/android/.gradle/
+packaging/android/build/
+packaging/android/app/build/
+packaging/android/app/jniLibs/
