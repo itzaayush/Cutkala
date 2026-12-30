@@ -1,0 +1,38 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  # a push waits for the tests that are running, which would otherwise never finish on a busy day
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+jobs:
+  test:
+    name: Test on Apple Silicon
+    runs-on: macos-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust and ffmpeg (ffmpeg is used by tests only)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          brew install --quiet ffmpeg
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Test decoding, graphics, frames and colour
+        run: bash tools/ci-test.sh -p filmcraft-platform -p filmcraft-gpu -p filmcraft-frame -p filmcraft-color

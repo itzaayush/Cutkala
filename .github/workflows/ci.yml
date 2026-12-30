@@ -1,3 +1,5 @@
+# Builds the apps people download. The tests are in test.yml, so that a run here is green when the apps
+# were built: the README sends people to the newest green run for its files.
 name: CI
 
 on:
@@ -70,20 +72,3 @@ jobs:
           name: Cutkala-Windows-Portable
           path: dist/Cutkala-Portable.zip
           if-no-files-found: error
-
-  test:
-    name: Test on Apple Silicon
-    runs-on: macos-latest
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install Rust and ffmpeg (ffmpeg is used by tests only)
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          brew install --quiet ffmpeg
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-      - name: Test decoding, graphics, frames and colour
-        run: bash tools/ci-test.sh -p filmcraft-platform -p filmcraft-gpu -p filmcraft-frame -p filmcraft-color
