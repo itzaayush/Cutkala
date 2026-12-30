@@ -90,6 +90,7 @@ mod shuttle;
 pub mod source_playback;
 pub mod state;
 mod strips;
+mod codec_notice;
 mod toasts;
 pub mod updates_ui;
 mod value_edit;

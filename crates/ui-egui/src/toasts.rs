@@ -35,6 +35,8 @@ pub(crate) enum Offer {
     Reveal(String),
     /// Goes to the Export page.
     Export,
+    /// Opens this web page.
+    Link(String),
 }
 
 #[derive(Clone, Debug)]
@@ -146,6 +148,7 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut Ui) {
         let offer = toast.offer.as_ref().map(|offer| match offer {
             Offer::Reveal(_) => tl!("Show in Folder"),
             Offer::Export => tl!("Open Export"),
+            Offer::Link(_) => tl!("Get It"),
         });
         let medium = brush.font(TypeRole::Body, Weight::Medium);
         let offer_wide = offer.map_or(0.0, |label| brush.width(label, medium.clone()) + 20.0);
@@ -217,6 +220,7 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut Ui) {
     match taken {
         Some(Offer::Reveal(path)) => request_open(&ctx, OpenRequest::Reveal(path.into())),
         Some(Offer::Export) => app.set_mode(crate::state::Mode::Export),
+        Some(Offer::Link(url)) => request_open(&ctx, OpenRequest::url(url, true)),
         None => {}
     }
 }
