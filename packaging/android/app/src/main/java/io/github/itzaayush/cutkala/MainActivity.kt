@@ -11,16 +11,20 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.PowerManager
 import android.os.storage.StorageManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.HapticFeedbackConstants
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -113,6 +117,90 @@ class MainActivity : GameActivity() {
         val memory = ActivityManager.MemoryInfo().also { getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
         val chip = "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}"
         return "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, $chip, ${memory.totalMem / 1_000_000} MB"
+    }
+
+    /** Android's thermal status, 0 (cool) to 6 (shutting down). */
+    fun heat(): Int = getSystemService(PowerManager::class.java).currentThermalStatus
+
+    fun battery(): Int = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+
+    /** The rates the screen has at its present resolution, one a line. */
+    @Suppress("DEPRECATION") // `display` is missing before the window is up
+    fun screenRates(): String {
+        val screen = windowManager.defaultDisplay
+        val now = screen.mode
+        return screen.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+            .joinToString("\n") { it.refreshRate.toString() }
+    }
+
+    fun screenRate(rate: Float) = runOnUiThread {
+        window.attributes = window.attributes.apply { preferredRefreshRate = rate }
+    }
+
+    fun share(path: String) {
+        val share = shareIntent(path) ?: return
+        runOnUiThread { runCatching { startActivity(share) } }
+    }
+
+    // ---- mouse and touchpad -----------------------------------------------------------------------
+
+    private var held = 0
+    private var swipe: Pair<Float, Float>? = null
+
+    private fun isMouse(e: MotionEvent) = e.isFromSource(InputDevice.SOURCE_MOUSE)
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (!isMouse(e)) return super.dispatchTouchEvent(e)
+        mouse(e)
+        return true
+    }
+
+    override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
+        if (!isMouse(e)) return super.dispatchGenericMotionEvent(e)
+        mouse(e)
+        return true
+    }
+
+    /** GameActivity would make a finger of it: no right button, no wheel, nothing under the pointer. */
+    private fun mouse(e: MotionEvent) {
+        val x = e.x
+        val y = e.y
+        val action = e.actionMasked
+        // Two fingers on a touchpad arrive as a finger that moves as they do
+        if (Build.VERSION.SDK_INT >= 34 && e.classification == MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE) {
+            val from = swipe ?: (x to y)
+            swipe = if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) null else x to y
+            if (action == MotionEvent.ACTION_MOVE) nativeMouse(SCROLL, 0f, 0f, x - from.first, y - from.second)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 34 && e.classification == MotionEvent.CLASSIFICATION_PINCH) {
+            if (action == MotionEvent.ACTION_MOVE) nativeMouse(PINCH, 0f, 0f, e.getAxisValue(MotionEvent.AXIS_GESTURE_PINCH_SCALE_FACTOR), 0f)
+            return
+        }
+        when (action) {
+            MotionEvent.ACTION_SCROLL -> {
+                nativeMouse(MOVE, x, y, 0f, 0f)
+                nativeMouse(WHEEL, x, y, -e.getAxisValue(MotionEvent.AXIS_HSCROLL), e.getAxisValue(MotionEvent.AXIS_VSCROLL))
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> if (e.buttonState == 0) nativeMouse(GONE, x, y, 0f, 0f)
+            else -> {
+                nativeMouse(MOVE, x, y, 0f, 0f)
+                buttons(x, y, when (action) {
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 0
+                    // a tap on a touchpad may name no button
+                    MotionEvent.ACTION_DOWN -> if (e.buttonState == 0) MotionEvent.BUTTON_PRIMARY else e.buttonState
+                    MotionEvent.ACTION_MOVE -> if (e.buttonState == 0) held else e.buttonState
+                    else -> e.buttonState
+                })
+            }
+        }
+    }
+
+    private fun buttons(x: Float, y: Float, now: Int) {
+        for ((i, b) in intArrayOf(MotionEvent.BUTTON_PRIMARY, MotionEvent.BUTTON_SECONDARY, MotionEvent.BUTTON_TERTIARY).withIndex()) {
+            if ((now xor held) and b != 0) nativeMouse(BUTTON, x, y, i.toFloat(), if (now and b != 0) 1f else 0f)
+        }
+        held = now
     }
 
     // ---- exports ----------------------------------------------------------------------------------
@@ -238,5 +326,13 @@ class MainActivity : GameActivity() {
         @JvmStatic external fun nativeLeft()
         @JvmStatic external fun nativeOpened()
         @JvmStatic external fun nativeCancelExport()
+        @JvmStatic external fun nativeMouse(what: Int, x: Float, y: Float, a: Float, b: Float)
+
+        private const val MOVE = 0
+        private const val BUTTON = 1
+        private const val WHEEL = 2
+        private const val SCROLL = 3
+        private const val PINCH = 4
+        private const val GONE = 5
     }
 }

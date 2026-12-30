@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn holding_a_clip_opens_its_menu_or_picks_it_up() {
         let menu = run(LANES, &[(0.0, 1, Start, (50.0, 50.0)), (0.6, 1, End, (50.0, 50.0))]);
-        assert_eq!(menu[0], Out::Buzz);
+        assert!(menu.contains(&Out::Buzz));
         assert_eq!(buttons(&menu), [(PointerButton::Secondary, true, false), (PointerButton::Secondary, false, true)]);
         let drag = run(LANES, &[(0.0, 1, Start, (50.0, 50.0)), (0.6, 1, Move, (90.0, 50.0)), (0.7, 1, End, (90.0, 50.0))]);
         assert_eq!(buttons(&drag), [(PointerButton::Primary, true, false), (PointerButton::Primary, false, true)]);

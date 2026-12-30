@@ -106,6 +106,8 @@ impl FilmcraftApp {
         let screen = if self.ui.fullscreen_program { ScreenMode::FullScreen } else { ScreenMode::Standard };
         let title = self.document_title();
         crate::touch::style(self, &ctx);
+        crate::touch::keep_cool(self, &ctx);
+        crate::touch::check::show(self, &ctx);
         // The phone's editor has a bar of its own, and no room for the status bar.
         let phone = self.touch.phone(ctx.content_rect().size());
         self.touch.phone_now = phone && editor;

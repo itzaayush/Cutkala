@@ -391,6 +391,11 @@ impl Services for FsServices {
         media_browser::std_home_dir()
     }
     fn documents_dir(&self) -> Option<String> {
+        if cfg!(target_os = "android") {
+            let own = "/storage/emulated/0/Documents/Cutkala";
+            let _ = std::fs::create_dir_all(own);
+            return Some(own.into());
+        }
         #[cfg(not(target_arch = "wasm32"))]
         return dirs::document_dir().map(|dir| dir.to_string_lossy().into_owned());
         #[cfg(target_arch = "wasm32")]

@@ -64,6 +64,9 @@ pub fn default_frame_budget_for_ram(total_bytes: u64) -> usize {
     if usize::BITS <= 32 {
         return filmcraft_codecs::FRAME_BUDGET;
     }
+    if cfg!(target_os = "android") {
+        return frame_budget_on_android(total_bytes);
+    }
     let budget: u64 = match total_bytes >> 30 {
         14.. => 3 << 30,
         7.. => 3 << 29,
@@ -72,8 +75,26 @@ pub fn default_frame_budget_for_ram(total_bytes: u64) -> usize {
     budget.min(usize::MAX as u64) as usize
 }
 
+/// The same on Android, which closes an app that takes too much: 2 GB with 12 GB of memory (from 10
+/// GiB, as devices report less than they are sold with), 1 GB with 8 GB, else half of that.
+pub fn frame_budget_on_android(total_bytes: u64) -> usize {
+    let budget: u64 = match total_bytes >> 30 {
+        10.. => 2 << 30,
+        6.. => 1 << 30,
+        _ => 1 << 29,
+    };
+    usize::try_from(budget).unwrap_or(filmcraft_codecs::FRAME_BUDGET)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_phone_keeps_fewer_pictures() {
+        let mib = |total_mib: u64| super::frame_budget_on_android(total_mib << 20) >> 20;
+        // what devices sold with 6, 8, 12 and 16 GB report
+        assert_eq!([mib(5_600), mib(7_500), mib(11_300), mib(15_200)], [512, 1024, 2048, 2048]);
+    }
+
     use super::*;
 
     #[test]

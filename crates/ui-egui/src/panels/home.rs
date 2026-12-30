@@ -34,6 +34,7 @@ enum Asked {
     CloseDemo,
     HideDemo,
     ChooseClips,
+    Check,
     Link(&'static str),
     Recent(RecentAction),
 }
@@ -226,6 +227,7 @@ fn act(app: &mut FilmcraftApp, ctx: &egui::Context, asked: Asked) {
             };
         }
         Asked::ChooseClips => return choose_clips(app, ctx),
+        Asked::Check => return crate::touch::check::start(app),
         Asked::Link(url) => {
             crate::links::open(app, ctx, url);
             return;

@@ -13,6 +13,7 @@ static CTX: OnceLock<egui::Context> = OnceLock::new();
 static INSETS: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 static LEFT: AtomicBool = AtomicBool::new(false);
 static TYPED: Mutex<Vec<Typed>> = Mutex::new(Vec::new());
+static MOUSE: Mutex<Vec<(i32, [f32; 4])>> = Mutex::new(Vec::new());
 
 enum Typed {
     Text(char),
@@ -82,6 +83,35 @@ fn ask_text(method: &str) -> String {
         s.try_to_string(env)
     })
     .unwrap_or_default()
+}
+
+fn ask_number(method: &str) -> i32 {
+    with(method, |env, a| env.call_method(a, JNIString::new(method), jni::jni_sig!("()I"), &[])?.i()).unwrap_or(0)
+}
+
+/// Android's thermal status, 0 (cool) to 6 (shutting down).
+pub fn heat() -> i32 {
+    ask_number("heat")
+}
+
+/// Battery charge in percent.
+pub fn battery() -> i32 {
+    ask_number("battery")
+}
+
+/// The rates the screen can show at.
+pub fn screen_rates() -> Vec<f32> {
+    ask_text("screenRates").lines().filter_map(|l| l.parse().ok()).collect()
+}
+
+/// Ask for a screen rate; 0 leaves it to Android.
+pub fn screen_rate(rate: f32) {
+    with("screenRate", |env, a| env.call_method(a, JNIString::new("screenRate"), jni::jni_sig!("(F)V"), &[JValue::Float(rate)]).map(|_| ()));
+}
+
+/// Hand a file to an app the user chooses.
+pub fn share(path: &str) {
+    call_text("share", path);
 }
 
 pub fn file_access() -> bool {
@@ -220,8 +250,31 @@ fn typed(t: Typed) {
     wake();
 }
 
-type Raw = *mut std::ffi::c_void;
+/// What the mouse or touchpad did. `scale` is pixels a point.
+pub fn take_mouse(scale: f32, modifiers: egui::Modifiers) -> Vec<egui::Event> {
+    use egui::{Event, MouseWheelSource, MouseWheelUnit, PointerButton, TouchPhase};
+    let wheel = |unit, delta, source| Event::MouseWheel { unit, delta, phase: TouchPhase::Move, source, modifiers };
+    let seen = std::mem::take(&mut *MOUSE.lock().unwrap_or_else(PoisonError::into_inner));
+    seen.into_iter()
+        .filter_map(|(what, [x, y, a, b])| {
+            let pos = egui::pos2(x / scale, y / scale);
+            Some(match what {
+                0 => Event::PointerMoved(pos),
+                1 => {
+                    let button = [PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle].get(a as usize).copied()?;
+                    Event::PointerButton { pos, button, pressed: b != 0.0, modifiers }
+                }
+                2 => wheel(MouseWheelUnit::Line, egui::vec2(a, b), MouseWheelSource::Wheel),
+                3 => wheel(MouseWheelUnit::Point, egui::vec2(a, b) / scale, MouseWheelSource::Trackpad),
+                4 if a > 0.0 => Event::Zoom(a),
+                5 => Event::PointerGone,
+                _ => return None,
+            })
+        })
+        .collect()
+}
 
+type Raw = *mut std::ffi::c_void;
 /// A character, or -1 to erase one, or -2 for Enter.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeTyped(_: Raw, _: Raw, code: i32) {
@@ -241,6 +294,12 @@ extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeInsets(_:
     for (to, v) in INSETS.iter().zip([left, top, right, bottom]) {
         to.store(v.max(0), Relaxed);
     }
+    wake();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeMouse(_: Raw, _: Raw, what: i32, x: f32, y: f32, a: f32, b: f32) {
+    MOUSE.lock().unwrap_or_else(PoisonError::into_inner).push((what, [x, y, a, b]));
     wake();
 }
 

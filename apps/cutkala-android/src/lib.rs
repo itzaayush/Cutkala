@@ -99,6 +99,14 @@ fn create(cc: &eframe::CreationContext) -> Result<Shell, Box<dyn std::error::Err
     let mut app = FilmcraftApp::new(session, &cc.egui_ctx).with_file_panels(panels);
     app.disable_updates();
     app.touch.buzz = Some(Box::new(java::buzz));
+    app.touch.host = filmcraft_ui_egui::touch::device::Host {
+        about: java::device(),
+        heat: Some(Box::new(java::heat)),
+        battery: Some(Box::new(java::battery)),
+        screen_rates: java::screen_rates(),
+        screen_rate: Some(Box::new(java::screen_rate)),
+        share: Some(Box::new(java::share)),
+    };
     app.show_home_without_project();
     if let Some(rs) = cc.wgpu_render_state.clone() {
         log::info!("graphics: {:?}", rs.adapter.get_info());
@@ -140,6 +148,7 @@ impl eframe::App for Shell {
         let side = |v: f32| v.round().clamp(0.0, 4000.0);
         raw.safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32 { left: side(left), top: side(top), right: side(right), bottom: side(bottom) }));
         raw.events.extend(java::take_typed());
+        raw.events.extend(java::take_mouse(scale, ctx.input(|i| i.modifiers)));
         self.app.raw_input_hook(ctx, raw);
     }
 

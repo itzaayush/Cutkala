@@ -87,6 +87,7 @@ wgpu = { version = "30", default-features = false, features = ["std", "vulkan", 
 # Android: MediaCodec through the NDK's media library (MIT OR Apache-2.0; already in the lockfile through winit).
 [target.'cfg(target_os = "android")'.dependencies]
 ndk = { version = "0.9", default-features = false, features = ["media", "api-level-33"] }
+libc = "0.2"
 
 [dev-dependencies]
 # The VP8 encoder, for the real key frame the VA-API front end is tested with.

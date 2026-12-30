@@ -223,6 +223,15 @@ pub(super) fn show(app: &mut FilmcraftApp, ui: &mut Ui) -> Option<Asked> {
         let words = if app.touch.on { "" } else { tl!("Drop clips on this page to start a Reel with them.") };
         third.text(line.left_center() + low, Align2::LEFT_CENTER, words, small.clone(), c.text.faint, width * 0.6);
     }
+    if app.touch.on {
+        let name = tl!("Check this device");
+        let place = Rect::from_min_size(line.left_top() - vec2(0.0, 12.0), vec2(third.width(name, small.clone()) + 12.0, 48.0));
+        let card = [Card::new(Rect::from_min_size(Pos2::ZERO, place.size()), name, "home.check")];
+        if Board::new(name, place.size(), &card).show_at(ui, place).picked.is_some() {
+            asked = Some(Asked::Check);
+        }
+        third.text(line.left_center() + low, Align2::LEFT_CENTER, name, small.clone(), c.text.muted, place.width());
+    }
     if let Some(url) = links(ui, &third, line, low, &small) {
         asked = Some(Asked::Link(url));
     }

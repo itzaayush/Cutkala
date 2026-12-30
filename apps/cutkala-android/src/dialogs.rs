@@ -12,6 +12,8 @@ enum Open {
 #[derive(Default)]
 pub struct Dialogs {
     open: Option<Open>,
+    /// The file dialog opened before Android let the app see files.
+    blind: bool,
 }
 
 /// The camera folder, DJI's downloads, Cutkala's own folders and the drives that are plugged in.
@@ -71,7 +73,8 @@ impl Dialogs {
         if self.open.is_none() {
             self.open = android::take_request().map(|r| match r {
                 Request::File(f) => {
-                    if !crate::java::file_access() {
+                    self.blind = !crate::java::file_access();
+                    if self.blind {
                         crate::java::ask_file_access();
                     }
                     Open::Files(Box::new(browser(&f)), f)
@@ -82,9 +85,19 @@ impl Dialogs {
                 ctx.request_repaint();
             }
         }
+        if self.blind {
+            if let Some(Open::Files(b, request)) = &mut self.open
+                && crate::java::file_access()
+            {
+                **b = browser(request);
+                self.blind = false;
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        }
         match self.open.take() {
             Some(Open::Files(mut b, request)) => match b.show(ctx) {
                 Some(paths) => {
+                    self.blind = false;
                     request.answer(paths);
                     ctx.request_repaint();
                 }

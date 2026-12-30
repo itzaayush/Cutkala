@@ -476,6 +476,12 @@ pub fn default_export_dir(s: &Session) -> PathBuf {
     }
     if let Some(h) = crate::media_browser::std_home_dir() {
         let movies = Path::new(&h).join("Movies");
+        if cfg!(target_os = "android") {
+            // a folder of its own, which the Gallery shows as an album
+            let own = movies.join("Cutkala");
+            let _ = std::fs::create_dir_all(&own);
+            return own;
+        }
         return if movies.is_dir() { movies } else { PathBuf::from(h) };
     }
     crate::temp_dir()

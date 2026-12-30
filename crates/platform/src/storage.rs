@@ -31,7 +31,23 @@ pub fn free_space(folder: &Path) -> Option<u64> {
     Some(info.f_bavail.saturating_mul(u64::from(info.f_bsize)))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+/// Bytes this user can still write to the disk that holds the folder `folder`, if the system says.
+#[cfg(target_os = "android")]
+#[allow(unsafe_code)]
+pub fn free_space(folder: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
+    let mut info = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
+    // SAFETY: `path` is NUL-terminated, and `info` has room for the one struct the call fills in.
+    if unsafe { libc::statvfs(path.as_ptr(), info.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: every field of `statvfs` is plain data, zeroed above and filled in by the call.
+    let info = unsafe { info.assume_init() };
+    Some((info.f_bavail as u64).saturating_mul(info.f_frsize as u64))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "android")))]
 pub fn free_space(_: &Path) -> Option<u64> {
     None
 }

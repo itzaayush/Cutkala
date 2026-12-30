@@ -1183,6 +1183,9 @@ pub fn std_volumes() -> Vec<Volume> {
 /// The desktop user's home directory. Windows prefers `USERPROFILE`: shells like Git Bash set
 /// `HOME` to a Unix-style path (`/c/Users/…`) that native file APIs cannot open.
 pub fn std_home_dir() -> Option<String> {
+    if cfg!(target_os = "android") {
+        return Some("/storage/emulated/0".into());
+    }
     let vars = if cfg!(windows) { ["USERPROFILE", "HOME"] } else { ["HOME", "USERPROFILE"] };
     vars.iter().find_map(|v| std::env::var(v).ok().filter(|h| !h.is_empty()))
 }

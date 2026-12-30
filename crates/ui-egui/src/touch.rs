@@ -4,6 +4,8 @@
 //!
 //! On by itself on Android. `CUTKALA_TOUCH=1` turns it on elsewhere, to try it on a computer.
 
+pub mod check;
+pub mod device;
 pub mod gestures;
 pub(crate) mod phone;
 
@@ -49,6 +51,16 @@ pub struct Touch {
     sheet_at: Option<Rect>,
     /// How wide the timeline's column of track headers came out.
     pub(crate) header: f32,
+    /// What the device can tell and do.
+    pub host: device::Host,
+    /// The device's check, while it runs or shows its result.
+    pub check: Option<Box<check::Check>>,
+    ease: device::Ease,
+    looked: f64,
+    /// The screen rate asked for last.
+    rate: f32,
+    /// The preview's resolution before heat lowered it.
+    cool_res: Option<crate::state::PlaybackRes>,
     /// Vibrate briefly.
     pub buzz: Option<Box<dyn Fn()>>,
 }
@@ -72,6 +84,12 @@ impl Default for Touch {
             sheet: None,
             sheet_at: None,
             header: 204.0,
+            host: device::Host::default(),
+            check: None,
+            ease: device::Ease::Nothing,
+            looked: 0.0,
+            rate: 0.0,
+            cool_res: None,
             buzz: None,
         }
     }
@@ -332,6 +350,46 @@ fn size_layer(app: &mut FilmcraftApp, factor: f32, turn: f32, events: &mut Vec<E
             app.status(e);
             return;
         }
+    }
+}
+
+/// Once a second: how warm the device is, and what gives way for it.
+pub(crate) fn keep_cool(app: &mut FilmcraftApp, ctx: &egui::Context) {
+    use crate::state::PlaybackRes;
+    let now = ctx.input(|i| i.time);
+    if app.touch.host.heat.is_none() || now - app.touch.looked < 1.0 {
+        return;
+    }
+    app.touch.looked = now;
+    let ease = device::Ease::at(app.touch.host.heat.as_ref().map_or(0, |h| h()));
+    let timeline = app.session.active_sequence().map_or(0.0, |s| s.settings.frame_rate.as_f64());
+    let host = &app.touch.host;
+    let rate = if ease >= device::Ease::ScreenRate { device::screen_rate(timeline.max(1.0), &device::calm(&host.screen_rates)) } else { device::screen_rate(timeline, &host.screen_rates) };
+    if rate != app.touch.rate {
+        if let Some(ask) = &host.screen_rate {
+            ask(rate);
+        }
+        app.touch.rate = rate;
+    }
+    if ease == app.touch.ease {
+        return;
+    }
+    let before = std::mem::replace(&mut app.touch.ease, ease);
+    log::info!("heat: {before:?} to {ease:?}");
+    // the check measures the device as it is
+    if ease >= device::Ease::Preview && app.touch.check.is_none() {
+        let res = app.ui.program.res;
+        if app.touch.cool_res.is_none() && !matches!(res, PlaybackRes::Quarter | PlaybackRes::Eighth | PlaybackRes::Sixteenth) {
+            app.touch.cool_res = Some(res);
+            app.ui.program.res = PlaybackRes::Quarter;
+        }
+    } else if let Some(res) = app.touch.cool_res.take() {
+        app.ui.program.res = res;
+    }
+    if ease > before
+        && let Some(words) = ease.says()
+    {
+        app.status(words);
     }
 }
 
