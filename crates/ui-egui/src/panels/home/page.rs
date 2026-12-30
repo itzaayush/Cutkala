@@ -296,7 +296,10 @@ fn fresh_card(brush: &Brush, rect: Rect, new: &Fresh, lit: Lit, main: bool, lift
     let narrow = rect.width() < 240.0;
     let (edge, between) = if narrow { (14.0, 11.0) } else { (22.0, 18.0) };
     let scale = if narrow { 0.7 } else { 1.0 };
-    let area = Rect::from_center_size(pos2(rect.left() + edge + FRAME.x * scale / 2.0, rect.center().y), FRAME * scale);
+    // on a phone, the frame stands above the words
+    let stacked = rect.width() < 190.0 && rect.height() > 120.0;
+    let middle = if stacked { rect.top() + edge + FRAME.y * scale / 2.0 } else { rect.center().y };
+    let area = Rect::from_center_size(pos2(rect.left() + edge + FRAME.x * scale / 2.0, middle), FRAME * scale);
     let (fill, sign) = if main {
         (mix(c.accent.solid, c.accent.hover, lit.hover), ink(c.text.on_accent))
     } else {
@@ -323,11 +326,12 @@ fn fresh_card(brush: &Brush, rect: Rect, new: &Fresh, lit: Lit, main: bool, lift
     let (centre, arm, line) = (frame.center(), 7.0, Stroke::new(2.0, sign));
     brush.painter.line_segment([centre - vec2(arm, 0.0), centre + vec2(arm, 0.0)], line);
     brush.painter.line_segment([centre - vec2(0.0, arm), centre + vec2(0.0, arm)], line);
-    let left = frame.right() + between;
+    let left = if stacked { rect.left() + edge } else { frame.right() + between };
     let room = rect.right() - left - 8.0;
+    let words = if stacked { rect.bottom() - edge - 20.0 } else { rect.center().y };
     let name = brush.font(if main { TypeRole::Heading } else { TypeRole::Title }, Weight::Semibold);
-    brush.text(pos2(left, rect.center().y - 1.0), Align2::LEFT_BOTTOM, new.name, name, c.text.normal, room);
-    brush.text(pos2(left, rect.center().y + 5.0), Align2::LEFT_TOP, new.detail, brush.font(TypeRole::Caption, Weight::Regular), c.text.muted, room);
+    brush.text(pos2(left, words - 1.0), Align2::LEFT_BOTTOM, new.name, name, c.text.normal, room);
+    brush.text(pos2(left, words + 5.0), Align2::LEFT_TOP, new.detail, brush.font(TypeRole::Caption, Weight::Regular), c.text.muted, room);
 }
 
 /// While there are no projects: a place to drop clips on, and the demo.
