@@ -82,9 +82,49 @@ def main():
     c.call("engine.execute", command="file.openDemoProject", params={})
     time.sleep(8)
     screenshot("project.png")
-    print("commands work:", str(c.call("engine.execute", command="jobs.list", params={}))[:200])
+    run = lambda command, **params: c.call("engine.execute", command=command, params=params)
+    print("commands work:", str(run("jobs.list"))[:200])
+
+    # a finger along the timeline
+    width, height = (int(n) for n in adb("shell", "wm", "size").split()[-1].split("x"))
+    width, height = max(width, height), min(width, height)
+    adb("shell", "input", "swipe", *(str(int(n)) for n in (width * 0.7, height * 0.8, width * 0.4, height * 0.8, 400)))
+    time.sleep(3)
+    screenshot("swiped.png")
+
+    # a video through Android's encoder, and back through its decoder
+    video = "/storage/emulated/0/Movies/Cutkala/emulator.mp4"
+    run("file.exportMedia", path=video, preset="Instagram Reel", range="custom", startSeconds=0, endSeconds=2)
+    deadline = time.time() + 600
+    while True:
+        job = run("jobs.list")
+        job = (job.get("jobs") if isinstance(job, dict) else job)[-1]
+        if job.get("done") or job.get("finished") or job.get("status") in ("done", "failed", "completed"):
+            break
+        if time.time() > deadline:
+            finish(f"the export did not end: {job}")
+        time.sleep(3)
+    print("export:", json.dumps(job)[:600])
+    size = adb("shell", "stat", "-c", "%s", video, check=False).strip()
+    if not size.isdigit() or int(size) < 20_000:
+        finish(f"no exported video: {size}, {job}")
+    time.sleep(2)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    run("file.newProject", force=True)
+    item = run("file.import", paths=[video])["items"][0]
+    run("timeline.place", item=item, seconds=0)
+    run("playhead.set", seconds=1)
+    time.sleep(10)
+    screenshot("exported.png")
+
+    # a phone's size
+    adb("shell", "wm", "size", "1080x2340")
+    adb("shell", "wm", "density", "420")
+    adb("shell", "settings", "put", "system", "user_rotation", "0")
+    time.sleep(12)
+    screenshot("phone.png")
     if not adb("shell", "pidof", APP, check=False).strip():
-        finish("the app closed after opening a project")
+        finish("the app closed")
     finish(None)
 
 
