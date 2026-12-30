@@ -156,7 +156,13 @@ def main():
     item = run("file.import", paths=[video])["items"][0]
     run("timeline.place", item=item, track="V1", seconds=0)
     run("playhead.set", seconds=1)
-    time.sleep(10)
+    since = time.time()
+    while (stats := c.call("perf.stats"))["monitor"]["frame"] != 30:
+        if time.time() - since > 120:
+            finish(f"the exported video does not show: {json.dumps(stats['monitor'])} {json.dumps(stats.get('decode'))}")
+        time.sleep(1)
+    print(f"::notice::the exported video showed after {time.time() - since:.0f} s, decoded by {json.dumps(stats['decode'].get('hardware'))}")
+    time.sleep(4)
     screenshot("exported.png")
 
     # opened while the screen is turned: a change of the screen before the window is there
