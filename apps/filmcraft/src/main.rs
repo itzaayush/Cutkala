@@ -74,8 +74,10 @@ fn in_app_bundle(exe: &std::path::Path) -> bool {
 }
 
 /// Print `text` (stdout, or stderr for an error). A Windows release build has no console
-/// (`windows_subsystem = "windows"`), so there it is also shown in a message box: otherwise `--help`
-/// would print nothing and a bad option would quit without a word.
+/// (`windows_subsystem = "windows"`): started from the Start menu its output goes nowhere, so there
+/// the text is shown in a message box instead, otherwise `--help` would print nothing and a bad
+/// option would quit without a word. When the output goes to a file or to another program the
+/// text is printed and no box waits for a click: a build machine has nobody to click it.
 fn tell(text: &str, error: bool) {
     if error {
         eprint!("{text}");
@@ -83,10 +85,19 @@ fn tell(text: &str, error: bool) {
         print!("{text}");
     }
     #[cfg(all(target_os = "windows", not(debug_assertions)))]
-    {
+    if !is_read(error) {
         let level = if error { rfd::MessageLevel::Error } else { rfd::MessageLevel::Info };
         let _ = rfd::MessageDialog::new().set_level(level).set_title(filmcraft_ui_egui::os_window::name()).set_description(text).show();
     }
+}
+
+/// Whether what [`tell`] prints goes anywhere: Windows gives a windowed program no output stream
+/// (a null handle, or an invalid one) unless whoever started it asked for the output.
+#[cfg(all(target_os = "windows", not(debug_assertions)))]
+fn is_read(error: bool) -> bool {
+    use std::os::windows::io::AsRawHandle as _;
+    let stream = if error { std::io::stderr().as_raw_handle() } else { std::io::stdout().as_raw_handle() };
+    !stream.is_null() && stream.addr() != usize::MAX
 }
 
 /// The exact version this build reports: the prepared nightly identity, or the workspace version.
