@@ -57,8 +57,12 @@ jobs:
         run: |
           version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
           tag="v$version-${SHA::7}"
+          create() { gh release create "$tag" page/* --target "$1" --title "Cutkala $version" --notes-file packaging/download-page.md --latest; }
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release upload "$tag" page/* --clobber
-          else
-            gh release create "$tag" page/* --target "$SHA" --title "Cutkala $version" --notes-file packaging/download-page.md --latest
+          elif ! create "$SHA" 2> why.txt; then
+            # this job's token may not put a tag on a commit whose workflows are not those of main: the
+            # tag then goes on main's newest commit, with the same files
+            echo "::warning::$(tr '\n' ' ' < why.txt | cut -c1-600)"
+            create "$GITHUB_SHA"
           fi
