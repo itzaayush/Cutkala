@@ -33,18 +33,19 @@ fn ask(r: &FileRequest) -> bool {
         Pick::Save => 3,
     };
     let endings = endings(r);
-    // projects and videos have a folder of their own; clips are where the picker was last
-    let own = match endings.first().map(String::as_str) {
-        Some("cutkala") => "/storage/emulated/0/Documents/Cutkala",
-        _ if r.pick == Pick::Save => "/storage/emulated/0/Movies/Cutkala",
-        _ => "",
+    // Projects and videos have a folder of their own. For clips Android decides: the newest first, or the
+    // folder the user was in last. The folder the app asks for is the last clip's, sorted by name.
+    let folder = match (r.pick, endings.first().map(String::as_str)) {
+        (Pick::Folder | Pick::Folders, _) => r.folder.as_ref().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
+        (_, Some("cutkala")) => "/storage/emulated/0/Documents/Cutkala".to_owned(),
+        (Pick::Save, _) => "/storage/emulated/0/Movies/Cutkala".to_owned(),
+        _ => String::new(),
     };
-    // before the folder asked for: that is where the last file came from, so the camera's
-    let folder = if own.is_empty() || std::fs::create_dir_all(own).is_err() {
-        r.folder.as_ref().filter(|f| f.is_dir()).map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()
-    } else {
-        own.to_owned()
-    };
+    if folder.ends_with("/Cutkala")
+        && let Err(e) = std::fs::create_dir_all(&folder)
+    {
+        log::info!("{folder}: {e}");
+    }
     java::pick(kind, &folder, r.file_name.as_deref().unwrap_or_default(), &endings.join(","))
 }
 

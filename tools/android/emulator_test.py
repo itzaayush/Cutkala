@@ -131,9 +131,23 @@ def tap(x, y):
     adb("shell", "input", "swipe", *map(str, (x, y, x, y, 60)))
 
 
+def in_app():
+    return any("mCurrentFocus" in l and f"{APP}/" in l for l in adb("shell", "dumpsys", "window", check=False).splitlines())
+
+
+def leave_picker():
+    """Android's Back: up a folder at a time, then out."""
+    for _ in range(8):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(3)
+        if in_app():
+            return
+    finish("Back does not leave the picker")
+
+
 def back_in_app():
     deadline = time.time() + 90
-    while not any("mCurrentFocus" in l and f"{APP}/" in l for l in adb("shell", "dumpsys", "window", check=False).splitlines()):
+    while not in_app():
         if time.time() > deadline:
             finish("the picker did not close")
         time.sleep(1)
@@ -180,7 +194,7 @@ def pick_files():
     time.sleep(8)
     note("Android knows: " + known.replace("\n", " / ") + " A plain picker shows: " + str([n[0] for n in nodes()]))
     screenshot("plain picker.png")
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    leave_picker()
     back_in_app()
 
     tap(*CHOOSE_CLIPS)
@@ -214,7 +228,7 @@ def pick_files():
     # leaving the picker without a choice must not leave the app waiting for one
     tap(*IMPORT)
     time.sleep(5)
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    leave_picker()
     back_in_app()
     if c.call("engine.execute", command="state.inspect", params={}) is None:
         finish("the app does not answer after a cancelled choice")
