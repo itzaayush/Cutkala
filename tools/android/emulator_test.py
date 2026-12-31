@@ -288,7 +288,8 @@ def main():
     before = json.dumps(where())
     width, height = (int(n) for n in adb("shell", "wm", "size").split()[-1].split("x"))
     width, height = max(width, height), min(width, height)
-    adb("shell", "input", "swipe", *(str(int(n)) for n in (width * 0.7, height * 0.8, width * 0.4, height * 0.8, 400)))
+    # on the clips, which end at 0.62 of the width where the picture stands beside the timeline
+    adb("shell", "input", "swipe", *(str(int(n)) for n in (width * 0.55, height * 0.8, width * 0.38, height * 0.8, 400)))
     time.sleep(12)
     screenshot("swiped.png")
     if json.dumps(where()) == before:
@@ -296,7 +297,7 @@ def main():
 
     # typing: a tap in the Project panel's search field, then letters
     clear_the_way()
-    adb("shell", "input", "tap", str(int(width * 0.09)), str(int(height * 0.675)))
+    adb("shell", "input", "tap", str(int(width * 0.086)), str(int(height * 0.168)))
     time.sleep(6)
     before = json.dumps(where())
     adb("shell", "input", "text", "ocean")
