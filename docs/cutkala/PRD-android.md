@@ -111,7 +111,7 @@ These would make it a failure even if it works:
 
 - **Files** (Priority: High)
 
-  - A file browser inside the app for the device's storage and USB drives, starting at the camera folder.
+  - Android's own file picker for the device's storage, USB drives and cloud drives, as in other apps.
   - Shortcuts to the camera folder and to the folder where DJI's app saves its downloads.
   - Projects, LUTs and exports in shared folders (`Documents/Cutkala`, `Movies/Cutkala`), so they survive removing the app and can be copied with any file manager.
   - Finished videos registered with Android, so the Gallery and Instagram see them.
@@ -374,7 +374,7 @@ These are targets for your two devices. Phase 11 measures what the chips can do,
 - Graphics use wgpu, which runs on Vulkan, the graphics system of both devices.
 - The Android parts of the window and sound libraries are already in the project's lock file (`android-activity`, `ndk`, `jni`). The sound library lists [Android as supported](https://github.com/RustAudio/cpal), and the interface library has an [Android example](https://github.com/emilk/egui/blob/main/examples/hello_android/README.md).
 - The screen code is written for a mouse and a trackpad. Apart from the trackpad pinch that zooms a 360 view, it has no finger gestures: no twist, no long press, no two-finger handling. Menus rely on a right click and tips on hover. This is the largest piece of new work.
-- The file dialogs of the computer version have no Android form and are replaced by the app's own file browser. The updater is left out: a newer `.apk` is installed by hand.
+- The file dialogs of the computer version have no Android form and are replaced by Android's own picker. The updater is left out: a newer `.apk` is installed by hand.
 
 ### 8.6 Approaches considered
 
@@ -447,7 +447,7 @@ The phases are numbered on from the desktop project, which ended with Phase 10. 
 
 - **Phase 12**: Android foundation
 
-  - App shell, permissions, file browser with the camera and DJI shortcuts, shared folders, sound, memory limit, saving on leaving, recovery and signing.
+  - App shell, permissions, Android's file picker, shared folders, sound, memory limit, saving on leaving, recovery and signing.
   - Usable on the tablet with its keyboard and a mouse.
   - Stories GH-045 to GH-048, GH-063.
 
@@ -503,7 +503,7 @@ Your answers of 30 December 2026:
 | No Google Play for now, perhaps later. You and a friend will test | Installed from an `.apk`. File access stays behind one plug-in point, so a Google Play version remains possible |
 | Your friend's exact device is not known, but its chip is capable | No device list. The friend's device runs the check in Phase 18, and its report shows what to fix |
 | You have the Pad's keyboard and pen | Story GH-056 can be tried by you from Phase 12 on |
-| DJI files come through DJI's app | A DJI shortcut in the file browser. Phase 11 finds out in what form the files arrive |
+| DJI files come through DJI's app | Chosen with Android's file picker. Phase 11 finds out in what form the files arrive |
 | The company does not allow USB debugging | The devices are never connected to the work laptop. The app checks itself (GH-071) |
 | The `.apk` goes on the same GitHub page as the Mac and Windows files | One public download page for all three, on GitHub Releases |
 | The MacBook may be used for the device work | Fast testing from the day it is there, and the copy-free decoding route returns to the plan |
@@ -551,7 +551,7 @@ Calls made for you, which you can change before Phase 11:
 - **Description**: As a creator, I want to use clips where they already are.
 - **Acceptance criteria**:
 
-  - The file browser opens at the camera folder and shows the clips with thumbnails, newest first.
+  - The file picker shows clips with thumbnails, newest first.
   - Clips that DJI's app saved to the device are one tap away, under a DJI shortcut. If DJI's app keeps a clip where other apps may not look, the browser says how to save it to the album first.
   - A USB-C drive or card reader appears as a place within 5 seconds of being plugged in.
   - Clips are linked, not copied. With the drive unplugged they show placeholders, and they come back without relinking when it is plugged in again.
@@ -772,7 +772,7 @@ Calls made for you, which you can change before Phase 11:
 - **Description**: As a creator, I want to shoot, edit and post from one device.
 - **Acceptance criteria**:
 
-  - A clip recorded on the vivo a minute ago is at the top of the file browser.
+  - A clip recorded on the vivo a minute ago is at the top of the file picker.
   - Dolby Vision and H.265 clips play on the X200 Pro as GH-049 asks.
   - HDR export (10-bit H.265, HLG) is offered where the chip's encoder supports it, with correct HLG labels in the file.
 

@@ -108,6 +108,19 @@ def press(words, hold=False, wait=90):
         time.sleep(2)
 
 
+def find(name):
+    """Bring a clip into view: from Recent, or through Videos and its album as a person would."""
+    for _ in range(6):
+        if any(text == name for text, _, _ in nodes()):
+            return
+        time.sleep(2)
+    screenshot("not in recent.png")
+    print(f"::notice::{name} is not under Recent")
+    press("Show roots")
+    press("Videos")
+    press("Camera")
+
+
 def tap(x, y):
     adb("shell", "input", "swipe", *map(str, (x, y, x, y, 60)))
 
@@ -141,7 +154,9 @@ CAMERA = "/storage/emulated/0/DCIM/Camera"
 
 
 def has(c, *paths):
-    project = json.dumps(c.call("engine.execute", command="project.inspect", params={}))
+    copy = "/storage/emulated/0/Documents/check.cutkala"
+    c.call("engine.execute", command="file.saveCopy", params={"path": copy})
+    project = adb("exec-out", "cat", copy)
     for path in paths:
         if path not in project:
             finish(f"{path} is not in the project: {project[:1500]}")
@@ -153,10 +168,19 @@ def pick_files():
     for clip in sorted(pathlib.Path("clips").glob("*.mp4")):
         adb("push", str(clip), f"{CAMERA}/{clip.name}")
     adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary", check=False)
+    known = adb("shell", "content", "query", "--uri", "content://media/external/video/media", "--projection", "_display_name:date_modified:date_added:is_pending", check=False)
+    # the picker as any app opens it, to compare with
+    adb("shell", "am", "start", "-a", "android.intent.action.OPEN_DOCUMENT", "-c", "android.intent.category.OPENABLE", "-t", "'video/*'", check=False)
+    time.sleep(8)
+    print("::notice::Android knows: " + known.replace("\n", " / ") + " A plain picker shows: " + str([n[0] for n in nodes()]))
+    screenshot("plain picker.png")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    back_in_app()
 
     tap(*CHOOSE_CLIPS)
     time.sleep(6)
     screenshot("picker.png")
+    find("Beach walk.mp4")
     press("Beach walk.mp4")
     back_in_app()
     screenshot("picked.png")
@@ -164,6 +188,7 @@ def pick_files():
     has(c, f"{CAMERA}/Beach walk.mp4")
 
     tap(*IMPORT)
+    find("Night ride.mp4")
     press("Night ride.mp4", hold=True)
     press("City day.mp4")
     screenshot("picking several.png")
@@ -193,6 +218,7 @@ def pick_files():
     start()
     tap(*CHOOSE_CLIPS)
     press("Not now")
+    find("City day.mp4")
     press("City day.mp4")
     back_in_app()
     has(Control(), "/storage/emulated/0/Documents/Cutkala/Clips/City day.mp4")
