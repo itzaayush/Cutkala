@@ -28,12 +28,12 @@ A keyboard works with the same [shortcuts](../../README.md#keyboard-shortcuts) a
 
 ## On a phone
 
-A phone shows one thing at a time: the picture, the timeline, and a row of tools at the bottom. Slide the row to see every tool. A tool opens in a sheet over the timeline, and **✕** closes it. Clips you import go straight to the end of the timeline. To use a clip of the project again, open **Media**, tap it and choose **Add to timeline**. Turn the phone on its side for a wider timeline.
+A phone shows one thing at a time: the picture, the timeline, and a row of tools at the bottom. Slide the row to see every tool. A tool opens in a sheet over the timeline, and **✕** closes it. Clips you import go straight to the end of the timeline, and a song to the music's track. To use a clip of the project again, open **Media**, tap it and choose **Add to timeline**. Turn the phone on its side for a wider timeline.
 
 ## Your files
 
 - **Choosing files** opens Android's own file picker, as in other apps. Hold a clip to choose several, then press **Select**. The menu at its top left has your videos, folders, USB drives and cloud drives.
-- **Clips** stay where they are, also on a USB drive. A clip from a cloud drive is copied to `Documents/Cutkala/Clips` first. So is every clip if you do not allow access to files.
+- **Clips** stay where they are, also on a USB drive. A clip from a cloud drive is copied to `Documents/Cutkala/Clips` first. So is a clip that Cutkala may not read where it is, if you do not allow access to files.
 - **Projects** are saved in `Documents/Cutkala`.
 - **Videos** go to `Movies/Cutkala`, and the Gallery shows them.
 - An export continues while you use another app. A notification shows how far it is and has a **Cancel** button. When it is done, choose **Share** to send it to Instagram. Swiping Cutkala away in the list of recent apps stops the export. With several videos in the queue, the next one starts when Cutkala is on the screen.

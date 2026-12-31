@@ -180,6 +180,7 @@ def has(c, *paths):
     for path in paths:
         if path not in project:
             finish(f"{path} is not in the project: {project[:1500]}")
+    return project
 
 
 def pick_files():
@@ -237,7 +238,8 @@ def pick_files():
     leave_picker()
     back_in_app()
 
-    # without access to files a clip is copied
+    # without access to all files a clip is still read: where it is if Android lets this app read what
+    # was chosen, and from a copy if not
     adb("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "deny")
     start()
     # the start page has the saved project now where its place for clips was
@@ -248,10 +250,11 @@ def pick_files():
     find("City day.mp4")
     press("City day.mp4")
     back_in_app()
-    has(Control(), "/storage/emulated/0/Documents/Cutkala/Clips/City day.mp4")
+    project = has(Control(), "City day.mp4", '"codec":"H.264')
+    copied = "Cutkala/Clips/City day.mp4" in project
     screenshot("copied.png")
     adb("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "allow")
-    note("clips were chosen, saved and copied with Android's picker")
+    note("clips were chosen and saved with Android's picker. Without access to all files the clip was " + ("copied" if copied else "read where it is"))
     start()
 
 
