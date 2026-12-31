@@ -208,6 +208,36 @@ fn the_pages_fit_a_phone_and_a_tablet() {
     }
 }
 
+/// A frame that took long, as while a clip is opened, does not make a resting finger of a quick one:
+/// the page moves, and nothing is picked up or pressed.
+#[test]
+fn a_slow_frame_does_not_turn_a_swipe_into_a_hold() {
+    use filmcraft_ui_egui::state::Mode;
+    let mut h = app(demo_session(), PHONE);
+    h.state_mut().ui.mode = Mode::Home;
+    for _ in 0..10 {
+        step(&mut h, |_| {});
+    }
+    let revision = h.state().session.revision;
+    let card = pos2(110.0, 320.0);
+    finger(&mut h, 1, TouchPhase::Start, card);
+    // the rest of the swipe arrives together, a second and a half later
+    let late = h.ctx.input(|i| i.time) + 1.5;
+    step(&mut h, |raw| {
+        raw.time = Some(late);
+        for (phase, y) in [(TouchPhase::Move, 300.0), (TouchPhase::Move, 260.0), (TouchPhase::Move, 210.0), (TouchPhase::End, 210.0)] {
+            raw.events.push(egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: pos2(110.0, y), force: None });
+        }
+    });
+    let moved = h.ctx.input(|i| i.smooth_scroll_delta.y);
+    step(&mut h, |raw| raw.time = None);
+    for _ in 0..6 {
+        step(&mut h, |_| {});
+    }
+    assert!(moved < -50.0, "the page follows the finger: {moved}");
+    assert_eq!((h.state().ui.mode, h.state().session.revision), (Mode::Home, revision), "nothing was pressed");
+}
+
 /// The start page is taller than a phone. A finger that moves on one of its cards moves the page and
 /// presses nothing; a tap on the same card presses it.
 #[test]

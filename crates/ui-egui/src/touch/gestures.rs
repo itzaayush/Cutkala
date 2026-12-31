@@ -53,11 +53,12 @@ enum Stage {
     Waiting { start: Pos2, since: f64, held: bool },
     /// The interface has the finger as a pressed mouse button.
     Mouse { start: Pos2, since: f64, offset: Vec2, moved: bool, menu: bool },
-    Scrubbing { speed: f32, time: f64 },
+    /// `carry`: what the finger moved since `time`, in movements that came together.
+    Scrubbing { speed: f32, time: f64, carry: f32 },
     /// On a control, not yet clear what for: a tap, a list to move, or what is under it to drag.
     Resting { start: Pos2, since: f64, held: bool },
     /// A list follows the finger along `axis`.
-    Panning { start: Pos2, axis: Vec2, speed: f32, time: f64 },
+    Panning { start: Pos2, axis: Vec2, speed: f32, time: f64, carry: f32 },
     Two { zone: Zone, other: u64, middle: Pos2, gap: Vec2 },
     /// Until every finger is up.
     Spent,
@@ -82,6 +83,17 @@ fn button(pos: Pos2, button: PointerButton, pressed: bool, later: bool) -> Out {
 
 fn moved(pos: Pos2) -> Out {
     Out::Pointer { event: Event::PointerMoved(pos), later: false }
+}
+
+/// The speed of a finger, mostly from its last few movements, so that a pause before letting go
+/// stops it. Movements that arrive together count as one: nothing says how long each took.
+fn pace(speed: &mut f32, time: &mut f64, carry: &mut f32, by: f32, now: f64) {
+    *carry += by;
+    let dt = now - *time;
+    if dt >= 0.004 {
+        *speed = *speed * 0.4 + *carry / dt as f32 * 0.6;
+        (*time, *carry) = (now, 0.0);
+    }
 }
 
 fn click(pos: Pos2, b: PointerButton) -> [Out; 3] {
@@ -204,16 +216,14 @@ impl Gestures {
                     Some(false) => {
                         let axis = axis_of(by);
                         out.push(Out::Scroll { at: start, by: by * axis });
-                        self.stage = Stage::Panning { start, axis, speed: 0.0, time: now };
+                        self.stage = Stage::Panning { start, axis, speed: 0.0, time: now, carry: 0.0 };
                     }
                     None => {}
                 }
             }
-            Stage::Panning { start, axis, speed, time } if id == self.first => {
+            Stage::Panning { start, axis, speed, time, carry } if id == self.first => {
                 let by = (at - before) * *axis;
-                let dt = (now - *time).max(1e-3) as f32;
-                *speed = *speed * 0.4 + (by.x + by.y) / dt * 0.6;
-                *time = now;
+                pace(speed, time, carry, by.x + by.y, now);
                 out.push(Out::Scroll { at: *start, by });
             }
             Stage::Waiting { start, held, .. } if id == self.first && at.distance(*start) > SLOP => {
@@ -223,19 +233,16 @@ impl Gestures {
                     self.stage = Stage::Mouse { start, since: now, offset: Vec2::ZERO, moved: true, menu: false };
                 } else {
                     out.push(Out::Scrub(at - *start));
-                    self.stage = Stage::Scrubbing { speed: 0.0, time: now };
+                    self.stage = Stage::Scrubbing { speed: 0.0, time: now, carry: 0.0 };
                 }
             }
             Stage::Mouse { start, offset, moved: has, .. } if id == self.first => {
                 *has |= at.distance(*start) > SLOP;
                 out.push(moved(at + *offset));
             }
-            Stage::Scrubbing { speed, time } if id == self.first => {
+            Stage::Scrubbing { speed, time, carry } if id == self.first => {
                 let by = at - before;
-                let dt = (now - *time).max(1e-3) as f32;
-                // mostly the last few movements, so that a pause before letting go stops it
-                *speed = *speed * 0.4 + by.x / dt * 0.6;
-                *time = now;
+                pace(speed, time, carry, by.x, now);
                 out.push(Out::Scrub(by));
             }
             Stage::Two { zone, other, middle, gap } => {
@@ -273,14 +280,15 @@ impl Gestures {
                 } else if by.length() > SLOP && !held {
                     // a flick, over before the interface could say what was under it
                     let axis = axis_of(by);
-                    let speed = by * axis / (now - since).max(1e-3) as f32;
+                    // it came in one piece: no flick is over in less than a twentieth of a second
+                    let speed = by * axis / (now - since).max(0.05) as f32;
                     out.extend([Out::Scroll { at: start, by: by * axis }, Out::ScrollEnd { at: start, speed }]);
                 } else {
                     out.extend(click(start, if held { PointerButton::Secondary } else { PointerButton::Primary }));
                 }
                 self.stage = Stage::Spent;
             }
-            Stage::Panning { start, axis, speed, time } => {
+            Stage::Panning { start, axis, speed, time, .. } => {
                 let speed = if cancelled || now - time > 0.08 { 0.0 } else { speed };
                 out.push(Out::ScrollEnd { at: start, speed: axis * speed });
                 self.stage = Stage::Spent;
@@ -295,7 +303,7 @@ impl Gestures {
                 out.push(button(at + offset, PointerButton::Primary, false, true));
                 self.stage = Stage::Spent;
             }
-            Stage::Scrubbing { speed, time } => {
+            Stage::Scrubbing { speed, time, .. } => {
                 out.push(Out::Fling(if cancelled || now - time > 0.08 { 0.0 } else { speed }));
                 self.stage = Stage::Spent;
             }
@@ -370,6 +378,10 @@ mod tests {
         // before the interface has drawn with the finger down, nothing is decided
         let early = run_on(Zone::Control, None, &[(0.0, 1, Start, (50.0, 50.0)), (0.01, 1, Move, (50.0, 90.0))]);
         assert!(buttons(&early).is_empty() && !early.iter().any(|o| matches!(o, Out::Scroll { .. })), "{early:?}");
+        // movements that arrive together say nothing about speed: the list moves and does not shoot off
+        let together = run(Zone::Control, &[(0.0, 1, Start, (50.0, 300.0)), (0.1, 1, Move, (50.0, 280.0)), (0.1, 1, Move, (50.0, 200.0)), (0.1, 1, Move, (50.0, 100.0)), (0.1, 1, End, (50.0, 100.0))]);
+        assert_eq!(together.iter().map(|o| if let Out::Scroll { by, .. } = o { by.y } else { 0.0 }).sum::<f32>(), -200.0);
+        assert!(matches!(together.last(), Some(Out::ScrollEnd { speed, .. }) if *speed == Vec2::ZERO), "{together:?}");
         // and a flick that is over by then moves the list
         let flick = run_on(Zone::Control, None, &[(0.0, 1, Start, (50.0, 50.0)), (0.01, 1, Move, (50.0, 90.0)), (0.03, 1, End, (50.0, 110.0))]);
         assert!(flick.contains(&Out::Scroll { at: pos2(50.0, 50.0), by: vec2(0.0, 60.0) }), "{flick:?}");

@@ -22,6 +22,8 @@ use gestures::{Gestures, Out, Zone, nearest_edge};
 /// How far beside a selected clip's edge a finger still takes the edge: with the edge in the
 /// middle, 48 points across.
 const EDGE_REACH: f32 = 24.0;
+/// The fastest a list runs on after a flick, in points a second.
+const FASTEST: f32 = 4000.0;
 /// The least height of a button a finger presses, in points (48 dp).
 const ROW: f32 = 48.0;
 /// How far beside a control a press still counts for it.
@@ -65,6 +67,11 @@ pub struct Touch {
     cool_res: Option<crate::state::PlaybackRes>,
     /// The frame in which the finger came down.
     down_frame: u64,
+    /// The fingers' own clock, and the time it was last set by. A frame that took long, as while a
+    /// clip is opened, moves it on by a tenth of a second only: the finger that swiped meanwhile did
+    /// not rest.
+    clock: f64,
+    clock_at: f64,
     /// A list that runs on after the finger let go: where, and how fast.
     coast: Option<(Pos2, Vec2)>,
     coast_told: f64,
@@ -101,6 +108,8 @@ impl Default for Touch {
             rate: 0.0,
             cool_res: None,
             down_frame: 0,
+            clock: 0.0,
+            clock_at: 0.0,
             coast: None,
             coast_told: 0.0,
             coast_frames: 0,
@@ -170,6 +179,9 @@ pub(crate) fn translate(app: &mut FilmcraftApp, ctx: &egui::Context, raw: &mut e
     }
     app.touch.frame = Some(frame);
     let now = raw.time.unwrap_or_else(|| ctx.input(|i| i.time));
+    app.touch.clock += (now - app.touch.clock_at).clamp(0.0, 0.1);
+    app.touch.clock_at = now;
+    let hand = app.touch.clock;
     let touched = app.touch.gestures.touching() || raw.events.iter().any(|e| matches!(e, Event::Touch { .. }));
     let mut events = std::mem::take(&mut app.touch.later);
     if app.touch.leave > 0 {
@@ -192,7 +204,7 @@ pub(crate) fn translate(app: &mut FilmcraftApp, ctx: &egui::Context, raw: &mut e
                         app.touch.leave = 0;
                         app.touch.down_frame = frame;
                     }
-                    let out = g.feed(now, id.0, phase, pos, |at| zone(app, ctx, at), |_, by| grabs(app, ctx, by));
+                    let out = g.feed(hand, id.0, phase, pos, |at| zone(app, ctx, at), |_, by| grabs(app, ctx, by));
                     app.touch.gestures = g;
                     act(app, now, out, &mut events);
                     if !app.touch.gestures.touching() && app.touch.coast.is_none() {
@@ -207,7 +219,7 @@ pub(crate) fn translate(app: &mut FilmcraftApp, ctx: &egui::Context, raw: &mut e
     } else {
         events.append(&mut raw.events);
     }
-    let out = app.touch.gestures.tick(now);
+    let out = app.touch.gestures.tick(hand);
     act(app, now, out, &mut events);
     coast(app, ctx, now, &mut events);
     raw.events = events;
@@ -215,7 +227,7 @@ pub(crate) fn translate(app: &mut FilmcraftApp, ctx: &egui::Context, raw: &mut e
     if !app.touch.later.is_empty() {
         ctx.request_repaint();
     }
-    if let Some(wait) = app.touch.gestures.wait(now) {
+    if let Some(wait) = app.touch.gestures.wait(hand) {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
     }
 }
@@ -257,6 +269,8 @@ fn act(app: &mut FilmcraftApp, now: f64, out: Vec<Out>, events: &mut Vec<Event>)
             Out::Twist { .. } => {}
             Out::Scroll { at, by } => scroll(events, at, by),
             Out::ScrollEnd { at, speed } => {
+                // no finger is faster, whatever the times of a slow frame say
+                let speed = speed * (FASTEST / speed.length().max(FASTEST));
                 if speed.length() > 80.0 {
                     (app.touch.coast, app.touch.coast_told, app.touch.coast_frames) = (Some((at, speed)), now, 0);
                 }
