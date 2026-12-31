@@ -240,7 +240,10 @@ def pick_files():
     # without access to files a clip is copied
     adb("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "deny")
     start()
-    tap(*CHOOSE_CLIPS)
+    # the start page has the saved project now where its place for clips was
+    Control().call("engine.execute", command="file.newProject", params={"force": True})
+    time.sleep(4)
+    tap(*IMPORT)
     press("Not now")
     find("City day.mp4")
     press("City day.mp4")
