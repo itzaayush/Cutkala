@@ -208,6 +208,46 @@ fn the_pages_fit_a_phone_and_a_tablet() {
     }
 }
 
+/// The start page is taller than a phone. A finger that moves on one of its cards moves the page and
+/// presses nothing; a tap on the same card presses it.
+#[test]
+fn one_finger_moves_a_page_and_a_tap_presses() {
+    use filmcraft_ui_egui::state::Mode;
+    let mut h = app(demo_session(), PHONE);
+    h.state_mut().ui.mode = Mode::Home;
+    for _ in 0..10 {
+        step(&mut h, |_| {});
+    }
+    let revision = h.state().session.revision;
+    // on the card for a new Reel
+    let card = pos2(110.0, 320.0);
+    finger(&mut h, 1, TouchPhase::Start, card);
+    let mut moved = 0.0;
+    for y in [300.0, 270.0, 240.0, 210.0] {
+        finger(&mut h, 1, TouchPhase::Move, pos2(110.0, y));
+        moved += h.ctx.input(|i| i.smooth_scroll_delta.y);
+    }
+    finger(&mut h, 1, TouchPhase::End, pos2(110.0, 210.0));
+    for _ in 0..6 {
+        step(&mut h, |_| {});
+    }
+    assert!(moved < -50.0, "the page follows the finger: {moved}");
+    assert_eq!((h.state().ui.mode, h.state().session.revision), (Mode::Home, revision), "nothing was pressed");
+    assert!(h.ctx.input(|i| i.pointer.latest_pos()).is_none(), "the pointer leaves with the finger");
+    save(&mut h, "phone-page-Home-scrolled");
+
+    let mut h = app(demo_session(), PHONE);
+    h.state_mut().ui.mode = Mode::Home;
+    for _ in 0..10 {
+        step(&mut h, |_| {});
+    }
+    tap(&mut h, card);
+    for _ in 0..6 {
+        step(&mut h, |_| {});
+    }
+    assert_eq!(h.state().ui.mode, Mode::Edit, "a tap starts the Reel");
+}
+
 /// A mouse on a computer without a touch screen is left alone.
 #[test]
 fn without_touch_the_layout_stays_the_computers() {

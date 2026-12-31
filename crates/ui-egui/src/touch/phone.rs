@@ -89,11 +89,18 @@ fn icons(ui: &mut Ui, name: &str, rects: &[(Rect, &'static str, &str, &'static s
     out.picked
 }
 
-/// A phone has its clips on the timeline: these go to its end, one after the other, each filling the frame.
+/// A phone has its clips on the timeline: these go to its end, one after the other, each filling the
+/// frame. Sound alone, as a song, goes to the end of the music's track.
 pub(crate) fn add_to_timeline(app: &mut FilmcraftApp, items: Vec<u64>) {
     use filmcraft_project::{ItemId, ItemKind};
-    let items: Vec<u64> = items.into_iter().filter(|i| app.session.project.item(ItemId(*i)).is_some_and(|item| matches!(item.kind, ItemKind::Media(_)))).collect();
-    if items.is_empty() {
+    let picture = |app: &FilmcraftApp, item: u64| match app.session.project.item(ItemId(item)).map(|item| &item.kind) {
+        Some(ItemKind::Media(media)) => Some(media.info.video.is_some()),
+        // a bin or a sequence stays where it is
+        _ => None,
+    };
+    let clips: Vec<u64> = items.iter().copied().filter(|i| picture(app, *i) == Some(true)).collect();
+    let sounds: Vec<u64> = items.iter().copied().filter(|i| picture(app, *i) == Some(false)).collect();
+    if clips.is_empty() && sounds.is_empty() {
         return;
     }
     if app.session.active_sequence().is_none()
@@ -102,16 +109,35 @@ pub(crate) fn add_to_timeline(app: &mut FilmcraftApp, items: Vec<u64>) {
         app.status(e.to_string());
         return;
     }
-    let end = app.session.active_sequence().map_or(0, |s| s.duration().0);
-    match app.session.execute("timeline.place", json!({"items": items, "track": "V1", "time": end})) {
-        Ok(placed) => {
-            // sound alone has no frame to fill
-            let _ = app.session.execute("clip.fillFrame", json!({"clips": placed["clips"]}));
-            let _ = app.session.execute("playhead.set", json!({"time": end}));
-            app.touch.sheet = None;
-            app.status(if items.len() == 1 { tl!("Added to the timeline").to_owned() } else { tlf!("{n} clips added to the timeline", n = items.len()) });
+    let mut failed = None;
+    if !clips.is_empty() {
+        let end = app.session.active_sequence().map_or(0, |s| s.duration().0);
+        match app.session.execute("timeline.place", json!({"items": clips, "track": "V1", "time": end})) {
+            Ok(placed) => {
+                let _ = app.session.execute("clip.fillFrame", json!({"clips": placed["clips"]}));
+                let _ = app.session.execute("playhead.set", json!({"time": end}));
+            }
+            Err(e) => failed = Some(e.to_string()),
         }
-        Err(e) => app.status(e.to_string()),
+    }
+    // the second track for sound is the music's, where there is one
+    let music = app.session.active_sequence().and_then(|s| {
+        let n = s.audio_tracks.len().min(2);
+        let track = s.audio_tracks.get(n.checked_sub(1)?)?;
+        Some((format!("A{n}"), track.items.iter().map(|item| item.end().0).max().unwrap_or(0)))
+    });
+    if let (false, Some((track, end))) = (sounds.is_empty(), music)
+        && let Err(e) = app.session.execute("timeline.place", json!({"items": sounds, "track": track, "time": end}))
+    {
+        failed = Some(e.to_string());
+    }
+    match failed {
+        Some(why) => app.status(why),
+        None => {
+            app.touch.sheet = None;
+            let n = clips.len() + sounds.len();
+            app.status(if n == 1 { tl!("Added to the timeline").to_owned() } else { tlf!("{n} clips added to the timeline", n = n) });
+        }
     }
 }
 
@@ -363,6 +389,34 @@ fn sheet(app: &mut FilmcraftApp, ui: &mut Ui, panel: PanelKind, rect: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A phone's sheet with the project's clips covers the timeline, so nothing can be dragged onto it.
+    #[test]
+    fn clips_go_to_the_end_of_the_timeline_and_nothing_else_does() {
+        fn ids(v: &serde_json::Value, out: &mut Vec<u64>) {
+            match v {
+                serde_json::Value::Object(m) => {
+                    out.extend(m.get("item").and_then(serde_json::Value::as_u64));
+                    m.values().for_each(|v| ids(v, out));
+                }
+                serde_json::Value::Array(a) => a.iter().for_each(|v| ids(v, out)),
+                _ => {}
+            }
+        }
+        let mut app = FilmcraftApp::new(Default::default(), &egui::Context::default());
+        app.session.execute("file.openDemoProject", json!({})).unwrap();
+        let mut all = Vec::new();
+        ids(&app.session.execute("project.inspect", json!({})).unwrap(), &mut all);
+        assert!(all.len() > 6, "{all:?}");
+        let end = app.session.active_sequence().unwrap().duration();
+        app.touch.sheet = Some(PanelKind::Project);
+        // bins and sequences among them stay where they are
+        add_to_timeline(&mut app, all);
+        let seq = app.session.active_sequence().unwrap();
+        assert!(seq.duration() > end, "{:?} {}", seq.duration(), app.ui.status);
+        assert_eq!((app.session.playhead(), app.touch.sheet), (end, None));
+        assert!(app.ui.status.contains("added to the timeline"), "{}", app.ui.status);
+    }
 
     /// The vivo X200 Pro is about 411 by 914 points: every part fits, none is on another, and the
     /// timeline keeps room for three tracks.
