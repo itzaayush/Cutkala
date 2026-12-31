@@ -169,7 +169,7 @@ These would make it a failure even if it works:
 ### 5.1 Entry points & first-time user flow
 
 - The `.apk` is downloaded from the download page in the device's browser and installed with one tap. Android asks once to allow installs from the browser.
-- The icon opens the start page: New Reel, New Story, Custom and recent projects, as on the computer.
+- The icon opens a short loading screen with the app's mark, and then the start page: New Reel, New Story, Custom and recent projects, as on the computer.
 - The first start explains file access in two sentences and opens Android's permission screen.
 - The first start also reads the device and sets the app's limits, in a few seconds.
 - A `.cutkala` file opened from a file manager starts the app with that project.
@@ -210,6 +210,14 @@ Gestures:
 | Drag with two fingers | Scroll the tracks | |
 | Pen | An exact finger. Hovering shows tips | The same |
 | Keyboard and mouse | As on Windows | As on Windows |
+
+Everywhere else, in lists, panels and pages:
+
+- One finger scrolls, and a flick runs on. A tap presses.
+- A slider, a colour wheel or a divider moves at once.
+- Holding until the device ticks picks up what can be dragged. Letting go without moving opens its menu.
+- The on-screen keyboard opens only when a text field is tapped.
+- On the phone, clips you import go straight to the end of the timeline, and a song to the music's track.
 
 ### 5.3 Advanced features & edge cases
 
