@@ -1,14 +1,17 @@
 # The download page: https://github.com/itzaayush/Cutkala/releases/latest
-# Takes the files that CI and Android built for the same commit of main and puts them on one release,
-# which anyone can download from without a GitHub account. Runs after each of the two; the second one
-# to finish finds both sets of files.
+# Puts the newest finished files of all three systems on one release, which anyone can download from
+# without a GitHub account. A system does not wait for the others: a fix for Android is up as soon as
+# the Android app is built and tested. A change of this file publishes the newest .apk at once.
 name: Download page
 
 on:
   workflow_run:
     workflows: [CI, Android]
     types: [completed]
+    branches: [main, android]
+  push:
     branches: [main]
+    paths: [".github/workflows/release.yml"]
 
 permissions:
   contents: write
@@ -21,35 +24,35 @@ concurrency:
 jobs:
   publish:
     name: Put the files on the download page
-    if: github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@v7
-        with: { ref: "${{ github.event.workflow_run.head_sha }}" }
+        with: { fetch-depth: 0 }
       - name: Collect the files
         run: |
           mkdir -p files
-          for workflow in ci.yml android.yml; do
-            run=$(gh run list --workflow "$workflow" --commit "$SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-            if [ -z "$run" ]; then
-              echo "::notice::$workflow has not finished for this commit yet. Its own end starts this again."
-              exit 0
-            fi
-            gh run download "$run" --dir "files/$workflow"
-          done
+          desktop=$(gh run list --workflow ci.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            android=$(gh api "repos/$GH_REPO/actions/artifacts?name=Cutkala-Android&per_page=1" --jq '.artifacts[0].workflow_run.id')
+          else
+            android=$(gh run list --workflow android.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          fi
+          gh run download "$desktop" --dir files/desktop
+          gh run download "$android" --name Cutkala-Android --dir files/android
+          sha=$(gh run view "$android" --json headSha --jq .headSha)
+          echo "SHA=$sha" >> "$GITHUB_ENV"
+          echo "::notice::Mac and Windows from run $desktop, Android from run $android ($sha)"
           mkdir -p page
           find files -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.zip' -o -name 'Cutkala.apk' \) -exec mv {} page/ \;
           ls -l page
           for f in Cutkala.dmg Cutkala-Setup.exe Cutkala-Portable.zip Cutkala.apk; do test -s "page/$f"; done
           (cd page && sha256sum -- * > SHA256SUMS.txt)
-          echo ready=1 >> "$GITHUB_ENV"
       - name: Publish
-        if: env.ready == '1'
         run: |
           version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
           tag="v$version-${SHA::7}"
