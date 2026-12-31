@@ -204,8 +204,7 @@ def pick_files():
     press("Beach walk.mp4")
     back_in_app()
     screenshot("picked.png")
-    c = Control()
-    has(c, f"{CAMERA}/Beach walk.mp4")
+    has(Control(), f"{CAMERA}/Beach walk.mp4")
 
     tap(*IMPORT)
     find("Night ride.mp4")
@@ -214,6 +213,7 @@ def pick_files():
     screenshot("picking several.png")
     press("Select")
     back_in_app()
+    c = Control()
     has(c, f"{CAMERA}/Night ride.mp4", f"{CAMERA}/City day.mp4")
 
     c.call("ui.menu.invoke", id="file.save")
@@ -230,8 +230,12 @@ def pick_files():
     time.sleep(5)
     leave_picker()
     back_in_app()
-    if c.call("engine.execute", command="state.inspect", params={}) is None:
-        finish("the app does not answer after a cancelled choice")
+    tap(*IMPORT)
+    time.sleep(5)
+    if in_app():
+        finish("the app takes no press after a cancelled choice")
+    leave_picker()
+    back_in_app()
 
     # without access to files a clip is copied
     adb("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "deny")
