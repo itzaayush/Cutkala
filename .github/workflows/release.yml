@@ -1,7 +1,8 @@
 # The download page: https://github.com/itzaayush/Cutkala/releases/latest
 # Puts the newest finished files of all three systems on one release, which anyone can download from
 # without a GitHub account. A system does not wait for the others: a fix for Android is up as soon as
-# the Android app is built and tested. A change of this file publishes the newest .apk at once.
+# the Android app is built and tested. A change of this file publishes the newest .apk at once, also one
+# whose test still runs.
 name: Download page
 
 on:

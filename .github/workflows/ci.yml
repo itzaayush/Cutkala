@@ -5,7 +5,7 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["**.md", "docs/**", ".github/workflows/release.yml"]
   pull_request:
   workflow_dispatch:
 

@@ -3,7 +3,7 @@ name: Android
 on:
   push:
     branches: [main, android]
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["**.md", "docs/**", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 permissions:
