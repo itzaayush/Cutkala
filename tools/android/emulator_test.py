@@ -238,8 +238,8 @@ def pick_files():
     leave_picker()
     back_in_app()
 
-    # without access to all files a clip is still read: where it is if Android lets this app read what
-    # was chosen, and from a copy if not
+    # without access to all files a clip is copied: Android lets the app read it where it is only
+    # until the app is closed
     adb("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "deny")
     start()
     # the start page has the saved project now where its place for clips was
@@ -250,11 +250,10 @@ def pick_files():
     find("City day.mp4")
     press("City day.mp4")
     back_in_app()
-    project = has(Control(), "City day.mp4", '"codec":"H.264')
-    copied = "Cutkala/Clips/City day.mp4" in project
+    has(Control(), "Clips/City day.mp4", '"codec":"H.264')
     screenshot("copied.png")
     adb("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "allow")
-    note("clips were chosen and saved with Android's picker. Without access to all files the clip was " + ("copied" if copied else "read where it is"))
+    note("clips were chosen, saved and copied with Android's picker")
     start()
 
 

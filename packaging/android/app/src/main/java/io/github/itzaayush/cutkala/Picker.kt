@@ -181,6 +181,21 @@ class Picker(private val activity: MainActivity) {
         return ways.mapNotNull { it() }.firstOrNull(::readable)
     }
 
+    /**
+     * Whether this app can still read `path` the next time it opens. Without access to all files,
+     * Android lets it read a chosen file where it is only for now: a project would open with its
+     * clips missing. Its own copies stay readable.
+     */
+    private fun lasting(path: String): Boolean {
+        if (Environment.isExternalStorageManager()) return true
+        val own = listOfNotNull(
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Cutkala").path,
+            activity.getExternalFilesDir(null)?.path,
+            activity.filesDir.path,
+        )
+        return own.any { path.startsWith("$it/") }
+    }
+
     private fun folderOf(link: Uri): String? {
         val path = if (link.authority == STORAGE) runCatching { onVolume(DocumentsContract.getTreeDocumentId(link)) }.getOrNull() else null
         if (path != null && File(path).canWrite()) return path
@@ -219,7 +234,7 @@ class Picker(private val activity: MainActivity) {
     @Volatile private var stop = false
 
     private fun files(links: List<Uri>): List<String> {
-        val found = links.map { it to fileOf(it) }
+        val found = links.map { it to fileOf(it)?.takeIf(::lasting) }
         val far = found.count { it.second == null }
         if (far == 0) return found.mapNotNull { it.second }
         stop = false
