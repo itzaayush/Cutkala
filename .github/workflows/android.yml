@@ -22,6 +22,23 @@ defaults:
     shell: bash
 
 jobs:
+  # The long build compiles the Kotlin last. This says in three minutes whether it compiles at all.
+  kotlin:
+    name: Check the Android side
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - name: Get Gradle
+        run: bash tools/android/gradle.sh
+      - name: Compile the Kotlin
+        run: cd packaging/android && gradle --no-daemon --console=plain compileDeviceReleaseKotlin 2>&1 | tee ../../build.log
+      - name: Say what failed
+        if: failure()
+        run: bash tools/android/annotate.sh build.log
+
   app:
     name: Build the Android app
     runs-on: ubuntu-latest

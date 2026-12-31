@@ -17,7 +17,10 @@ The Android app is the same editor as on Mac and Windows, with the same project 
 | The edge of a selected clip | Drag | Trim it. Your finger can be a little beside the edge |
 | Picture | Pinch or turn with two fingers | Size or turn the selected layer |
 | Picture of a 360 clip | Drag, or pinch | Look around, or see it wider or closer |
-| Anywhere else | Hold | The menu a right click gives on a computer |
+| A list or a panel | Drag | It scrolls, and runs on after a flick |
+| A slider, a colour wheel, a divider | Drag | It moves at once |
+| Anything that can be dragged, as a clip in the project | Hold until it ticks, then drag | You pick it up |
+| Anywhere else | Hold until it ticks, then let go | The menu a right click gives on a computer |
 
 Android's Back closes what is open. Twice leaves Cutkala.
 
@@ -25,7 +28,7 @@ A keyboard works with the same [shortcuts](../../README.md#keyboard-shortcuts) a
 
 ## On a phone
 
-A phone shows one thing at a time: the picture, the timeline, and a row of tools at the bottom. Slide the row to see every tool. A tool opens in a sheet over the timeline, and **✕** closes it. Turn the phone on its side for a wider timeline.
+A phone shows one thing at a time: the picture, the timeline, and a row of tools at the bottom. Slide the row to see every tool. A tool opens in a sheet over the timeline, and **✕** closes it. Clips you import go straight to the end of the timeline. To use a clip of the project again, open **Media**, tap it and choose **Add to timeline**. Turn the phone on its side for a wider timeline.
 
 ## Your files
 

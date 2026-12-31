@@ -363,6 +363,12 @@ def main():
         finish("nothing is drawn at a phone's size")
     if not adb("shell", "pidof", APP, check=False).strip():
         finish("the app closed")
+    # one finger moves the start page, which is taller than a phone
+    adb("shell", "input", "swipe", "540", "1700", "540", "700", "350")
+    time.sleep(12)
+    screenshot("phone scrolled.png")
+    if (OUT / "phone scrolled.png").read_bytes() == (OUT / "phone.png").read_bytes():
+        finish("one finger does not move the start page")
     finish(None)
 
 
