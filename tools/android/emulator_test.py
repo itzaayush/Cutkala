@@ -295,6 +295,18 @@ def main():
     if json.dumps(where()) == before:
         finish("a finger on the timeline moved nothing")
 
+    # one finger on a list moves the list, and presses nothing in it
+    clear_the_way()
+    screenshot("list.png")
+    edits = json.dumps(where())
+    adb("shell", "input", "swipe", *(str(int(n)) for n in (width * 0.47, height * 0.47, width * 0.47, height * 0.32, 400)))
+    time.sleep(12)
+    screenshot("list moved.png")
+    if (OUT / "list moved.png").read_bytes() == (OUT / "list.png").read_bytes():
+        finish("one finger does not move a list")
+    if json.dumps(where()) != edits:
+        finish("a finger that moved a list pressed something in it")
+
     # typing: a tap in the Project panel's search field, then letters
     clear_the_way()
     adb("shell", "input", "tap", str(int(width * 0.086)), str(int(height * 0.168)))
@@ -352,10 +364,11 @@ def main():
             finish("the app closed when the screen turned while it opened")
     screenshot("turned.png")
 
-    # a phone's size
+    # a phone's size in points, with a quarter of its pixels: without a graphics chip a frame of all
+    # of them takes eight seconds and is dropped, so that no picture shows what a finger did
     adb("shell", "am", "force-stop", APP)
-    adb("shell", "wm", "size", "1080x2340")
-    adb("shell", "wm", "density", "420")
+    adb("shell", "wm", "size", "540x1170")
+    adb("shell", "wm", "density", "210")
     # with a camera in the screen
     adb("shell", "cmd", "overlay", "enable", "com.android.internal.display.cutout.emulation.tall", check=False)
     adb("shell", "settings", "put", "system", "user_rotation", "0")
@@ -363,13 +376,13 @@ def main():
     adb("shell", "am", "start", "-W", "-n", f"{APP}/io.github.itzaayush.cutkala.MainActivity")
     time.sleep(25)
     screenshot("phone.png")
-    if (OUT / "phone.png").stat().st_size < 60_000:
+    if (OUT / "phone.png").stat().st_size < 20_000:
         finish("nothing is drawn at a phone's size")
     if not adb("shell", "pidof", APP, check=False).strip():
         finish("the app closed")
     # one finger moves the start page, which is taller than a phone
-    adb("shell", "input", "swipe", "540", "1700", "540", "700", "350")
-    time.sleep(12)
+    adb("shell", "input", "swipe", "270", "850", "270", "350", "350")
+    time.sleep(15)
     screenshot("phone scrolled.png")
     if (OUT / "phone scrolled.png").read_bytes() == (OUT / "phone.png").read_bytes():
         finish("one finger does not move the start page")
