@@ -140,14 +140,8 @@ impl FilmcraftApp {
         if items.is_empty() {
             return;
         }
-        match self.session.execute("timeline.place", json!({"items": items, "track": "V1", "time": 0})) {
-            Ok(placed) => {
-                // sound alone has no frame to fill
-                let _ = self.session.execute("clip.fillFrame", json!({"clips": placed["clips"]}));
-                let _ = self.session.execute("playhead.set", json!({"seconds": 0}));
-            }
-            Err(e) => self.status(e.to_string()),
-        }
+        // pictures on the first track, a song on the music's
+        crate::touch::phone::add_to_timeline(self, items);
     }
 
     pub fn file_dialog(&mut self, ctx: &egui::Context, id: &str, params: &Value) -> Result<Value, String> {
