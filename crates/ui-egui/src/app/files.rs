@@ -63,6 +63,10 @@ fn import_picked(app: &mut FilmcraftApp, picked: Picked, bin: Option<Value>) {
             }
             app.ui.status = tlf!("Imported {n} preset(s)", n = presets.len());
         }
+        // a phone has no Project panel in view: show where the clips are
+        if app.touch.phone_now {
+            app.touch.sheet = Some(crate::dock::PanelKind::Project);
+        }
     }
     report(app, r);
 }

@@ -1,7 +1,7 @@
 //! Cutkala on Android: the desktop app's engine and interface in a GameActivity.
 //!
 //! What the desktop app gets from the system comes from here: files and message boxes from
-//! Cutkala's own ([`dialogs`]), the on-screen keyboard, permissions, sharing and the export
+//! Android's own ([`dialogs`]), the on-screen keyboard, permissions, sharing and the export
 //! notification from a small Kotlin class ([`java`]), decoding and encoding from the device's chip
 //! (`filmcraft_platform::mediacodec`). On other systems this crate is empty.
 #![cfg(target_os = "android")]
@@ -275,7 +275,7 @@ impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.app.ui(ui, frame);
         let ctx = ui.ctx().clone();
-        self.dialogs.show(&ctx);
+        self.dialogs.run(&ctx);
         let field = if ctx.egui_wants_keyboard_input() { ctx.memory(|m| m.focused()) } else { None };
         self.field_at = field.and_then(|id| ctx.read_response(id)).map(|r| r.rect);
         // a tap in the field brings a keyboard back that was closed with Back

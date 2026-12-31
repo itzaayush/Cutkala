@@ -1,56 +1,46 @@
-//! Answers the app's file dialogs and message boxes with Cutkala's own.
+//! Answers the app's file dialogs and message boxes with Android's own (`Picker.kt`).
+//!
+//! They must be windows of their own. While a file dialog is open the app drops the input of its
+//! window (`FilmcraftApp::dialog_holds_input`), so nothing drawn inside it could be pressed.
 
-use filmcraft_ui_egui::file_browser::{Ask, FileBrowser, Pick, Place, message_box};
-use rfd::android::{self, FileRequest, MessageRequest, Request};
+use rfd::android::{self, FileRequest, MessageRequest, Pick, Request};
 use rfd::{MessageButtons, MessageDialogResult};
 
+use crate::java;
+
 enum Open {
-    Files(Box<FileBrowser>, FileRequest),
-    Message(MessageRequest),
+    Files(FileRequest),
+    Message(MessageRequest, Vec<MessageDialogResult>),
 }
 
 #[derive(Default)]
 pub struct Dialogs {
     open: Option<Open>,
-    /// The file dialog opened before Android let the app see files.
-    blind: bool,
 }
 
-/// The camera folder, DJI's downloads, Cutkala's own folders and the drives that are plugged in.
-fn places() -> Vec<Place> {
-    let main = "/storage/emulated/0";
-    let mut list = vec![
-        ("Camera".to_owned(), format!("{main}/DCIM/Camera")),
-        ("DJI".to_owned(), format!("{main}/DCIM/DJI Album")),
-        ("DJI Mimo".to_owned(), format!("{main}/DJI/dji.mimo")),
-        ("Projects".to_owned(), format!("{main}/Documents/Cutkala")),
-        ("Exports".to_owned(), format!("{main}/Movies/Cutkala")),
-        ("Downloads".to_owned(), format!("{main}/Download")),
-        ("Device".to_owned(), main.to_owned()),
-    ];
-    list.extend(crate::java::drives());
-    list.into_iter().map(|(name, path)| Place { name, path: path.into() }).filter(|p| p.path.is_dir()).collect()
+/// The endings to offer. Only the first filter counts: a second one is "All files", for systems that
+/// let the user switch.
+fn endings(r: &FileRequest) -> Vec<String> {
+    let first = r.filters.first().map(|(_, e)| e.iter().map(|e| e.trim_start_matches('.').to_lowercase()).collect::<Vec<_>>()).unwrap_or_default();
+    if first.iter().any(|e| e == "*") { Vec::new() } else { first }
 }
 
-fn browser(r: &FileRequest) -> FileBrowser {
-    let pick = match r.pick {
-        android::Pick::File => Pick::File,
-        android::Pick::Files => Pick::Files,
-        android::Pick::Folder => Pick::Folder,
-        android::Pick::Folders => Pick::Folders,
-        android::Pick::Save => Pick::Save,
+fn ask(r: &FileRequest) -> bool {
+    let kind = match r.pick {
+        Pick::File => 0,
+        Pick::Files => 1,
+        Pick::Folder | Pick::Folders => 2,
+        Pick::Save => 3,
     };
-    let places = places();
-    // a new project or video goes where any file manager finds it
-    let home = |name: &str| places.iter().find(|p| p.name == name).map(|p| p.path.clone());
-    let video = r.filters.iter().any(|(_, e)| e.iter().any(|e| matches!(e.as_str(), "mp4" | "mov")));
-    let folder = r.folder.clone().filter(|f| f.is_dir()).or_else(|| match pick {
-        Pick::Save => home(if video { "Exports" } else { "Projects" }),
-        _ => None,
-    });
-    let endings = r.filters.iter().flat_map(|(_, e)| e.iter().map(|e| e.trim_start_matches('.').to_lowercase())).collect();
-    let title = r.title.clone().unwrap_or_else(|| if pick == Pick::Save { "Save" } else { "Open" }.into());
-    FileBrowser::new(Ask { pick, title, folder, file_name: r.file_name.clone().unwrap_or_default(), endings }, places)
+    let endings = endings(r);
+    // projects and videos have a folder of their own; clips are where the picker was last
+    let own = match endings.first().map(String::as_str) {
+        Some("cutkala") => "/storage/emulated/0/Documents/Cutkala",
+        _ if r.pick == Pick::Save => "/storage/emulated/0/Movies/Cutkala",
+        _ => "",
+    };
+    let folder = r.folder.as_ref().filter(|f| f.is_dir()).map_or_else(|| own.to_owned(), |f| f.to_string_lossy().into_owned());
+    java::pick(kind, &folder, r.file_name.as_deref().unwrap_or_default(), &endings.join(","))
 }
 
 /// Labels and results of a message box's buttons, the main one first.
@@ -69,52 +59,35 @@ fn buttons(b: &MessageButtons) -> Vec<(String, MessageDialogResult)> {
 }
 
 impl Dialogs {
-    pub fn show(&mut self, ctx: &egui::Context) {
-        if self.open.is_none() {
-            self.open = android::take_request().map(|r| match r {
-                Request::File(f) => {
-                    self.blind = !crate::java::file_access();
-                    if self.blind {
-                        crate::java::ask_file_access();
-                    }
-                    Open::Files(Box::new(browser(&f)), f)
-                }
-                Request::Message(m) => Open::Message(m),
-            });
-            if self.open.is_some() {
-                ctx.request_repaint();
-            }
-        }
-        if self.blind {
-            if let Some(Open::Files(b, request)) = &mut self.open
-                && crate::java::file_access()
-            {
-                **b = browser(request);
-                self.blind = false;
-            }
-            ctx.request_repaint_after(std::time::Duration::from_millis(500));
-        }
+    /// Show what the app has asked for, and pass on what was answered. A request that is dropped
+    /// counts as cancelled.
+    pub fn run(&mut self, ctx: &egui::Context) {
         match self.open.take() {
-            Some(Open::Files(mut b, request)) => match b.show(ctx) {
-                Some(paths) => {
-                    self.blind = false;
-                    request.answer(paths);
-                    ctx.request_repaint();
-                }
-                None => self.open = Some(Open::Files(b, request)),
-            },
-            Some(Open::Message(m)) => {
-                let all = buttons(&m.buttons);
-                let labels: Vec<&str> = all.iter().map(|(l, _)| l.as_str()).collect();
-                match message_box(ctx, &m.title, &m.description, &labels).and_then(|i| all.get(i)) {
-                    Some((_, result)) => {
-                        m.answer(result.clone());
-                        ctx.request_repaint();
+            None => {
+                self.open = match android::take_request() {
+                    Some(Request::File(f)) => ask(&f).then_some(Open::Files(f)),
+                    Some(Request::Message(m)) => {
+                        let (labels, results): (Vec<_>, Vec<_>) = buttons(&m.buttons).into_iter().unzip();
+                        java::message(&m.title, &m.description, &labels.join("\n")).then_some(Open::Message(m, results))
                     }
-                    None => self.open = Some(Open::Message(m)),
-                }
+                    None => return,
+                };
             }
-            None => {}
+            Some(Open::Files(request)) => match java::take_picked() {
+                Some(paths) => request.answer(Some(paths)),
+                None => self.open = Some(Open::Files(request)),
+            },
+            Some(Open::Message(request, results)) => match java::take_answered() {
+                Some(button) => {
+                    if let Some(result) = usize::try_from(button).ok().and_then(|b| results.into_iter().nth(b)) {
+                        request.answer(result);
+                    }
+                }
+                None => self.open = Some(Open::Message(request, results)),
+            },
+        }
+        if self.open.is_none() {
+            ctx.request_repaint();
         }
     }
 }

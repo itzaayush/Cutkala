@@ -101,6 +101,12 @@ fn mode_switch(app: &mut FilmcraftApp, ui: &mut egui::Ui, project_open: bool) {
     if let Some(at) = out.picked {
         match MODES[at] {
             Mode::Home => app.ui.mode = Mode::Home,
+            // a finger gets the system's picker instead of the page made for a mouse
+            Mode::Import if app.touch.on => {
+                if let Err(e) = crate::menus::invoke(app, ui.ctx(), "file.import", serde_json::json!({})) {
+                    app.status(e);
+                }
+            }
             // `set_mode` stops the transports before Export, which only previews
             mode => app.set_mode(mode),
         }

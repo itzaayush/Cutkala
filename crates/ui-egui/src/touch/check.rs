@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use serde_json::{Value, json};
 
 use crate::FilmcraftApp;
-use crate::file_browser::ROW;
+use super::ROW;
 
 const SETTLE: f64 = 3.0;
 const PLAY: f64 = 20.0;

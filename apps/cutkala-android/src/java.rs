@@ -15,6 +15,9 @@ static CTX: OnceLock<egui::Context> = OnceLock::new();
 static APP: Mutex<Option<AndroidApp>> = Mutex::new(None);
 static INSETS: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 static LEFT: AtomicBool = AtomicBool::new(false);
+static PICKED: AtomicBool = AtomicBool::new(false);
+/// The button of a message box; the smallest number while there is no answer.
+static ANSWERED: AtomicI32 = AtomicI32::new(i32::MIN);
 static BACK: AtomicBool = AtomicBool::new(false);
 static KEYBOARD: AtomicI32 = AtomicI32::new(0);
 static TYPED: Mutex<Vec<Typed>> = Mutex::new(Vec::new());
@@ -130,22 +133,41 @@ pub fn open_link(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn file_access() -> bool {
-    with("fileAccess", |env, a| env.call_method(a, JNIString::new("fileAccess"), jni::jni_sig!("()Z"), &[])?.z()).unwrap_or(false)
+/// Open Android's file picker (`Picker.kt` has the kinds). False: it could not be asked.
+pub fn pick(kind: i32, folder: &str, name: &str, endings: &str) -> bool {
+    PICKED.store(false, Relaxed);
+    with("pick", |env, a| {
+        let (folder, name, endings) = (env.new_string(folder)?, env.new_string(name)?, env.new_string(endings)?);
+        let args = [JValue::Int(kind), JValue::Object(&folder), JValue::Object(&name), JValue::Object(&endings)];
+        env.call_method(a, JNIString::new("pick"), jni::jni_sig!("(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"), &args).map(|_| ())
+    })
+    .is_some()
 }
 
-pub fn ask_file_access() {
-    call("askFileAccess");
+/// The picker's answer, once: no paths when nothing was chosen.
+pub fn take_picked() -> Option<Vec<std::path::PathBuf>> {
+    PICKED.swap(false, Relaxed).then(|| ask_text("takePicked").lines().filter(|l| !l.is_empty()).map(Into::into).collect())
+}
+
+/// Show a message box with `buttons`, the main one first. False: it could not be shown.
+pub fn message(title: &str, text: &str, buttons: &str) -> bool {
+    ANSWERED.store(i32::MIN, Relaxed);
+    with("message", |env, a| {
+        let (title, text, buttons) = (env.new_string(title)?, env.new_string(text)?, env.new_string(buttons)?);
+        let args = [JValue::Object(&title), JValue::Object(&text), JValue::Object(&buttons)];
+        env.call_method(a, JNIString::new("message"), jni::jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"), &args).map(|_| ())
+    })
+    .is_some()
+}
+
+/// The number of the button pressed, once; -1 for Android's Back.
+pub fn take_answered() -> Option<i32> {
+    Some(ANSWERED.swap(i32::MIN, Relaxed)).filter(|b| *b != i32::MIN)
 }
 
 /// Model, system, chip and memory, for the log and the check's report.
 pub fn device() -> String {
     ask_text("device")
-}
-
-/// Drives plugged in at USB: name and folder.
-pub fn drives() -> Vec<(String, String)> {
-    ask_text("drives").lines().filter_map(|l| l.split_once('\t')).map(|(n, p)| (n.to_owned(), p.to_owned())).collect()
 }
 
 pub fn keyboard(show: bool) {
@@ -359,6 +381,18 @@ extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeKeyboard(
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeOpened(_: Raw, _: Raw) {
     OPENED.store(true, Relaxed);
+    wake();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativePicked(_: Raw, _: Raw) {
+    PICKED.store(true, Relaxed);
+    wake();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_itzaayush_cutkala_MainActivity_nativeAnswered(_: Raw, _: Raw, button: i32) {
+    ANSWERED.store(button, Relaxed);
     wake();
 }
 

@@ -1242,6 +1242,7 @@ fn route_command(
             app.ui.mode = Mode::Home;
             return Ok(Value::Null);
         }
+        "mode.import" if app.touch.on => return invoke(app, ctx, "file.import", json!({})),
         "mode.import" => {
             app.ui.mode = Mode::Import;
             return Ok(Value::Null);

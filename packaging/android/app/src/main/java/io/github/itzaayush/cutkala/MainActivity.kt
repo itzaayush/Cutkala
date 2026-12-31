@@ -14,12 +14,9 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
-import android.os.storage.StorageManager
-import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -115,41 +112,41 @@ class MainActivity : GameActivity() {
 
     private fun take(intent: Intent?) {
         val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
-        opened = if (uri.scheme == "file") uri.path else pathOf(uri)
-    }
-
-    /** The file behind a file manager's link, when it says where it is. */
-    private fun pathOf(uri: Uri): String? {
-        val last = Uri.decode(uri.lastPathSegment ?: return null)
-        val tail = last.substringAfter("primary:", "")
-        val main = Environment.getExternalStorageDirectory()
-        return sequenceOf(uri.path, last, if (tail.isEmpty()) null else "$main/$tail", "$main/" + uri.path.orEmpty().substringAfter("/external_files/", ""))
-            .filterNotNull().firstOrNull { File(it).isFile }
+        opened = picker.fileOf(uri)
+        if (opened == null) Toast.makeText(this, "Open it from Cutkala: choose Open Project", Toast.LENGTH_LONG).show()
     }
 
     fun takeOpened(): String = opened.orEmpty().also { opened = null }
 
     // ---- files ------------------------------------------------------------------------------------
 
-    fun fileAccess(): Boolean = Environment.isExternalStorageManager()
+    private val picker = Picker(this)
+    @Volatile private var pickedPaths = ""
 
-    fun askFileAccess() = runOnUiThread {
-        AlertDialog.Builder(this)
-            .setTitle("Let Cutkala reach your clips")
-            .setMessage("Cutkala edits your videos where they are, also on a USB drive, and saves projects and Reels in folders you can find. For that Android asks you to allow access to all files. Nothing leaves this device: Cutkala has no network permission.")
-            .setPositiveButton("Continue") { _, _ ->
-                val page = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
-                runCatching { startActivity(page) }.onFailure { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
-            }
-            .setNegativeButton("Not now", null)
-            .show()
+    /** 0 one file, 1 files, 2 a folder, 3 a file to save to. The answer comes with nativePicked. */
+    fun pick(kind: Int, folder: String, name: String, endings: String) = runOnUiThread { picker.pick(kind, folder, name, endings) }
+
+    fun picked(paths: List<String>) {
+        pickedPaths = paths.joinToString("\n")
+        nativePicked()
     }
 
-    /** One line for each plugged-in drive: its name, a tab, its folder. */
-    fun drives(): String = getSystemService(StorageManager::class.java).storageVolumes
-        .filter { !it.isPrimary && it.state == Environment.MEDIA_MOUNTED }
-        .mapNotNull { v -> v.directory?.let { "${v.getDescription(this).replace('\t', ' ')}\t$it" } }
-        .joinToString("\n")
+    /** One path a line. Empty when nothing was chosen. */
+    fun takePicked(): String = pickedPaths.also { pickedPaths = "" }
+
+    override fun onResume() {
+        super.onResume()
+        picker.backFromSettings()
+    }
+
+    /** `buttons` one a line, the main one first. The answer is its number, or -1 for Back. */
+    fun message(title: String, text: String, buttons: String) = runOnUiThread {
+        val names = buttons.split('\n')
+        val box = AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton(names[0]) { _, _ -> nativeAnswered(0) }
+        if (names.size > 1) box.setNegativeButton(names.last()) { _, _ -> nativeAnswered(names.size - 1) }
+        if (names.size > 2) box.setNeutralButton(names[1]) { _, _ -> nativeAnswered(1) }
+        box.setOnCancelListener { nativeAnswered(-1) }.show()
+    }
 
     fun device(): String {
         val memory = ActivityManager.MemoryInfo().also { getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
@@ -377,6 +374,8 @@ class MainActivity : GameActivity() {
         @JvmStatic external fun nativeInsets(left: Int, top: Int, right: Int, bottom: Int)
         @JvmStatic external fun nativeLeft()
         @JvmStatic external fun nativeOpened()
+        @JvmStatic external fun nativePicked()
+        @JvmStatic external fun nativeAnswered(button: Int)
         @JvmStatic external fun nativeCancelExport()
         @JvmStatic external fun nativeMouse(what: Int, x: Float, y: Float, a: Float, b: Float)
 

@@ -1,5 +1,5 @@
-//! Android has no file dialogs an app can open by path: the requests wait here for the app, which
-//! shows its own file browser and message boxes. Added for Cutkala; not part of upstream rfd.
+//! Android's file picker belongs to the app's activity: the requests wait here for the app, which
+//! opens it, and answers with the files behind the links it gives. Added for Cutkala; not part of upstream rfd.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;

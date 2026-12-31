@@ -22,6 +22,8 @@ use gestures::{Gestures, Out, Zone, nearest_edge};
 /// How far beside a selected clip's edge a finger still takes the edge: with the edge in the
 /// middle, 48 points across.
 const EDGE_REACH: f32 = 24.0;
+/// The least height of a button a finger presses, in points (48 dp).
+const ROW: f32 = 48.0;
 /// How far beside a control a press still counts for it.
 const REACH: f32 = 14.0;
 /// A window narrower than this, or lower than [`LOW`], gets the phone's layout.
