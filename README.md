@@ -290,7 +290,7 @@ You need Android 13 or later. For 4K, use a device with a fast chip and at least
 
 1. **Download** [`Cutkala.apk`](https://github.com/itzaayush/Cutkala/releases/latest/download/Cutkala.apk) in the browser on your device.
 2. **Install.** Open the download. The first time, Android asks whether your browser may install apps. Allow it, go back and choose **Install**.
-3. **Open** Cutkala. When you choose your first clips, Android asks you to allow access to your files. The app has no network permission.
+3. **Open** Cutkala. Choose clips with Android's own file picker. The first time, Android asks you to allow access to files, so that Cutkala can edit your clips where they are. The app has no network permission.
 4. **Check your device.** At the bottom of the start page, choose **Check this device** and pick a clip. In about ten minutes you see how well your tablet or phone plays, scrubs and exports.
 
 To update, install the newest `Cutkala.apk` over the old one. To remove Cutkala, hold its icon and choose **Uninstall**. Your projects stay in `Documents/Cutkala`, and your videos in `Movies/Cutkala`.

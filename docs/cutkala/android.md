@@ -29,7 +29,8 @@ A phone shows one thing at a time: the picture, the timeline, and a row of tools
 
 ## Your files
 
-- **Clips** stay where they are, also on a USB drive. The file list has shortcuts to the camera, DJI's folders, Download and the drives you plug in.
+- **Choosing files** opens Android's own file picker, as in other apps. Hold a clip to choose several, then press **Select**. The menu at its top left has your videos, folders, USB drives and cloud drives.
+- **Clips** stay where they are, also on a USB drive. A clip from a cloud drive is copied to `Documents/Cutkala/Clips` first. So is every clip if you do not allow access to files.
 - **Projects** are saved in `Documents/Cutkala`.
 - **Videos** go to `Movies/Cutkala`, and the Gallery shows them.
 - An export continues while you use another app. A notification shows how far it is and has a **Cancel** button. When it is done, choose **Share** to send it to Instagram. Swiping Cutkala away in the list of recent apps stops the export. With several videos in the queue, the next one starts when Cutkala is on the screen.
@@ -51,5 +52,6 @@ Cutkala first shows the interface at a lower screen rate, then makes the preview
 | Captions, and finding people in Remove Background | They need a file the first time. The app has no network permission, so your browser downloads the file. When it is finished, come back and choose the button again. Cutkala checks the file and takes it from Download |
 | Remove Background | Keeps people only, as on Windows |
 | 8K, and 4K at 120 frames a second | Depends on the chip in your device. If playback is not smooth, set the preview to 1/4 |
+| The Import page | **Import** opens Android's file picker |
 | Dropping files on the window | Use **Import** |
 | Updates | Install the newest `Cutkala.apk` over the old one. The app does not look for updates |
