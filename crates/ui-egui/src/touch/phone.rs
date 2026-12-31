@@ -89,6 +89,32 @@ fn icons(ui: &mut Ui, name: &str, rects: &[(Rect, &'static str, &str, &'static s
     out.picked
 }
 
+/// A phone has its clips on the timeline: these go to its end, one after the other, each filling the frame.
+pub(crate) fn add_to_timeline(app: &mut FilmcraftApp, items: Vec<u64>) {
+    use filmcraft_project::{ItemId, ItemKind};
+    let items: Vec<u64> = items.into_iter().filter(|i| app.session.project.item(ItemId(*i)).is_some_and(|item| matches!(item.kind, ItemKind::Media(_)))).collect();
+    if items.is_empty() {
+        return;
+    }
+    if app.session.active_sequence().is_none()
+        && let Err(e) = app.session.execute("file.newSequence", json!({"name": "Reel", "width": 1080, "height": 1920, "fps": 30, "video": 4, "audio": 2}))
+    {
+        app.status(e.to_string());
+        return;
+    }
+    let end = app.session.active_sequence().map_or(0, |s| s.duration().0);
+    match app.session.execute("timeline.place", json!({"items": items, "track": "V1", "time": end})) {
+        Ok(placed) => {
+            // sound alone has no frame to fill
+            let _ = app.session.execute("clip.fillFrame", json!({"clips": placed["clips"]}));
+            let _ = app.session.execute("playhead.set", json!({"time": end}));
+            app.touch.sheet = None;
+            app.status(if items.len() == 1 { tl!("Added to the timeline").to_owned() } else { tlf!("{n} clips added to the timeline", n = items.len()) });
+        }
+        Err(e) => app.status(e.to_string()),
+    }
+}
+
 fn run(app: &mut FilmcraftApp, ctx: &egui::Context, command: &str) {
     if let Err(e) = crate::menus::invoke(app, ctx, command, json!({})) {
         app.status(e);
@@ -313,10 +339,21 @@ fn sheet(app: &mut FilmcraftApp, ui: &mut Ui, panel: PanelKind, rect: Rect) {
         brush.text(pos2(head.left() + 16.0, head.center().y), Align2::LEFT_CENTER, &title, brush.font(TypeRole::Title, Weight::Semibold), c.text.normal, head.width() - PRESS - 24.0);
         let button = Rect::from_min_size(pos2(head.right() - PRESS, head.top()), vec2(PRESS, PRESS));
         close |= icons(ui, &title, &[(button, "close", tl!("Close"), "phone.sheet.close", true)]).is_some();
-        let body = Rect::from_min_max(pos2(rect.left(), head.bottom()), rect.max);
+        // the clips of the project get a button that puts them on the timeline, which the sheet covers
+        let add = panel == PanelKind::Project;
+        let body = Rect::from_min_max(pos2(rect.left(), head.bottom()), pos2(rect.right(), rect.bottom() - if add { PRESS + 16.0 } else { 0.0 }));
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt(("phone-sheet-body", panel.title())));
         inner.set_clip_rect(body);
         panels::show(app, &mut inner, panel, body);
+        if add {
+            let chosen: Vec<u64> = app.session.state.project_selection.iter().map(|item| item.0).collect();
+            let bar = Rect::from_min_max(pos2(rect.left() + 12.0, body.bottom() + 8.0), pos2(rect.right() - 12.0, rect.bottom() - 8.0));
+            let label = if chosen.is_empty() { tl!("Tap a clip, then add it to the timeline") } else { tl!("Add to timeline") };
+            let mut at = ui.new_child(egui::UiBuilder::new().max_rect(bar).id_salt("phone-sheet-add"));
+            if at.add_enabled(!chosen.is_empty(), egui::Button::new(egui::RichText::new(label).strong()).min_size(bar.size())).clicked() {
+                add_to_timeline(app, chosen);
+            }
+        }
     });
     if close {
         app.touch.sheet = None;

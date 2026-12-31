@@ -63,9 +63,10 @@ fn import_picked(app: &mut FilmcraftApp, picked: Picked, bin: Option<Value>) {
             }
             app.ui.status = tlf!("Imported {n} preset(s)", n = presets.len());
         }
-        // a phone has no Project panel in view: show where the clips are
+        // a phone has no room for the Project panel beside the timeline: the clips go onto it
         if app.touch.phone_now {
-            app.touch.sheet = Some(crate::dock::PanelKind::Project);
+            let items = v.get("items").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
+            crate::touch::phone::add_to_timeline(app, items);
         }
     }
     report(app, r);

@@ -174,6 +174,11 @@ pub fn keyboard(show: bool) {
     call(if show { "showKeyboard" } else { "hideKeyboard" });
 }
 
+/// The editor has drawn itself: the loading screen goes.
+pub fn ready() {
+    call("ready");
+}
+
 /// A short tick under the finger: something was picked up.
 pub fn buzz() {
     call("buzz");

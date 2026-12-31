@@ -131,6 +131,10 @@ impl ApplicationHandler<eframe::UserEvent> for FromTheFirstWindow<'_> {
     }
 }
 
+/// The text field that is typed in, as the last pass left it: its id, and where it is. Only a text
+/// field asks for the keyboard: a button or a clip that was pressed has the focus too, and must not.
+static FIELD: std::sync::Mutex<Option<(egui::Id, egui::Rect)>> = std::sync::Mutex::new(None);
+
 /// Only [`java::keyboard`] asks for a keyboard. egui's own request would open a second one, whose
 /// text winit does not pass on.
 struct NoKeyboardOfItsOwn;
@@ -141,7 +145,8 @@ impl egui::Plugin for NoKeyboardOfItsOwn {
     }
 
     fn output_hook(&mut self, _: &egui::Context, output: &mut egui::FullOutput) {
-        output.platform_output.ime = None;
+        let field = output.platform_output.ime.take().map(|ime| (ime.owner, ime.rect));
+        *FIELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = field;
     }
 }
 
@@ -156,6 +161,8 @@ struct Shell {
     field_at: Option<egui::Rect>,
     /// How far the keyboard pushes everything up.
     slid: f32,
+    /// Frames drawn, up to three.
+    frames: u8,
 }
 
 fn create(cc: &eframe::CreationContext) -> Result<Shell, Box<dyn std::error::Error + Send + Sync>> {
@@ -208,7 +215,7 @@ fn create(cc: &eframe::CreationContext) -> Result<Shell, Box<dyn std::error::Err
     {
         app = control(app, &cc.egui_ctx);
     }
-    Ok(Shell { app, dialogs: dialogs::Dialogs::default(), exports: exports::Exports::default(), field: None, field_at: None, slid: 0.0 })
+    Ok(Shell { app, dialogs: dialogs::Dialogs::default(), exports: exports::Exports::default(), field: None, field_at: None, slid: 0.0, frames: 0 })
 }
 
 #[cfg(feature = "emulator")]
@@ -276,8 +283,16 @@ impl eframe::App for Shell {
         self.app.ui(ui, frame);
         let ctx = ui.ctx().clone();
         self.dialogs.run(&ctx);
-        let field = if ctx.egui_wants_keyboard_input() { ctx.memory(|m| m.focused()) } else { None };
-        self.field_at = field.and_then(|id| ctx.read_response(id)).map(|r| r.rect);
+        let typed = *FIELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let field = typed.map(|(id, _)| id);
+        self.field_at = typed.map(|(_, rect)| rect);
+        // the loading screen goes once the editor has drawn itself
+        if self.frames < 3 {
+            self.frames += 1;
+            if self.frames == 3 {
+                java::ready();
+            }
+        }
         // a tap in the field brings a keyboard back that was closed with Back
         let again = field.is_some() && java::keyboard_height() == 0 && ctx.input(|i| i.pointer.any_click());
         if field != self.field || again {

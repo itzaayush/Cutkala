@@ -1,6 +1,9 @@
 package io.github.itzaayush.cutkala
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.app.AlertDialog
 import android.app.NotificationManager
@@ -9,6 +12,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.BatteryManager
@@ -20,16 +25,22 @@ import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
@@ -61,9 +72,72 @@ class MainActivity : GameActivity() {
             insets
         }
         addTypingField()
+        showLoader()
         noHighlight(window.decorView)
         ExportService.channel(this)
         take(intent)
+    }
+
+    // ---- loading ----------------------------------------------------------------------------------
+
+    private var loader: View? = null
+    private var loaderSince = 0L
+
+    /** Shown until the editor has drawn itself: the mark, the name, and a line that runs. */
+    private fun showLoader() {
+        val d = resources.displayMetrics.density
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        val mark = ImageView(this)
+        mark.setImageResource(R.mipmap.ic_launcher)
+        val name = TextView(this)
+        name.text = "Cutkala"
+        name.textSize = 28f
+        name.setTextColor(0xFFEDEDEE.toInt())
+        name.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        val line = TextView(this)
+        line.text = "The art of the cut"
+        line.textSize = 14f
+        line.setTextColor(0xFF8E8E93.toInt())
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        bar.isIndeterminate = true
+        bar.indeterminateTintList = ColorStateList.valueOf(0xFFFF8A4C.toInt())
+        val column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.gravity = Gravity.CENTER_HORIZONTAL
+        column.addView(mark, LinearLayout.LayoutParams((96 * d).toInt(), (96 * d).toInt()))
+        column.addView(name, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = (20 * d).toInt() })
+        column.addView(line, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = (4 * d).toInt() })
+        column.addView(bar, LinearLayout.LayoutParams((168 * d).toInt(), wrap).apply { topMargin = (28 * d).toInt() })
+        val box = FrameLayout(this)
+        box.setBackgroundColor(0xFF101114.toInt())
+        // keeps the touches from the editor under it
+        box.isClickable = true
+        box.addView(column, FrameLayout.LayoutParams(wrap, wrap, Gravity.CENTER))
+        addContentView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val breathe = ObjectAnimator.ofPropertyValuesHolder(mark, PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.07f), PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.07f))
+        breathe.duration = 850L
+        breathe.repeatCount = ValueAnimator.INFINITE
+        breathe.repeatMode = ValueAnimator.REVERSE
+        breathe.interpolator = AccelerateDecelerateInterpolator()
+        breathe.start()
+        loader = box
+        loaderSince = SystemClock.uptimeMillis()
+        // never in the way for long, whatever happens
+        box.postDelayed(Runnable { ready() }, 20000L)
+    }
+
+    /** The editor has drawn itself: the loading screen fades away. */
+    fun ready() {
+        runOnUiThread {
+            val box = loader
+            if (box != null) {
+                loader = null
+                val wait = maxOf(0L, 1100L - (SystemClock.uptimeMillis() - loaderSince))
+                box.animate().alpha(0f).setStartDelay(wait).setDuration(280L).withEndAction {
+                    (box.parent as? ViewGroup)?.removeView(box)
+                }.start()
+            }
+        }
     }
 
     /** After a key press Android lays a pale film over the view that has the keyboard: here, the whole app. */
