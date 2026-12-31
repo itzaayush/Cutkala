@@ -24,6 +24,12 @@ def fail(why):
     sys.exit(1)
 
 
+def note(what):
+    print("::notice::" + what)
+    with (OUT / "notes.txt").open("a", encoding="utf-8") as f:
+        f.write(what + "\n")
+
+
 def adb(*args, check=True, binary=False):
     r = subprocess.run(["adb", *args], capture_output=True, timeout=180)
     if check and r.returncode:
@@ -115,7 +121,7 @@ def find(name):
             return
         time.sleep(2)
     screenshot("not in recent.png")
-    print(f"::notice::{name} is not under Recent")
+    note(f"{name} is not under Recent")
     press("Show roots")
     press("Videos")
     press("Camera")
@@ -172,7 +178,7 @@ def pick_files():
     # the picker as any app opens it, to compare with
     adb("shell", "am", "start", "-a", "android.intent.action.OPEN_DOCUMENT", "-c", "android.intent.category.OPENABLE", "-t", "'video/*'", check=False)
     time.sleep(8)
-    print("::notice::Android knows: " + known.replace("\n", " / ") + " A plain picker shows: " + str([n[0] for n in nodes()]))
+    note("Android knows: " + known.replace("\n", " / ") + " A plain picker shows: " + str([n[0] for n in nodes()]))
     screenshot("plain picker.png")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     back_in_app()
@@ -224,7 +230,7 @@ def pick_files():
     has(Control(), "/storage/emulated/0/Documents/Cutkala/Clips/City day.mp4")
     screenshot("copied.png")
     adb("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "allow")
-    print("::notice::clips were chosen, saved and copied with Android's picker")
+    note("clips were chosen, saved and copied with Android's picker")
     start()
 
 
@@ -304,7 +310,7 @@ def main():
         if time.time() - since > 120:
             finish(f"the exported video does not show: {json.dumps(stats['monitor'])} {json.dumps(stats.get('decode'))}")
         time.sleep(1)
-    print(f"::notice::the exported video showed after {time.time() - since:.0f} s, decoded by {json.dumps(stats['decode'].get('hardware'))}")
+    note(f"the exported video showed after {time.time() - since:.0f} s, decoded by {json.dumps(stats['decode'].get('hardware'))}")
     # the export kept the emulated graphics busy: they have to catch up
     time.sleep(20)
     screenshot("exported.png")

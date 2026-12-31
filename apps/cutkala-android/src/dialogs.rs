@@ -39,7 +39,12 @@ fn ask(r: &FileRequest) -> bool {
         _ if r.pick == Pick::Save => "/storage/emulated/0/Movies/Cutkala",
         _ => "",
     };
-    let folder = r.folder.as_ref().filter(|f| f.is_dir()).map_or_else(|| own.to_owned(), |f| f.to_string_lossy().into_owned());
+    // before the folder asked for: that is where the last file came from, so the camera's
+    let folder = if own.is_empty() || std::fs::create_dir_all(own).is_err() {
+        r.folder.as_ref().filter(|f| f.is_dir()).map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()
+    } else {
+        own.to_owned()
+    };
     java::pick(kind, &folder, r.file_name.as_deref().unwrap_or_default(), &endings.join(","))
 }
 
