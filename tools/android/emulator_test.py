@@ -4,11 +4,13 @@ Run by .github/workflows/android.yml inside the emulator action. Leaves screensh
 """
 import json
 import os
+import re
 import pathlib
 import socket
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ElementTree
 
 APP = "io.github.itzaayush.cutkala.emulator"
 OUT = pathlib.Path("out")
@@ -78,6 +80,128 @@ class Control:
         return r.get("result")
 
 
+def nodes():
+    """What another app shows (Cutkala draws itself, so it is not in here): text and place."""
+    dump = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
+    found = re.search(r"<hierarchy.*</hierarchy>", dump, re.S)
+    out = []
+    for n in ElementTree.fromstring(found[0]).iter("node") if found else []:
+        a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds")))
+        for words in (n.get("text"), n.get("content-desc")):
+            if words:
+                out.append((words, (a + c) // 2, (b + d) // 2))
+    return out
+
+
+def press(words, hold=False, wait=90):
+    """Press what says `words` in Android's own screens."""
+    deadline = time.time() + wait
+    while True:
+        seen = nodes()
+        for text, x, y in seen:
+            if text.lower() == words.lower():
+                adb("shell", "input", "swipe", *map(str, (x, y, x, y, 1200 if hold else 60)))
+                time.sleep(2)
+                return
+        if time.time() > deadline:
+            finish(f"no {words!r} to press, only {[s[0] for s in seen][:40]}")
+        time.sleep(2)
+
+
+def tap(x, y):
+    adb("shell", "input", "swipe", *map(str, (x, y, x, y, 60)))
+
+
+def back_in_app():
+    deadline = time.time() + 90
+    while not any("mCurrentFocus" in l and f"{APP}/" in l for l in adb("shell", "dumpsys", "window", check=False).splitlines()):
+        if time.time() > deadline:
+            finish("the picker did not close")
+        time.sleep(1)
+    time.sleep(6)
+
+
+def start():
+    adb("shell", "am", "force-stop", APP)
+    adb("logcat", "-c")
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/io.github.itzaayush.cutkala.MainActivity")
+    adb("forward", "tcp:7878", "tcp:7878")
+    deadline = time.time() + 180
+    while "control server listening" not in adb("logcat", "-d", check=False):
+        if time.time() > deadline or not adb("shell", "pidof", APP, check=False).strip():
+            finish("the app did not start")
+        time.sleep(3)
+    time.sleep(8)
+
+
+# at 1280x800 points, on the start page and in the header
+CHOOSE_CLIPS = (456, 590)
+IMPORT = (83, 22)
+CAMERA = "/storage/emulated/0/DCIM/Camera"
+
+
+def has(c, *paths):
+    project = json.dumps(c.call("engine.execute", command="project.inspect", params={}))
+    for path in paths:
+        if path not in project:
+            finish(f"{path} is not in the project: {project[:1500]}")
+
+
+def pick_files():
+    """Choose clips and save with Android's picker, with fingers only."""
+    adb("shell", "mkdir", "-p", CAMERA)
+    for clip in sorted(pathlib.Path("clips").glob("*.mp4")):
+        adb("push", str(clip), f"{CAMERA}/{clip.name}")
+    adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary", check=False)
+
+    tap(*CHOOSE_CLIPS)
+    time.sleep(6)
+    screenshot("picker.png")
+    press("Beach walk.mp4")
+    back_in_app()
+    screenshot("picked.png")
+    c = Control()
+    has(c, f"{CAMERA}/Beach walk.mp4")
+
+    tap(*IMPORT)
+    press("Night ride.mp4", hold=True)
+    press("City day.mp4")
+    screenshot("picking several.png")
+    press("Select")
+    back_in_app()
+    has(c, f"{CAMERA}/Night ride.mp4", f"{CAMERA}/City day.mp4")
+
+    c.call("ui.menu.invoke", id="file.save")
+    time.sleep(6)
+    screenshot("saving.png")
+    press("Save")
+    back_in_app()
+    saved = adb("shell", "ls", "-l", "/storage/emulated/0/Documents/Cutkala", check=False)
+    if not re.search(r" [1-9]\d{2,} .*\.cutkala", saved):
+        finish(f"the project was not saved: {saved}")
+
+    # leaving the picker without a choice must not leave the app waiting for one
+    tap(*IMPORT)
+    time.sleep(5)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    back_in_app()
+    if c.call("engine.execute", command="state.inspect", params={}) is None:
+        finish("the app does not answer after a cancelled choice")
+
+    # without access to files a clip is copied
+    adb("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "deny")
+    start()
+    tap(*CHOOSE_CLIPS)
+    press("Not now")
+    press("City day.mp4")
+    back_in_app()
+    has(Control(), "/storage/emulated/0/Documents/Cutkala/Clips/City day.mp4")
+    screenshot("copied.png")
+    adb("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "allow")
+    print("::notice::clips were chosen, saved and copied with Android's picker")
+    start()
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     adb("install", "-r", "dist/Cutkala-emulator.apk")
@@ -90,16 +214,9 @@ def main():
     adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
-    adb("logcat", "-c")
-    adb("shell", "am", "start", "-W", "-n", f"{APP}/io.github.itzaayush.cutkala.MainActivity")
-    adb("forward", "tcp:7878", "tcp:7878")
-    deadline = time.time() + 180
-    while "control server listening" not in adb("logcat", "-d", check=False):
-        if time.time() > deadline or not adb("shell", "pidof", APP, check=False).strip():
-            finish("the app did not start")
-        time.sleep(3)
-    time.sleep(8)
+    start()
     screenshot("start.png")
+    pick_files()
     c = Control()
     c.call("engine.execute", command="file.openDemoProject", params={})
     time.sleep(8)
