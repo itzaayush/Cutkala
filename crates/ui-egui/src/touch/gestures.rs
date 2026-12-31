@@ -36,6 +36,10 @@ pub enum Out {
     Pinch { zone: Zone, at: Pos2, factor: f32 },
     /// Two fingers turned, in radians, clockwise positive.
     Twist { zone: Zone, by: f32 },
+    /// A finger moved the list under `at` by this much.
+    Scroll { at: Pos2, by: Vec2 },
+    /// The finger let go of the list at this speed, in points a second.
+    ScrollEnd { at: Pos2, speed: Vec2 },
     /// Two fingers let go.
     TwoEnded,
     /// A short vibration: something was picked up.
@@ -50,6 +54,10 @@ enum Stage {
     /// The interface has the finger as a pressed mouse button.
     Mouse { start: Pos2, since: f64, offset: Vec2, moved: bool, menu: bool },
     Scrubbing { speed: f32, time: f64 },
+    /// On a control, not yet clear what for: a tap, a list to move, or what is under it to drag.
+    Resting { start: Pos2, since: f64, held: bool },
+    /// A list follows the finger along `axis`.
+    Panning { start: Pos2, axis: Vec2, speed: f32, time: f64 },
     Two { zone: Zone, other: u64, middle: Pos2, gap: Vec2 },
     /// Until every finger is up.
     Spent,
@@ -89,7 +97,7 @@ impl Gestures {
     /// Seconds until a resting finger means something, for the next repaint.
     pub fn wait(&self, now: f64) -> Option<f64> {
         match self.stage {
-            Stage::Waiting { since, held: false, .. } => Some((since + HOLD - now).max(0.0)),
+            Stage::Waiting { since, held: false, .. } | Stage::Resting { since, held: false, .. } => Some((since + HOLD - now).max(0.0)),
             Stage::Mouse { since, moved: false, menu: true, .. } => Some((since + HOLD_CONTROL - now).max(0.0)),
             _ => None,
         }
@@ -98,7 +106,7 @@ impl Gestures {
     /// Time passed without a finger moving.
     pub fn tick(&mut self, now: f64) -> Vec<Out> {
         match &mut self.stage {
-            Stage::Waiting { since, held, .. } if !*held && now - *since >= HOLD => {
+            Stage::Waiting { since, held, .. } | Stage::Resting { since, held, .. } if !*held && now - *since >= HOLD => {
                 *held = true;
                 vec![Out::Buzz]
             }
@@ -116,7 +124,9 @@ impl Gestures {
         }
     }
 
-    pub fn feed(&mut self, now: f64, id: u64, phase: TouchPhase, at: Pos2, zone: impl Fn(Pos2) -> Zone) -> Vec<Out> {
+    /// `grabs` says whether what is under a finger that rests at a place takes a drag by this much
+    /// itself, as a slider does. `None`: not known yet.
+    pub fn feed(&mut self, now: f64, id: u64, phase: TouchPhase, at: Pos2, zone: impl Fn(Pos2) -> Zone, grabs: impl Fn(Pos2, Vec2) -> Option<bool>) -> Vec<Out> {
         let mut out = self.tick(now);
         match phase {
             TouchPhase::Start => {
@@ -128,7 +138,7 @@ impl Gestures {
                     self.fingers.remove(&id);
                     return out;
                 };
-                self.dragged(now, id, before, at, &mut out);
+                self.dragged(now, id, before, at, &grabs, &mut out);
             }
             TouchPhase::End | TouchPhase::Cancel => {
                 self.fingers.remove(&id);
@@ -151,6 +161,11 @@ impl Gestures {
                         out.push(moved(at));
                         Stage::Waiting { start: at, since: now, held: false }
                     }
+                    Zone::Control => {
+                        // only the pointer goes there: what it is over shows what a drag would take
+                        out.push(moved(at));
+                        Stage::Resting { start: at, since: now, held: false }
+                    }
                     z => {
                         let offset = if let Zone::Lanes { edge: Some(e) } = z { e } else { Vec2::ZERO };
                         out.extend([moved(at + offset), button(at + offset, PointerButton::Primary, true, false)]);
@@ -159,7 +174,7 @@ impl Gestures {
                 };
             }
             // a second finger, while the first has not done anything yet that it would undo
-            (Stage::Waiting { .. } | Stage::Scrubbing { .. } | Stage::Mouse { moved: false, .. }, 2) => {
+            (Stage::Waiting { .. } | Stage::Scrubbing { .. } | Stage::Resting { .. } | Stage::Panning { .. } | Stage::Mouse { moved: false, .. }, 2) => {
                 let Some(first) = self.fingers.get(&self.first).copied() else { return };
                 if let Stage::Mouse { offset, .. } = self.stage {
                     out.push(button(first + offset, PointerButton::Primary, false, false));
@@ -176,8 +191,31 @@ impl Gestures {
         }
     }
 
-    fn dragged(&mut self, now: f64, id: u64, before: Pos2, at: Pos2, out: &mut Vec<Out>) {
+    fn dragged(&mut self, now: f64, id: u64, before: Pos2, at: Pos2, grabs: &impl Fn(Pos2, Vec2) -> Option<bool>, out: &mut Vec<Out>) {
         match &mut self.stage {
+            Stage::Resting { start, held, .. } if id == self.first && at.distance(*start) > SLOP => {
+                let (start, by) = (*start, at - *start);
+                // a finger that rested picks up what is under it; else a handle is taken, and a list moved
+                match if *held { Some(true) } else { grabs(start, by) } {
+                    Some(true) => {
+                        out.extend([moved(start), button(start, PointerButton::Primary, true, false), Out::Pointer { event: Event::PointerMoved(at), later: true }]);
+                        self.stage = Stage::Mouse { start, since: now, offset: Vec2::ZERO, moved: true, menu: false };
+                    }
+                    Some(false) => {
+                        let axis = axis_of(by);
+                        out.push(Out::Scroll { at: start, by: by * axis });
+                        self.stage = Stage::Panning { start, axis, speed: 0.0, time: now };
+                    }
+                    None => {}
+                }
+            }
+            Stage::Panning { start, axis, speed, time } if id == self.first => {
+                let by = (at - before) * *axis;
+                let dt = (now - *time).max(1e-3) as f32;
+                *speed = *speed * 0.4 + (by.x + by.y) / dt * 0.6;
+                *time = now;
+                out.push(Out::Scroll { at: *start, by });
+            }
             Stage::Waiting { start, held, .. } if id == self.first && at.distance(*start) > SLOP => {
                 if *held {
                     let start = *start;
@@ -229,6 +267,24 @@ impl Gestures {
                 self.stage = Stage::Spent;
             }
             _ if id != self.first => {}
+            Stage::Resting { start, since, held } => {
+                let by = at - start;
+                if cancelled {
+                } else if by.length() > SLOP && !held {
+                    // a flick, over before the interface could say what was under it
+                    let axis = axis_of(by);
+                    let speed = by * axis / (now - since).max(1e-3) as f32;
+                    out.extend([Out::Scroll { at: start, by: by * axis }, Out::ScrollEnd { at: start, speed }]);
+                } else {
+                    out.extend(click(start, if held { PointerButton::Secondary } else { PointerButton::Primary }));
+                }
+                self.stage = Stage::Spent;
+            }
+            Stage::Panning { start, axis, speed, time } => {
+                let speed = if cancelled || now - time > 0.08 { 0.0 } else { speed };
+                out.push(Out::ScrollEnd { at: start, speed: axis * speed });
+                self.stage = Stage::Spent;
+            }
             Stage::Waiting { start, held, .. } => {
                 if !cancelled {
                     out.extend(click(start, if held { PointerButton::Secondary } else { PointerButton::Primary }));
@@ -246,6 +302,11 @@ impl Gestures {
             _ => {}
         }
     }
+}
+
+/// A list moves along the direction the finger set out in.
+fn axis_of(by: Vec2) -> Vec2 {
+    if by.x.abs() > by.y.abs() { vec2(1.0, 0.0) } else { vec2(0.0, 1.0) }
 }
 
 /// The distance from `at` to the nearest upright line among `edges` (x, top, bottom) within `reach`.
@@ -277,8 +338,41 @@ mod tests {
     }
 
     fn run(zone: Zone, steps: &[(f64, u64, TouchPhase, (f32, f32))]) -> Vec<Out> {
+        run_on(zone, Some(false), steps)
+    }
+
+    fn run_on(zone: Zone, grabs: Option<bool>, steps: &[(f64, u64, TouchPhase, (f32, f32))]) -> Vec<Out> {
         let mut g = Gestures::default();
-        steps.iter().flat_map(|(t, id, phase, (x, y))| g.feed(*t, *id, *phase, pos2(*x, *y), |_| zone)).collect()
+        steps.iter().flat_map(|(t, id, phase, (x, y))| g.feed(*t, *id, *phase, pos2(*x, *y), |_| zone, |_, _| grabs)).collect()
+    }
+
+    #[test]
+    fn one_finger_moves_a_list_and_lets_it_run_on() {
+        let out = run(Zone::Control, &[(0.0, 1, Start, (100.0, 300.0)), (0.02, 1, Move, (102.0, 280.0)), (0.04, 1, Move, (103.0, 250.0)), (0.05, 1, End, (103.0, 250.0))]);
+        assert!(buttons(&out).is_empty(), "{out:?}");
+        let by: Vec<Vec2> = out.iter().filter_map(|o| if let Out::Scroll { at, by } = o { Some((*at, *by)) } else { None }).map(|(at, by)| if at == pos2(100.0, 300.0) { by } else { vec2(f32::NAN, 0.0) }).collect();
+        assert_eq!(by, [vec2(0.0, -20.0), vec2(0.0, -30.0)]);
+        assert!(matches!(out.last(), Some(Out::ScrollEnd { speed, .. }) if speed.y < -300.0 && speed.x == 0.0), "{out:?}");
+        // a pause before letting go: it stays where it is
+        let out = run(Zone::Control, &[(0.0, 1, Start, (100.0, 300.0)), (0.02, 1, Move, (100.0, 250.0)), (0.6, 1, End, (100.0, 250.0))]);
+        assert!(matches!(out.last(), Some(Out::ScrollEnd { speed, .. }) if *speed == Vec2::ZERO), "{out:?}");
+    }
+
+    #[test]
+    fn a_handle_is_dragged_at_once_and_a_card_once_the_finger_has_rested_on_it() {
+        let pressed = [(PointerButton::Primary, true, false), (PointerButton::Primary, false, true)];
+        let slider = run_on(Zone::Control, Some(true), &[(0.0, 1, Start, (50.0, 50.0)), (0.05, 1, Move, (80.0, 50.0)), (0.1, 1, End, (80.0, 50.0))]);
+        assert_eq!(buttons(&slider), pressed);
+        assert!(!slider.iter().any(|o| matches!(o, Out::Scroll { .. })));
+        let card = run(Zone::Control, &[(0.0, 1, Start, (50.0, 50.0)), (0.6, 1, Move, (50.0, 120.0)), (0.7, 1, End, (50.0, 120.0))]);
+        assert!(card.contains(&Out::Buzz));
+        assert_eq!(buttons(&card), pressed);
+        // before the interface has drawn with the finger down, nothing is decided
+        let early = run_on(Zone::Control, None, &[(0.0, 1, Start, (50.0, 50.0)), (0.01, 1, Move, (50.0, 90.0))]);
+        assert!(buttons(&early).is_empty() && !early.iter().any(|o| matches!(o, Out::Scroll { .. })), "{early:?}");
+        // and a flick that is over by then moves the list
+        let flick = run_on(Zone::Control, None, &[(0.0, 1, Start, (50.0, 50.0)), (0.01, 1, Move, (50.0, 90.0)), (0.03, 1, End, (50.0, 110.0))]);
+        assert!(flick.contains(&Out::Scroll { at: pos2(50.0, 50.0), by: vec2(0.0, 60.0) }), "{flick:?}");
     }
 
     #[test]
@@ -337,27 +431,25 @@ mod tests {
     }
 
     #[test]
-    fn resting_on_a_control_asks_for_its_menu_and_does_not_press_it_again() {
-        let out = run(Zone::Control, &[(0.0, 1, Start, (10.0, 10.0)), (1.0, 1, End, (10.0, 10.0))]);
-        assert_eq!(buttons(&out), [
-            (PointerButton::Primary, true, false),
-            (PointerButton::Primary, false, false),
-            (PointerButton::Secondary, true, true),
-            (PointerButton::Secondary, false, true),
-        ]);
+    fn a_tap_on_a_control_clicks_it_and_a_rest_asks_for_its_menu() {
+        let tap = run(Zone::Control, &[(0.0, 1, Start, (10.0, 10.0)), (0.1, 1, End, (12.0, 11.0))]);
+        assert_eq!(buttons(&tap), [(PointerButton::Primary, true, false), (PointerButton::Primary, false, true)]);
+        let rest = run(Zone::Control, &[(0.0, 1, Start, (10.0, 10.0)), (1.0, 1, End, (10.0, 10.0))]);
+        assert!(rest.contains(&Out::Buzz));
+        assert_eq!(buttons(&rest), [(PointerButton::Secondary, true, false), (PointerButton::Secondary, false, true)]);
     }
 
     /// Android takes a gesture away for its own (the back swipe): nothing may stay pressed.
     #[test]
     fn a_cancelled_touch_leaves_nothing_pressed_and_clicks_nothing() {
         assert!(buttons(&run(LANES, &[(0.0, 1, Start, (5.0, 5.0)), (0.1, 1, Cancel, (5.0, 5.0))])).is_empty());
-        let out = run(Zone::Control, &[(0.0, 1, Start, (5.0, 5.0)), (0.1, 1, Move, (60.0, 5.0)), (0.2, 1, Cancel, (60.0, 5.0))]);
+        let out = run_on(Zone::Control, Some(true), &[(0.0, 1, Start, (5.0, 5.0)), (0.1, 1, Move, (60.0, 5.0)), (0.2, 1, Cancel, (60.0, 5.0))]);
         assert_eq!(buttons(&out).last(), Some(&(PointerButton::Primary, false, true)));
         // and the next touch starts afresh
         let mut g = Gestures::default();
-        g.feed(0.0, 1, Start, pos2(0.0, 0.0), |_| LANES);
-        g.feed(0.1, 1, Cancel, pos2(0.0, 0.0), |_| LANES);
+        g.feed(0.0, 1, Start, pos2(0.0, 0.0), |_| LANES, |_, _| None);
+        g.feed(0.1, 1, Cancel, pos2(0.0, 0.0), |_| LANES, |_, _| None);
         assert!(!g.touching());
-        assert_eq!(buttons(&g.feed(0.2, 2, Start, pos2(0.0, 0.0), |_| Zone::Control)).len(), 1);
+        assert_eq!(buttons(&g.feed(0.2, 2, Start, pos2(0.0, 0.0), |_| Zone::Picture, |_, _| None)).len(), 1);
     }
 }

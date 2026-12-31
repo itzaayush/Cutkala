@@ -63,6 +63,14 @@ pub struct Touch {
     rate: f32,
     /// The preview's resolution before heat lowered it.
     cool_res: Option<crate::state::PlaybackRes>,
+    /// The frame in which the finger came down.
+    down_frame: u64,
+    /// A list that runs on after the finger let go: where, and how fast.
+    coast: Option<(Pos2, Vec2)>,
+    coast_told: f64,
+    coast_frames: u16,
+    /// Frames until the pointer leaves the screen as the finger did: nothing stays lit under it.
+    leave: u8,
     /// Vibrate briefly.
     pub buzz: Option<Box<dyn Fn()>>,
 }
@@ -92,6 +100,11 @@ impl Default for Touch {
             looked: 0.0,
             rate: 0.0,
             cool_res: None,
+            down_frame: 0,
+            coast: None,
+            coast_told: 0.0,
+            coast_frames: 0,
+            leave: 0,
             buzz: None,
         }
     }
@@ -159,6 +172,14 @@ pub(crate) fn translate(app: &mut FilmcraftApp, ctx: &egui::Context, raw: &mut e
     let now = raw.time.unwrap_or_else(|| ctx.input(|i| i.time));
     let touched = app.touch.gestures.touching() || raw.events.iter().any(|e| matches!(e, Event::Touch { .. }));
     let mut events = std::mem::take(&mut app.touch.later);
+    if app.touch.leave > 0 {
+        app.touch.leave -= 1;
+        if app.touch.leave > 0 {
+            ctx.request_repaint();
+        } else if !app.touch.gestures.touching() {
+            events.push(Event::PointerGone);
+        }
+    }
     if touched {
         for e in std::mem::take(&mut raw.events) {
             match e {
@@ -167,10 +188,16 @@ pub(crate) fn translate(app: &mut FilmcraftApp, ctx: &egui::Context, raw: &mut e
                     if phase == egui::TouchPhase::Start {
                         app.touch.fling = 0.0;
                         app.touch.at = None;
+                        app.touch.coast = None;
+                        app.touch.leave = 0;
+                        app.touch.down_frame = frame;
                     }
-                    let out = g.feed(now, id.0, phase, pos, |at| zone(app, ctx, at));
+                    let out = g.feed(now, id.0, phase, pos, |at| zone(app, ctx, at), |_, by| grabs(app, ctx, by));
                     app.touch.gestures = g;
                     act(app, now, out, &mut events);
+                    if !app.touch.gestures.touching() && app.touch.coast.is_none() {
+                        app.touch.leave = 2;
+                    }
                 }
                 // the window system's own idea of the finger as a mouse
                 Event::PointerMoved(_) | Event::PointerButton { .. } | Event::PointerGone | Event::MouseMoved(_) => {}
@@ -182,6 +209,7 @@ pub(crate) fn translate(app: &mut FilmcraftApp, ctx: &egui::Context, raw: &mut e
     }
     let out = app.touch.gestures.tick(now);
     act(app, now, out, &mut events);
+    coast(app, ctx, now, &mut events);
     raw.events = events;
     glide(app, ctx, now);
     if !app.touch.later.is_empty() {
@@ -227,6 +255,12 @@ fn act(app: &mut FilmcraftApp, now: f64, out: Vec<Out>, events: &mut Vec<Event>)
             }
             Out::Twist { zone: Zone::Picture, by } => size_layer(app, 1.0, by, events),
             Out::Twist { .. } => {}
+            Out::Scroll { at, by } => scroll(events, at, by),
+            Out::ScrollEnd { at, speed } => {
+                if speed.length() > 80.0 {
+                    (app.touch.coast, app.touch.coast_told, app.touch.coast_frames) = (Some((at, speed)), now, 0);
+                }
+            }
             Out::TwoEnded => {
                 if let Some((_, scale, _, id)) = app.touch.hold.take() {
                     let end = EditEvent::commit(GestureId::new(id), Mixed::Same(scale), scale);
@@ -239,6 +273,61 @@ fn act(app: &mut FilmcraftApp, now: f64, out: Vec<Out>, events: &mut Vec<Event>)
                 }
             }
         }
+    }
+}
+
+/// Move the list under `at`, as a touchpad would.
+fn scroll(events: &mut Vec<Event>, at: Pos2, by: Vec2) {
+    events.push(Event::PointerMoved(at));
+    events.push(Event::MouseWheel { unit: MouseWheelUnit::Point, delta: by, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Trackpad, modifiers: egui::Modifiers::NONE });
+}
+
+/// A list goes on by itself after a flick, slower and slower.
+fn coast(app: &mut FilmcraftApp, ctx: &egui::Context, now: f64, events: &mut Vec<Event>) {
+    let Some((at, speed)) = app.touch.coast else { return };
+    let dt = (now - app.touch.coast_told).clamp(0.0, 0.05) as f32;
+    app.touch.coast_told = now;
+    app.touch.coast_frames += 1;
+    if dt > 0.0 {
+        scroll(events, at, speed * dt);
+    }
+    let speed = speed * (-dt / 0.325).exp();
+    if speed.length() < 40.0 || app.touch.coast_frames > 240 {
+        app.touch.coast = None;
+        app.touch.leave = 2;
+    } else {
+        app.touch.coast = Some((at, speed));
+    }
+    ctx.request_repaint();
+}
+
+/// Whether what is under the resting finger takes a move by `by` itself. `None` before the
+/// interface has drawn once with the finger down: only then is it known what is under it.
+fn grabs(app: &FilmcraftApp, ctx: &egui::Context, by: Vec2) -> Option<bool> {
+    if ctx.cumulative_frame_nr() <= app.touch.down_frame {
+        return None;
+    }
+    let under: Vec<egui::Id> = ctx.interaction_snapshot(|s| s.hovered.iter().copied().collect());
+    Some(under.into_iter().filter_map(|id| ctx.read_response(id)).any(|r| handle(r.interact_rect.size(), r.sense, by)))
+}
+
+/// Whether a widget of this size is a handle (a slider, a colour wheel, a divider) that a finger
+/// moving by `by` takes hold of at once. Anything else is dragged only by a finger that has rested
+/// on it, and a quick move goes to the list it is in.
+pub fn handle(size: Vec2, sense: egui::Sense, by: Vec2) -> bool {
+    if !sense.senses_drag() {
+        return false;
+    }
+    let (thin, long) = (size.x.min(size.y), size.x.max(size.y));
+    if thin <= 20.0 || long <= 56.0 {
+        // a divider, a scroll bar, a knob, a keyframe
+        true
+    } else if thin <= 56.0 {
+        // a slider, a number, a line of text: along it
+        (by.x.abs() > by.y.abs()) == (size.x >= size.y)
+    } else {
+        // a colour wheel, a curve: it takes no taps and is no list
+        long <= 360.0 && !sense.senses_click()
     }
 }
 
@@ -419,6 +508,19 @@ pub fn slide_for(field: Rect, line: f32, slid: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn handles_are_taken_at_once_and_lists_move() {
+        let (drag, both, click) = (egui::Sense::drag(), egui::Sense::click_and_drag(), egui::Sense::click());
+        let (across, down) = (vec2(12.0, 2.0), vec2(1.0, 14.0));
+        // a slider: along it, and the list it is in when the finger moves across it
+        assert!(handle(vec2(180.0, 24.0), both, across) && !handle(vec2(180.0, 24.0), both, down));
+        // a scroll bar or a divider, a knob, a colour wheel
+        assert!(handle(vec2(8.0, 400.0), drag, across) && handle(vec2(8.0, 400.0), drag, down));
+        assert!(handle(vec2(28.0, 28.0), both, down) && handle(vec2(200.0, 200.0), drag, down));
+        // a clip's card, a panel's ground, a button
+        assert!(!handle(vec2(120.0, 96.0), both, down) && !handle(vec2(400.0, 700.0), drag, down) && !handle(vec2(90.0, 32.0), click, across));
+    }
 
     #[test]
     fn the_content_slides_up_until_the_field_shows() {
